@@ -139,6 +139,40 @@ export const TopicsView: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [filtersOpen]);
 
+  const enabledTagSet = useMemo(() => new Set(enabledTags), [enabledTags]);
+
+  const topicTagsById = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const st of statuses) {
+      const actual = st.reblog ?? st;
+      const matched: string[] = [];
+      const seen = new Set<string>();
+      for (const t of actual.tags) {
+        const lower = t.name.toLowerCase();
+        if (enabledTagSet.has(lower) && !seen.has(lower)) {
+          seen.add(lower);
+          matched.push(t.name);
+        }
+      }
+      if (matched.length === 0) {
+        // Fallback: scan content for enabled #hashtags if server omitted tags array
+        const text = actual.content.replace(/<[^>]+>/g, ' ');
+        for (const tag of enabledTags) {
+          const re = new RegExp(`#${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+          if (re.test(text) && !seen.has(tag)) {
+            seen.add(tag);
+            const display = followedTags.find((ft) => ft.name.toLowerCase() === tag)?.name ?? tag;
+            matched.push(display);
+          }
+        }
+      }
+      if (matched.length > 0) {
+        map.set(actual.id, matched);
+      }
+    }
+    return map;
+  }, [statuses, enabledTagSet, enabledTags, followedTags]);
+
   const entries = useMemo(
     () =>
       buildTimelineEntries(statuses, {
@@ -509,11 +543,17 @@ export const TopicsView: React.FC = () => {
               );
             };
             return entry.type === 'boosts-carousel' ? (
-              <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />
+              <BoostsCarousel
+                key={entry.key}
+                items={entry.items}
+                topicTagsById={topicTagsById}
+                onStatusChange={handleUpdate}
+              />
             ) : (
               <StatusCard
                 key={entry.key}
                 status={entry.status}
+                topicTags={topicTagsById.get((entry.status.reblog ?? entry.status).id)}
                 onStatusChange={handleUpdate}
               />
             );

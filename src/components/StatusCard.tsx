@@ -5,6 +5,7 @@ import {
   CornerDownRight,
   ExternalLink,
   Globe,
+  Hash,
   History,
   Lock,
   Mail,
@@ -30,6 +31,7 @@ interface StatusCardProps {
   isOp?: boolean;
   replyingTo?: { label: string; emojis?: CustomEmoji[]; isOp?: boolean; onJump?: () => void } | null;
   hideTimelineReplyCue?: boolean;
+  topicTags?: string[];
   onStatusChange?: (updated: Status) => void;
   onSelect?: () => void;
 }
@@ -41,10 +43,11 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   isOp = false,
   replyingTo = null,
   hideTimelineReplyCue = false,
+  topicTags,
   onStatusChange,
   onSelect,
 }) => {
-  const { client, capabilities, prefs, openInspector, openComposer, announce } = useApp();
+  const { client, capabilities, prefs, navigate, openInspector, openComposer, announce } = useApp();
 
   const boostedBy = status.reblog ? status.account : null;
   const actual = status.reblog ?? status;
@@ -143,6 +146,27 @@ export const StatusCard: React.FC<StatusCardProps> = ({
       }}
       style={{ cursor: 'pointer' }}
     >
+      {topicTags && topicTags.length > 0 && (
+        <div
+          className="topic-reason-row"
+          aria-label={`Matched topics: ${topicTags.map((t) => `#${t}`).join(', ')}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {topicTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="topic-reason-pill"
+              onClick={() => navigate({ view: 'tag', tag })}
+              title={`View #${tag} timeline`}
+            >
+              <Hash size={12} aria-hidden="true" />
+              <span>{tag}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {boostedBy && (
         <div className="status-context-row" style={{ color: 'var(--boost-color)' }}>
           <Repeat2 size={14} aria-hidden="true" />

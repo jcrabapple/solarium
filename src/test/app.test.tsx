@@ -57,13 +57,16 @@ describe('Solis Mastodon 5.0 Client UI', () => {
       expect(screen.getByText(/Hello from Solis on Mastodon 5.0!/i)).toBeInTheDocument();
     });
 
-    // Navigate to Topics on main nav, filter hashtags, and save default
+    // Navigate to Topics on main nav, verify highlighted matched topic pills, filter hashtags, and save default
     const topicsNav = screen.getAllByRole('button', { name: /^Topics$/i })[0];
     await user.click(topicsNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Topics' })).toBeInTheDocument();
     });
     expect(screen.getByText(/All 5 followed hashtags/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /^Design$/i }).length).toBeGreaterThan(0);
+    });
 
     await user.click(screen.getByRole('button', { name: /^Filters/i }));
     const filtersDialog = screen.getByRole('dialog', { name: /Topics Filters/i });

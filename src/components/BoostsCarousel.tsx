@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageCircle, Quote, Repeat2, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Hash, MessageCircle, Quote, Repeat2, Star } from 'lucide-react';
 import type { Status } from '../api/types';
 import { formatCompactNumber, formatRelativeTime } from '../utils/html';
 import { useApp } from '../state/AppContext';
@@ -7,16 +7,18 @@ import { AccountName, RichText } from './RichText';
 
 interface BoostsCarouselProps {
   items: Status[];
+  topicTagsById?: Map<string, string[]>;
   onStatusChange?: (updated: Status) => void;
 }
 
 interface BoostSlideProps {
   item: Status;
+  topicTags?: string[];
   onStatusChange?: (updated: Status) => void;
 }
 
-const BoostSlide: React.FC<BoostSlideProps> = ({ item, onStatusChange }) => {
-  const { client, capabilities, openInspector, openComposer, announce } = useApp();
+const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange }) => {
+  const { client, capabilities, navigate, openInspector, openComposer, announce } = useApp();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
@@ -79,6 +81,22 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, onStatusChange }) => {
       onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
       style={{ cursor: 'pointer' }}
     >
+      {topicTags && topicTags.length > 0 && (
+        <div className="topic-reason-row" style={{ marginBottom: 0 }} onClick={(e) => e.stopPropagation()}>
+          {topicTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="topic-reason-pill"
+              onClick={() => navigate({ view: 'tag', tag })}
+            >
+              <Hash size={11} aria-hidden="true" />
+              <span>{tag}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div style={{ fontSize: '0.75rem', color: 'var(--boost-color)', fontWeight: 600 }}>
         Boosted by <AccountName name={item.account.display_name || item.account.username} emojis={item.account.emojis} />
       </div>
@@ -199,7 +217,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, onStatusChange }) => {
  * Phanpy-inspired Boosts Carousel: groups boosts from a timeline batch into a calm,
  * scannable horizontal strip with direct Reply, Boost, Favourite, and Quote actions.
  */
-export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, onStatusChange }) => {
+export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, topicTagsById, onStatusChange }) => {
   const trackRef = useRef<HTMLDivElement>(null);
 
   const scrollTrack = (dir: -1 | 1) => {
@@ -234,9 +252,17 @@ export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, onStatusC
       </div>
 
       <div ref={trackRef} className="boosts-track" role="list">
-        {items.map((item) => (
-          <BoostSlide key={item.id} item={item} onStatusChange={onStatusChange} />
-        ))}
+        {items.map((item) => {
+          const origId = (item.reblog ?? item).id;
+          return (
+            <BoostSlide
+              key={item.id}
+              item={item}
+              topicTags={topicTagsById?.get(origId)}
+              onStatusChange={onStatusChange}
+            />
+          );
+        })}
       </div>
     </section>
   );
