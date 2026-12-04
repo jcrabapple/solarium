@@ -285,7 +285,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label={`Reply (${localStatus.replies_count})`}
                 onClick={() => openComposer({ replyTo: localStatus })}
               >
-                <MessageCircle size={16} aria-hidden="true" />
+                <MessageCircle size={19} aria-hidden="true" />
                 <span>{formatCompactNumber(localStatus.replies_count)}</span>
               </button>
 
@@ -297,7 +297,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label={`Boost (${localStatus.reblogs_count})`}
                 onClick={handleBoost}
               >
-                <Repeat2 size={16} aria-hidden="true" />
+                <Repeat2 size={19} aria-hidden="true" />
                 <span>{formatCompactNumber(localStatus.reblogs_count)}</span>
               </button>
 
@@ -309,7 +309,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label={`Favourite (${localStatus.favourites_count})`}
                 onClick={handleFav}
               >
-                <Star size={16} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />
+                <Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />
                 <span>{formatCompactNumber(localStatus.favourites_count)}</span>
               </button>
 
@@ -322,7 +322,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                   aria-label="Quote post"
                   onClick={() => openComposer({ quoteStatus: localStatus })}
                 >
-                  <Quote size={15} aria-hidden="true" />
+                  <Quote size={18} aria-hidden="true" />
                   {typeof localStatus.quotes_count === 'number' && localStatus.quotes_count > 0 && (
                     <span>{formatCompactNumber(localStatus.quotes_count)}</span>
                   )}
@@ -337,7 +337,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label={localStatus.bookmarked ? 'Remove bookmark' : 'Bookmark post'}
                 onClick={handleBookmark}
               >
-                <Bookmark size={15} fill={localStatus.bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
+                <Bookmark size={18} fill={localStatus.bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
               </button>
 
               <button
@@ -348,7 +348,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label="Inspect thread in right rail"
                 onClick={() => openInspector({ kind: 'thread', statusId: localStatus.id })}
               >
-                <PanelRightOpen size={15} aria-hidden="true" />
+                <PanelRightOpen size={18} aria-hidden="true" />
               </button>
 
               {localStatus.url && (
@@ -360,7 +360,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                   title="Open original post"
                   aria-label="Open original post in new tab"
                 >
-                  <ExternalLink size={14} aria-hidden="true" />
+                  <ExternalLink size={17} aria-hidden="true" />
                 </a>
               )}
             </div>

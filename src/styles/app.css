@@ -762,20 +762,22 @@ button {
 
 /* Status Action Bar */
 .status-actions {
-  margin-top: 12px;
+  margin-top: 14px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
   border-radius: var(--radius-pill);
-  font-size: 0.82rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-muted);
   transition: background var(--transition-fast), color var(--transition-fast);
@@ -1322,11 +1324,12 @@ button {
   }
   .status-actions {
     justify-content: space-between;
-    gap: 2px;
+    gap: 4px;
   }
   .action-btn {
-    min-height: 38px;
-    padding: 6px 8px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 10px;
   }
   .boosts-carousel {
     padding: 12px 14px;
