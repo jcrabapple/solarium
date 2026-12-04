@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   FolderHeart,
   History,
   Maximize2,
@@ -13,6 +15,7 @@ import {
 import type { Account, CollectionWithAccounts, Relationship, Status, StatusContext, StatusEdit } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
+import { buildDescendantTree, type ThreadNode } from '../utils/thread';
 import { StatusCard } from './StatusCard';
 import { RichText } from './RichText';
 
@@ -34,6 +37,8 @@ export const ContextualInspector: React.FC = () => {
   const [threadCtx, setThreadCtx] = useState<StatusContext>({ ancestors: [], descendants: [] });
   const [replyText, setReplyText] = useState('');
   const [replySending, setReplySending] = useState(false);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
+  const [flashedId, setFlashedId] = useState<string | null>(null);
 
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
@@ -42,10 +47,15 @@ export const ContextualInspector: React.FC = () => {
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
 
+  const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const flashTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!client || !inspector) return;
     let cancelled = false;
     setLoading(true);
+    setCollapsedIds(new Set());
+    setFlashedId(null);
 
     void (async () => {
       try {
@@ -87,6 +97,37 @@ export const ContextualInspector: React.FC = () => {
       cancelled = true;
     };
   }, [client, inspector, announce]);
+
+  const registerNodeRef = useCallback((id: string, el: HTMLElement | null) => {
+    if (el) nodeRefs.current.set(id, el);
+    else nodeRefs.current.delete(id);
+  }, []);
+
+  const jumpToPost = useCallback((targetId: string) => {
+    const el = nodeRefs.current.get(targetId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFlashedId(targetId);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashedId(null), 1600);
+  }, []);
+
+  const toggleCollapse = useCallback((id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const descendantTree = useMemo(
+    () => (threadStatus ? buildDescendantTree(threadStatus, threadCtx.descendants) : []),
+    [threadStatus, threadCtx.descendants],
+  );
+
+  // Original thread starter account ID (first ancestor, or focused status if it's the root)
+  const opAccountId = threadCtx.ancestors[0]?.account.id ?? threadStatus?.account.id ?? null;
 
   if (!inspector) return null;
 
@@ -133,6 +174,73 @@ export const ContextualInspector: React.FC = () => {
     }
   };
 
+  const renderBranch = (nodes: ThreadNode[], visualDepth: number): React.ReactNode =>
+    nodes.map((node) => {
+      const isCollapsed = collapsedIds.has(node.status.id);
+      const isOp = Boolean(opAccountId && node.status.account.id === opAccountId);
+      const parentAcc = node.parent?.account;
+      const parentIsOp = Boolean(opAccountId && parentAcc?.id === opAccountId);
+      const parentName = parentAcc ? parentAcc.display_name || `@${parentAcc.username}` : null;
+      const nextVisualDepth = node.isSelfContinuation ? visualDepth : Math.min(visualDepth + 1, 4);
+      const colorLevel = ((visualDepth - 1) % 4) + 1;
+
+      return (
+        <div
+          key={node.status.id}
+          ref={(el) => registerNodeRef(node.status.id, el)}
+          className={`thread-node ${node.isSelfContinuation ? 'is-self-chain' : ''} ${flashedId === node.status.id ? 'is-parent-flash' : ''}`}
+          data-depth={visualDepth}
+        >
+          <StatusCard
+            status={node.status}
+            compact
+            isOp={isOp}
+            hideTimelineReplyCue
+            replyingTo={
+              node.parent && parentName
+                ? {
+                    label: parentName,
+                    isOp: parentIsOp,
+                    onJump: () => jumpToPost(node.parent!.id),
+                  }
+                : null
+            }
+          />
+
+          {node.children.length > 0 && (
+            <div className="thread-branch-toggle-row">
+              <button
+                type="button"
+                className="thread-branch-toggle"
+                aria-expanded={!isCollapsed}
+                onClick={() => toggleCollapse(node.status.id)}
+              >
+                {isCollapsed ? (
+                  <>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    Show {node.descendantCount} {node.descendantCount === 1 ? 'reply' : 'replies'}
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={14} aria-hidden="true" />
+                    Hide {node.descendantCount} {node.descendantCount === 1 ? 'reply' : 'replies'}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {!isCollapsed && node.children.length > 0 && (
+            <div
+              className={`thread-children thread-rail-level-${colorLevel} ${node.isSelfContinuation ? 'is-flat-continuation' : ''}`}
+            >
+              {renderBranch(node.children, nextVisualDepth)}
+            </div>
+          )}
+        </div>
+      );
+    });
+
   return (
     <section className="inspector-panel" aria-label={heading}>
       <header className="inspector-header">
@@ -177,12 +285,64 @@ export const ContextualInspector: React.FC = () => {
             Loading…
           </div>
         ) : inspector.kind === 'thread' && threadStatus ? (
-          <div>
-            {threadCtx.ancestors.map((a) => (
-              <StatusCard key={a.id} status={a} compact />
-            ))}
-            <div style={{ background: 'var(--accent-soft)' }}>
-              <StatusCard status={threadStatus} compact />
+          <div className="thread-tree">
+            {/* Ancestor chain leading into the focused post */}
+            {threadCtx.ancestors.length > 0 && (
+              <div className="thread-ancestors" aria-label="Parent posts">
+                {threadCtx.ancestors.map((a, idx) => {
+                  const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
+                  return (
+                    <div
+                      key={a.id}
+                      ref={(el) => registerNodeRef(a.id, el)}
+                      className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
+                    >
+                      <div className="thread-ancestor-spine" aria-hidden="true" />
+                      <StatusCard
+                        status={a}
+                        compact
+                        isOp={a.account.id === opAccountId}
+                        hideTimelineReplyCue
+                        replyingTo={
+                          prevParent
+                            ? {
+                                label: prevParent.account.display_name || `@${prevParent.account.username}`,
+                                isOp: prevParent.account.id === opAccountId,
+                                onJump: () => jumpToPost(prevParent.id),
+                              }
+                            : null
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Focused Post */}
+            <div
+              ref={(el) => registerNodeRef(threadStatus.id, el)}
+              className={`thread-focus-wrap ${flashedId === threadStatus.id ? 'is-parent-flash' : ''}`}
+            >
+              <StatusCard
+                status={threadStatus}
+                compact
+                isOp={threadStatus.account.id === opAccountId}
+                hideTimelineReplyCue
+                replyingTo={
+                  threadCtx.ancestors.length > 0
+                    ? {
+                        label:
+                          threadCtx.ancestors[threadCtx.ancestors.length - 1].account.display_name ||
+                          `@${threadCtx.ancestors[threadCtx.ancestors.length - 1].account.username}`,
+                        isOp:
+                          threadCtx.ancestors[threadCtx.ancestors.length - 1].account.id === opAccountId,
+                        onJump: () =>
+                          jumpToPost(threadCtx.ancestors[threadCtx.ancestors.length - 1].id),
+                      }
+                    : null
+                }
+              />
             </div>
 
             {client?.isAuthenticated && (
@@ -216,14 +376,13 @@ export const ContextualInspector: React.FC = () => {
               </form>
             )}
 
-            {threadCtx.descendants.length > 0 ? (
-              <div>
-                <div style={{ padding: '10px 14px 4px', fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+            {/* Branching Descendant Replies */}
+            {descendantTree.length > 0 ? (
+              <div className="thread-descendants" aria-label="Thread replies">
+                <div className="thread-section-label">
                   Replies ({threadCtx.descendants.length})
                 </div>
-                {threadCtx.descendants.map((d) => (
-                  <StatusCard key={d.id} status={d} compact />
-                ))}
+                {renderBranch(descendantTree, 1)}
               </div>
             ) : (
               <div style={{ padding: 18, fontSize: '0.84rem', color: 'var(--text-muted)', textAlign: 'center' }}>

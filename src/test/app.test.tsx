@@ -31,6 +31,12 @@ describe('Solis Mastodon 5.0 Client UI', () => {
       expect(screen.getByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
     });
     expect(screen.getByText(/Replies \(2\)/i)).toBeInTheDocument();
+    // Verify explicit parent reply chips & branch collapse toggle
+    const threadRegion = screen.getByRole('region', { name: /Thread Inspector/i });
+    expect(within(threadRegion).getByRole('button', { name: /Replying to Samira Osei/i })).toBeInTheDocument();
+    const collapseBtn = within(threadRegion).getByRole('button', { name: /Hide 1 reply/i });
+    await user.click(collapseBtn);
+    expect(within(threadRegion).getByRole('button', { name: /Show 1 reply/i })).toBeInTheDocument();
 
     // Close inspector
     await user.click(screen.getByRole('button', { name: /Close inspector/i }));

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
+  CornerDownRight,
   ExternalLink,
   Globe,
   History,
@@ -26,6 +27,9 @@ interface StatusCardProps {
   status: Status;
   compact?: boolean;
   selected?: boolean;
+  isOp?: boolean;
+  replyingTo?: { label: string; isOp?: boolean; onJump?: () => void } | null;
+  hideTimelineReplyCue?: boolean;
   onStatusChange?: (updated: Status) => void;
   onSelect?: () => void;
 }
@@ -34,6 +38,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   status,
   compact = false,
   selected = false,
+  isOp = false,
+  replyingTo = null,
+  hideTimelineReplyCue = false,
   onStatusChange,
   onSelect,
 }) => {
@@ -143,6 +150,38 @@ export const StatusCard: React.FC<StatusCardProps> = ({
         </div>
       )}
 
+      {replyingTo && (
+        <div className="status-context-row thread-parent-row" onClick={(e) => e.stopPropagation()}>
+          <CornerDownRight size={13} aria-hidden="true" />
+          {replyingTo.onJump ? (
+            <button
+              type="button"
+              className="thread-parent-chip"
+              onClick={replyingTo.onJump}
+              title="Jump to parent post"
+            >
+              <span>Replying to <strong>{replyingTo.label}</strong></span>
+              {replyingTo.isOp && <span className="op-badge">OP</span>}
+            </button>
+          ) : (
+            <span>
+              Replying to <strong>{replyingTo.label}</strong>
+              {replyingTo.isOp && <span className="op-badge" style={{ marginLeft: 5 }}>OP</span>}
+            </span>
+          )}
+        </div>
+      )}
+
+      {!replyingTo && !hideTimelineReplyCue && !boostedBy && localStatus.in_reply_to_id && localStatus.mentions.length > 0 && (
+        <div className="status-context-row">
+          <CornerDownRight size={13} aria-hidden="true" />
+          <span>
+            Replying to @{localStatus.mentions[0].username}
+            {localStatus.mentions.length > 1 ? ` and ${localStatus.mentions.length - 1} other${localStatus.mentions.length > 2 ? 's' : ''}` : ''}
+          </span>
+        </div>
+      )}
+
       {!filterRevealed && filterTitle ? (
         <div className="filter-banner" onClick={(e) => e.stopPropagation()}>
           <span className="cw-label">
@@ -184,6 +223,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 >
                   {localStatus.account.display_name || localStatus.account.username}
                 </button>
+                {isOp && <span className="op-badge">OP</span>}
                 <span className="status-handle">@{localStatus.account.acct}</span>
 
                 <span className="status-time" title={formatFullDate(localStatus.created_at)}>
