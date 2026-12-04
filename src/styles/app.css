@@ -203,7 +203,7 @@ button {
   border: 1px solid transparent;
 }
 
-.tablet-search-btn {
+.btn.tablet-search-btn {
   display: none;
 }
 
@@ -1694,7 +1694,7 @@ button {
     gap: 16px;
     padding: 0 14px;
   }
-  .tablet-search-btn {
+  .btn.tablet-search-btn {
     display: inline-flex;
   }
   .drawer-backdrop-tablet {
@@ -1761,7 +1761,7 @@ button {
     border-right: none;
     padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
-  .tablet-search-btn {
+  .btn.tablet-search-btn {
     display: none;
   }
   .mobile-topbar {

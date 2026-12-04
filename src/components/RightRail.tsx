@@ -136,7 +136,11 @@ export const RightRail: React.FC = () => {
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = typeof window !== 'undefined' && window.innerWidth <= 1180;
 
-  useDialogFocusTrap(isDrawerOpen && isCompactViewport, railRef);
+  useDialogFocusTrap(
+    isDrawerOpen && isCompactViewport,
+    railRef,
+    mobileSearchOpen && !inspector ? searchInputRef : undefined,
+  );
 
   const cycleTheme = () => {
     const next: ThemeMode =
