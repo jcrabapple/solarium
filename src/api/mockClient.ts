@@ -1070,6 +1070,14 @@ export class DemoMastodonClient implements IMastodonClient {
     return att;
   }
 
+  async updateMedia(id: string, description: string): Promise<MediaAttachment> {
+    const existing = this.uploadedMedia.get(id);
+    if (!existing) throw new Error('Media not found');
+    const updated = { ...existing, description };
+    this.uploadedMedia.set(id, updated);
+    return updated;
+  }
+
   async getAccount(id: string): Promise<Account> {
     const acc = ACCOUNTS[id] ?? Object.values(ACCOUNTS).find((a) => a.acct === id || a.username === id);
     if (!acc) throw new Error('Account not found');

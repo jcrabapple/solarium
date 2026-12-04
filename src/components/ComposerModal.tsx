@@ -72,7 +72,23 @@ export const ComposerModal: React.FC = () => {
 
   useEffect(() => {
     if (!composer.open) return;
-    const mentionPrefix = composer.replyTo ? `@${composer.replyTo.account.acct} ` : '';
+    let mentionPrefix = '';
+    if (composer.replyTo) {
+      const seen = new Set<string>();
+      const handles: string[] = [];
+      const myAcct = currentAccount?.acct.toLowerCase();
+      const addHandle = (acct: string) => {
+        const lower = acct.toLowerCase();
+        if (seen.has(lower)) return;
+        seen.add(lower);
+        handles.push(`@${acct}`);
+      };
+      addHandle(composer.replyTo.account.acct);
+      for (const m of composer.replyTo.mentions) {
+        if (m.acct.toLowerCase() !== myAcct) addHandle(m.acct);
+      }
+      mentionPrefix = `${handles.join(' ')} `;
+    }
     setText(composer.initialText ?? mentionPrefix);
     setSpoilerText(composer.replyTo?.spoiler_text ?? '');
     setShowCW(Boolean(composer.replyTo?.spoiler_text));
@@ -81,8 +97,13 @@ export const ComposerModal: React.FC = () => {
     setMedia([]);
     setShowPoll(false);
     setPollOptions(['', '']);
-    window.setTimeout(() => textareaRef.current?.focus(), 30);
-  }, [composer, currentAccount?.source?.privacy, currentAccount?.source?.quote_policy]);
+    window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 30);
+  }, [composer, currentAccount?.acct, currentAccount?.source?.privacy, currentAccount?.source?.quote_policy]);
 
   if (!composer.open) return null;
 
@@ -115,6 +136,13 @@ export const ComposerModal: React.FC = () => {
     if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
     setSubmitting(true);
     try {
+      // Persist any entered ALT descriptions on uploaded media before creating status
+      const mediaWithAlt = media.filter((m) => m.description.trim().length > 0);
+      if (mediaWithAlt.length > 0) {
+        await Promise.all(
+          mediaWithAlt.map((m) => client.updateMedia(m.id, m.description.trim()).catch(() => null)),
+        );
+      }
       const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
       await client.createStatus({
         status: text.trim(),

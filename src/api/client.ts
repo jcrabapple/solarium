@@ -61,6 +61,7 @@ export interface IMastodonClient {
   bookmarkStatus(id: string, active: boolean): Promise<Status>;
   votePoll(pollId: string, choices: number[]): Promise<Poll>;
   uploadMedia(file: File, description?: string): Promise<MediaAttachment>;
+  updateMedia(id: string, description: string): Promise<MediaAttachment>;
 
   getAccount(id: string): Promise<Account>;
   getAccountStatuses(
@@ -475,6 +476,13 @@ export class RestMastodonClient implements IMastodonClient {
     return this.request<MediaAttachment>('/api/v2/media', {
       method: 'POST',
       body: form,
+    });
+  }
+
+  async updateMedia(id: string, description: string): Promise<MediaAttachment> {
+    return this.request<MediaAttachment>(`/api/v1/media/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ description }),
     });
   }
 

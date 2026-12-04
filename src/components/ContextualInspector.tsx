@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart2,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   FolderHeart,
   History,
+  Image as ImageIcon,
   Maximize2,
-  Send,
+  MessageCircle,
   UserCheck,
   UserPlus,
   X,
@@ -27,16 +29,15 @@ export const ContextualInspector: React.FC = () => {
     backInspector,
     closeInspector,
     openInspector,
+    openComposer,
+    timelineVersion,
     navigate,
     announce,
-    bumpTimeline,
   } = useApp();
 
   const [loading, setLoading] = useState(false);
   const [threadStatus, setThreadStatus] = useState<Status | null>(null);
   const [threadCtx, setThreadCtx] = useState<StatusContext>({ ancestors: [], descendants: [] });
-  const [replyText, setReplyText] = useState('');
-  const [replySending, setReplySending] = useState(false);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [flashedId, setFlashedId] = useState<string | null>(null);
 
@@ -96,7 +97,7 @@ export const ContextualInspector: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [client, inspector, announce]);
+  }, [client, inspector, timelineVersion, announce]);
 
   const registerNodeRef = useCallback((id: string, el: HTMLElement | null) => {
     if (el) nodeRefs.current.set(id, el);
@@ -139,29 +140,6 @@ export const ContextualInspector: React.FC = () => {
         : inspector.kind === 'history'
           ? 'Edit History'
           : 'Collection';
-
-  const handleQuickReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!client?.isAuthenticated || !threadStatus || !replyText.trim()) return;
-    setReplySending(true);
-    try {
-      const mention = `@${threadStatus.account.acct} `;
-      const body = replyText.trim().startsWith('@') ? replyText.trim() : `${mention}${replyText.trim()}`;
-      const created = await client.createStatus({
-        status: body,
-        in_reply_to_id: threadStatus.id,
-        visibility: threadStatus.visibility,
-      });
-      setThreadCtx((prev) => ({ ...prev, descendants: [...prev.descendants, created] }));
-      setReplyText('');
-      bumpTimeline();
-      announce('Reply posted');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to post reply');
-    } finally {
-      setReplySending(false);
-    }
-  };
 
   const handleToggleFollow = async () => {
     if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
@@ -348,34 +326,20 @@ export const ContextualInspector: React.FC = () => {
             </div>
 
             {client?.isAuthenticated && (
-              <form
-                onSubmit={handleQuickReply}
-                style={{
-                  padding: 12,
-                  borderBottom: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <label htmlFor="inspector-reply" className="sr-only">
-                  Reply to {threadStatus.account.display_name || threadStatus.account.username}
-                </label>
-                <textarea
-                  id="inspector-reply"
-                  className="textarea"
-                  style={{ minHeight: 68 }}
-                  placeholder={`Reply to @${threadStatus.account.username}…`}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                />
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!replyText.trim() || replySending}>
-                    <Send size={13} aria-hidden="true" />
-                    {replySending ? 'Replying…' : 'Reply'}
-                  </button>
-                </div>
-              </form>
+              <div className="thread-reply-bar">
+                <button
+                  type="button"
+                  className="thread-reply-trigger"
+                  onClick={() => openComposer({ replyTo: threadStatus })}
+                >
+                  <MessageCircle size={16} aria-hidden="true" />
+                  <span>Reply to @{threadStatus.account.username}…</span>
+                  <span className="thread-reply-hints" aria-hidden="true">
+                    <ImageIcon size={14} />
+                    <BarChart2 size={14} />
+                  </span>
+                </button>
+              </div>
             )}
 
             {/* Branching Descendant Replies */}
