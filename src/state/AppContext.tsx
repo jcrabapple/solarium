@@ -123,6 +123,10 @@ interface AppContextValue {
   setShortcutsOpen: (open: boolean) => void;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
+  mobileMenuOpen: boolean;
+  setMobileMenuOpen: (open: boolean) => void;
+  mobileSearchOpen: boolean;
+  setMobileSearchOpen: (open: boolean) => void;
 
   startDemoSession: () => Promise<void>;
   startPublicSession: (instance: string) => Promise<void>;
@@ -165,6 +169,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
   const [lists, setLists] = useState<List[]>([]);
@@ -403,10 +409,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const navigate = useCallback((next: RouteState) => {
     setRoute(next);
+    setMobileMenuOpen(false);
+    setMobileSearchOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const openInspector = useCallback((target: InspectorTarget) => {
+    setMobileMenuOpen(false);
+    setMobileSearchOpen(false);
     setInspectorStack((prev) => {
       const top = prev[prev.length - 1];
       if (top && JSON.stringify(top) === JSON.stringify(target)) return prev;
@@ -474,6 +484,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setShortcutsOpen,
     authModalOpen,
     setAuthModalOpen,
+    mobileMenuOpen,
+    setMobileMenuOpen,
+    mobileSearchOpen,
+    setMobileSearchOpen,
     startDemoSession,
     startPublicSession,
     startOAuthFlow,

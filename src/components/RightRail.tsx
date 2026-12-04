@@ -9,6 +9,7 @@ import {
   Server,
   Sun,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import type { SearchResult, Tag, TrendLink } from '../api/types';
 import { useApp } from '../state/AppContext';
@@ -23,11 +24,14 @@ export const RightRail: React.FC = () => {
     updatePrefs,
     inspector,
     openInspector,
+    closeInspector,
     navigate,
     openComposer,
     bumpTimeline,
     announce,
     setShortcutsOpen,
+    mobileSearchOpen,
+    setMobileSearchOpen,
   } = useApp();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -100,16 +104,41 @@ export const RightRail: React.FC = () => {
   };
 
   const remaining = capabilities.maxCharacters - quickText.length;
+  const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
 
   return (
-    <aside
-      className={`right-rail ${inspector ? 'is-drawer-open' : ''}`}
-      aria-label={inspector ? 'Contextual inspector' : 'Companion dashboard'}
-    >
-      {inspector ? (
-        <ContextualInspector />
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <>
+      {isDrawerOpen && (
+        <div
+          className="drawer-backdrop drawer-backdrop-tablet"
+          aria-hidden="true"
+          onClick={() => {
+            if (inspector) closeInspector();
+            if (mobileSearchOpen) setMobileSearchOpen(false);
+          }}
+        />
+      )}
+      <aside
+        className={`right-rail ${isDrawerOpen ? 'is-drawer-open' : ''}`}
+        aria-label={inspector ? 'Contextual inspector' : 'Companion dashboard'}
+      >
+        {inspector ? (
+          <ContextualInspector />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {mobileSearchOpen && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
+                <strong style={{ fontSize: '0.96rem' }}>Search &amp; Discover</strong>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Close search drawer"
+                  onClick={() => setMobileSearchOpen(false)}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+            )}
           {/* Instant Search */}
           <div className="search-box">
             <Search size={15} aria-hidden="true" />
@@ -319,8 +348,9 @@ export const RightRail: React.FC = () => {
               Shortcuts (?)
             </button>
           </div>
-        </div>
-      )}
-    </aside>
+          </div>
+        )}
+      </aside>
+    </>
   );
 };

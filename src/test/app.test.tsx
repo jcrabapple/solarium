@@ -41,7 +41,7 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('region', { name: /Image description/i })).toBeInTheDocument();
 
     // Open New Post composer modal & publish a post
-    await user.click(screen.getByRole('button', { name: /New Post/i }));
+    await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const dialog = screen.getByRole('dialog', { name: /New Post/i });
     const textbox = within(dialog).getByPlaceholderText(/What’s on your mind/i);
     await user.type(textbox, 'Hello from Solis on Mastodon 5.0!');
@@ -59,8 +59,17 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     });
     expect(screen.getByRole('heading', { name: /Accessible Design & Type/i })).toBeInTheDocument();
 
+    // Open mobile navigation & search drawers cleanly
+    await user.click(screen.getByRole('button', { name: /Open navigation menu and timeline filters/i }));
+    expect(screen.getByRole('button', { name: /Close navigation menu/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Close navigation menu/i }));
+
+    await user.click(screen.getByRole('button', { name: /Open search and server info/i }));
+    expect(screen.getByRole('button', { name: /Close search drawer/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Close search drawer/i }));
+
     // Navigate to Notifications v2
-    const notifsNav = screen.getByRole('button', { name: /Notifications/i });
+    const notifsNav = screen.getAllByRole('button', { name: /Notifications/i })[0];
     await user.click(notifsNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();

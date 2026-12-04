@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Bell, Compass, FolderHeart, Home, PenSquare, Settings } from 'lucide-react';
+import { Bell, Compass, FolderHeart, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import { AppProvider, useApp } from './state/AppContext';
 import { AuthScreen } from './components/AuthScreen';
 import { LeftRail } from './components/LeftRail';
@@ -17,6 +17,8 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 const SolisWorkspace: React.FC = () => {
   const {
     activeSession,
+    currentAccount,
+    unreadNotifCount,
     route,
     navigate,
     inspector,
@@ -30,6 +32,10 @@ const SolisWorkspace: React.FC = () => {
     setShortcutsOpen,
     authModalOpen,
     setAuthModalOpen,
+    mobileMenuOpen,
+    setMobileMenuOpen,
+    mobileSearchOpen,
+    setMobileSearchOpen,
     toast,
     liveMessage,
   } = useApp();
@@ -46,6 +52,10 @@ const SolisWorkspace: React.FC = () => {
           setShortcutsOpen(false);
         } else if (authModalOpen) {
           setAuthModalOpen(false);
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+        } else if (mobileSearchOpen) {
+          setMobileSearchOpen(false);
         } else if (inspector) {
           closeInspector();
         }
@@ -79,6 +89,10 @@ const SolisWorkspace: React.FC = () => {
     setShortcutsOpen,
     authModalOpen,
     setAuthModalOpen,
+    mobileMenuOpen,
+    setMobileMenuOpen,
+    mobileSearchOpen,
+    setMobileSearchOpen,
     inspector,
     closeInspector,
   ]);
@@ -130,6 +144,50 @@ const SolisWorkspace: React.FC = () => {
         <LeftRail />
 
         <main id="main-timeline" className="center-column" tabIndex={-1}>
+          {/* Mobile & Tablet Top Bar */}
+          <div className="mobile-topbar">
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon mobile-menu-btn"
+              aria-label="Open navigation menu and timeline filters"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              {currentAccount ? (
+                <img
+                  src={currentAccount.avatar_static || currentAccount.avatar}
+                  alt=""
+                  className="avatar avatar-sm"
+                  style={{ width: 28, height: 28, borderRadius: 8 }}
+                />
+              ) : (
+                <Menu size={20} aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="brand-mark"
+              style={{ fontSize: '1.2rem' }}
+              onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+            >
+              <span className="brand-sun" style={{ width: 26, height: 26, borderRadius: 8 }} aria-hidden="true">
+                <Sun size={15} />
+              </span>
+              <span>Solis</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Open search and server info"
+              aria-expanded={mobileSearchOpen}
+              onClick={() => setMobileSearchOpen(true)}
+            >
+              <Search size={19} aria-hidden="true" />
+            </button>
+          </div>
+
           {renderCenter()}
         </main>
 
@@ -143,7 +201,7 @@ const SolisWorkspace: React.FC = () => {
           aria-current={route.view === 'home' || route.view === 'local' ? 'page' : undefined}
           onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
         >
-          <Home size={19} aria-hidden="true" />
+          <Home size={20} aria-hidden="true" />
           <span>Home</span>
         </button>
         {authed && (
@@ -151,8 +209,14 @@ const SolisWorkspace: React.FC = () => {
             type="button"
             aria-current={route.view === 'notifications' ? 'page' : undefined}
             onClick={() => navigate({ view: 'notifications' })}
+            style={{ position: 'relative' }}
           >
-            <Bell size={19} aria-hidden="true" />
+            <Bell size={20} aria-hidden="true" />
+            {unreadNotifCount > 0 && (
+              <span className="mobile-nav-dot" aria-label={`${unreadNotifCount} notifications`}>
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
+            )}
             <span>Notifs</span>
           </button>
         )}
@@ -161,7 +225,7 @@ const SolisWorkspace: React.FC = () => {
           aria-current={route.view === 'explore' ? 'page' : undefined}
           onClick={() => navigate({ view: 'explore' })}
         >
-          <Compass size={19} aria-hidden="true" />
+          <Compass size={20} aria-hidden="true" />
           <span>Explore</span>
         </button>
         {authed && (
@@ -170,13 +234,18 @@ const SolisWorkspace: React.FC = () => {
             aria-current={route.view === 'collections' ? 'page' : undefined}
             onClick={() => navigate({ view: 'collections' })}
           >
-            <FolderHeart size={19} aria-hidden="true" />
+            <FolderHeart size={20} aria-hidden="true" />
             <span>Collections</span>
           </button>
         )}
         {authed ? (
-          <button type="button" onClick={() => openComposer()}>
-            <PenSquare size={19} aria-hidden="true" />
+          <button
+            type="button"
+            className="mobile-compose-btn"
+            aria-label="Compose new post"
+            onClick={() => openComposer()}
+          >
+            <PenSquare size={20} aria-hidden="true" />
             <span>Post</span>
           </button>
         ) : (
@@ -185,7 +254,7 @@ const SolisWorkspace: React.FC = () => {
             aria-current={route.view === 'settings' ? 'page' : undefined}
             onClick={() => navigate({ view: 'settings' })}
           >
-            <Settings size={19} aria-hidden="true" />
+            <Settings size={20} aria-hidden="true" />
             <span>Settings</span>
           </button>
         )}

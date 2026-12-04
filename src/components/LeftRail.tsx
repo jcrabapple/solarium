@@ -15,6 +15,7 @@ import {
   Star,
   Sun,
   Users,
+  X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 
@@ -36,6 +37,8 @@ export const LeftRail: React.FC = () => {
     switchSession,
     removeSession,
     setAuthModalOpen,
+    mobileMenuOpen,
+    setMobileMenuOpen,
   } = useApp();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -68,23 +71,46 @@ export const LeftRail: React.FC = () => {
   ];
 
   return (
-    <aside className="left-rail" aria-label="Primary navigation and timeline controls">
-      <div className="brand-row">
-        <button
-          type="button"
-          className="brand-mark"
-          onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
-          aria-label="Solis home"
-        >
-          <span className="brand-sun" aria-hidden="true">
-            <Sun size={18} />
-          </span>
-          <span>Solis</span>
-        </button>
-        <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>
-          API v{capabilities.apiVersion}
-        </span>
-      </div>
+    <>
+      {mobileMenuOpen && (
+        <div
+          className="drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      <aside
+        className={`left-rail ${mobileMenuOpen ? 'is-mobile-open' : ''}`}
+        aria-label="Primary navigation and timeline controls"
+      >
+        <div className="brand-row">
+          <button
+            type="button"
+            className="brand-mark"
+            onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+            aria-label="Solis home"
+          >
+            <span className="brand-sun" aria-hidden="true">
+              <Sun size={18} />
+            </span>
+            <span>Solis</span>
+          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>
+              API v{capabilities.apiVersion}
+            </span>
+            {mobileMenuOpen && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon mobile-only-close"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
 
       <nav aria-label="Main sections">
         <ul className="nav-list">
@@ -117,7 +143,10 @@ export const LeftRail: React.FC = () => {
         type="button"
         className="compose-cta"
         disabled={!authed}
-        onClick={() => openComposer()}
+        onClick={() => {
+          setMobileMenuOpen(false);
+          openComposer();
+        }}
         title={authed ? 'Compose new post (shortcut: n)' : 'Sign in to compose posts'}
       >
         <PenSquare size={18} aria-hidden="true" />
@@ -301,5 +330,6 @@ export const LeftRail: React.FC = () => {
         )}
       </div>
     </aside>
+    </>
   );
 };
