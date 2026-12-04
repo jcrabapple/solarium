@@ -98,7 +98,8 @@ button {
   top: 0;
   height: 100vh;
   overflow-y: auto;
-  padding: 14px 4px 18px;
+  scrollbar-gutter: stable;
+  padding: 14px 14px 18px 6px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -971,6 +972,15 @@ button {
   overflow: hidden;
   min-height: calc(100vh - 46px);
 }
+.inspector-body {
+  overflow-y: auto;
+  flex: 1;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  padding-right: 4px;
+}
+
 .inspector-header {
   display: flex;
   align-items: center;

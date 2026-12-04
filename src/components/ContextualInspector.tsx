@@ -280,7 +280,7 @@ export const ContextualInspector: React.FC = () => {
         </div>
       </header>
 
-      <div style={{ overflowY: 'auto', flex: 1 }}>
+      <div className="inspector-body">
         {loading ? (
           <div className="empty-state" role="status">
             Loading…
