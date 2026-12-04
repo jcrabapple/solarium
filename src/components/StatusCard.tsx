@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Bookmark,
   CornerDownRight,
-  ExternalLink,
   Globe,
   Hash,
   History,
@@ -275,9 +274,24 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       Edited
                     </button>
                   )}
-                  <time dateTime={localStatus.created_at}>
-                    {formatRelativeTime(localStatus.created_at)}
-                  </time>
+                  {localStatus.url ? (
+                    <a
+                      href={localStatus.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ color: 'inherit' }}
+                      title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
+                    >
+                      <time dateTime={localStatus.created_at}>
+                        {formatRelativeTime(localStatus.created_at)}
+                      </time>
+                    </a>
+                  ) : (
+                    <time dateTime={localStatus.created_at}>
+                      {formatRelativeTime(localStatus.created_at)}
+                    </time>
+                  )}
                 </span>
               </div>
             </div>
@@ -411,20 +425,6 @@ export const StatusCard: React.FC<StatusCardProps> = ({
               >
                 <Bookmark size={18} fill={localStatus.bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
               </button>
-
-              {localStatus.url && (
-                <a
-                  href={localStatus.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="action-btn"
-                  style={{ marginLeft: 'auto' }}
-                  title="Open original post"
-                  aria-label="Open original post in new tab"
-                >
-                  <ExternalLink size={17} aria-hidden="true" />
-                </a>
-              )}
             </div>
           </div>
         </>

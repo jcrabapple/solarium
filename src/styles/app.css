@@ -841,7 +841,17 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.status-card.is-compact .status-actions {
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.status-card.is-compact .action-btn {
+  padding: 6px 8px;
+  min-width: 0;
 }
 
 .action-btn {
