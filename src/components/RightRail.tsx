@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Expand,
   Hash,
   Keyboard,
@@ -44,6 +46,7 @@ export const RightRail: React.FC = () => {
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
+  const [trendingOpen, setTrendingOpen] = useState(false);
 
   // Focus search with `/`
   useEffect(() => {
@@ -125,7 +128,7 @@ export const RightRail: React.FC = () => {
         {inspector ? (
           <ContextualInspector />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {mobileSearchOpen && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
                 <strong style={{ fontSize: '0.96rem' }}>Search &amp; Discover</strong>
@@ -284,48 +287,63 @@ export const RightRail: React.FC = () => {
             </div>
           </section>
 
-          {/* Trending Hashtags & Links */}
+          {/* Trending Hashtags & Links (collapsible, collapsed by default) */}
           {(tags.length > 0 || links.length > 0) && (
-            <section className="rail-section" style={{ marginTop: 0 }} aria-label="Trending topics">
-              <div className="rail-section-title">
-                <span>Trending</span>
-                <TrendingUp size={13} aria-hidden="true" />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {tags.map((t) => (
-                  <button
-                    key={t.name}
-                    type="button"
-                    className="nav-item-btn"
-                    style={{ padding: '6px 8px', fontSize: '0.86rem' }}
-                    onClick={() => navigate({ view: 'tag', tag: t.name })}
-                  >
-                    <Hash size={14} aria-hidden="true" />
-                    <span style={{ fontWeight: 600 }}>{t.name}</span>
-                    {t.history?.[0]?.uses && (
-                      <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        {t.history[0].uses}
-                      </span>
-                    )}
-                  </button>
-                ))}
-                {links.length > 0 && (
-                  <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {links.map((link) => (
-                      <a
-                        key={link.url}
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-primary)' }}
-                      >
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{link.provider_name}</div>
-                        <div style={{ fontWeight: 600 }}>{link.title}</div>
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
+            <section className="rail-section is-collapsible" style={{ marginTop: 0 }} aria-label="Trending topics">
+              <button
+                type="button"
+                className="rail-collapse-btn"
+                aria-expanded={trendingOpen}
+                aria-controls="right-rail-trending"
+                onClick={() => setTrendingOpen((v) => !v)}
+              >
+                <span className="rail-collapse-label">
+                  <TrendingUp size={13} aria-hidden="true" />
+                  <span>Trending</span>
+                </span>
+                <span className="rail-collapse-meta">
+                  <span className="rail-count-pill">{tags.length + links.length}</span>
+                  {trendingOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                </span>
+              </button>
+
+              {trendingOpen && (
+                <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {tags.map((t) => (
+                    <button
+                      key={t.name}
+                      type="button"
+                      className="nav-item-btn"
+                      style={{ padding: '6px 8px', fontSize: '0.85rem' }}
+                      onClick={() => navigate({ view: 'tag', tag: t.name })}
+                    >
+                      <Hash size={14} aria-hidden="true" />
+                      <span style={{ fontWeight: 600 }}>{t.name}</span>
+                      {t.history?.[0]?.uses && (
+                        <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          {t.history[0].uses}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                  {links.length > 0 && (
+                    <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {links.map((link) => (
+                        <a
+                          key={link.url}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-primary)' }}
+                        >
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{link.provider_name}</div>
+                          <div style={{ fontWeight: 600 }}>{link.title}</div>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

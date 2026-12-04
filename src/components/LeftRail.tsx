@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Bell,
   Bookmark,
+  ChevronDown,
+  ChevronRight,
   Compass,
   FolderHeart,
   Globe,
@@ -43,7 +45,10 @@ export const LeftRail: React.FC = () => {
   } = useApp();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [lensOpen, setLensOpen] = useState(false);
+  const [spacesOpen, setSpacesOpen] = useState(false);
   const authed = Boolean(activeSession?.mode !== 'public');
+  const activeLensCount = [prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia].filter(Boolean).length;
 
   const navItems = [
     ...(authed ? [{ id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const }] : []),
@@ -154,97 +159,128 @@ export const LeftRail: React.FC = () => {
         <span>New Post</span>
       </button>
 
-      {/* Phanpy-inspired Timeline Lens Controls */}
-      <section className="rail-section" aria-label="Timeline view controls">
-        <h2 className="rail-section-title">
-          <span>Timeline Lens</span>
-          <SlidersHorizontal size={13} aria-hidden="true" />
-        </h2>
+      {/* Phanpy-inspired Timeline Lens Controls (collapsible, collapsed by default) */}
+      <section className="rail-section is-collapsible" aria-label="Timeline view controls">
+        <button
+          type="button"
+          className="rail-collapse-btn"
+          aria-expanded={lensOpen}
+          aria-controls="left-rail-lens"
+          onClick={() => setLensOpen((v) => !v)}
+        >
+          <span className="rail-collapse-label">
+            <SlidersHorizontal size={13} aria-hidden="true" />
+            <span>Timeline Lens</span>
+          </span>
+          <span className="rail-collapse-meta">
+            {activeLensCount > 0 && <span className="rail-count-pill is-on">{activeLensCount}</span>}
+            {lensOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          </span>
+        </button>
 
-        <div className="toggle-row">
-          <label htmlFor="sw-group-boosts">Boosts carousel</label>
-          <button
-            id="sw-group-boosts"
-            type="button"
-            role="switch"
-            aria-checked={prefs.groupBoosts}
-            className="switch-btn"
-            onClick={() => updatePrefs({ groupBoosts: !prefs.groupBoosts })}
-          />
-        </div>
-        <div className="toggle-row">
-          <label htmlFor="sw-hide-boosts">Hide boosts</label>
-          <button
-            id="sw-hide-boosts"
-            type="button"
-            role="switch"
-            aria-checked={prefs.hideBoosts}
-            className="switch-btn"
-            onClick={() => updatePrefs({ hideBoosts: !prefs.hideBoosts })}
-          />
-        </div>
-        <div className="toggle-row">
-          <label htmlFor="sw-hide-replies">Hide replies</label>
-          <button
-            id="sw-hide-replies"
-            type="button"
-            role="switch"
-            aria-checked={prefs.hideReplies}
-            className="switch-btn"
-            onClick={() => updatePrefs({ hideReplies: !prefs.hideReplies })}
-          />
-        </div>
-        <div className="toggle-row">
-          <label htmlFor="sw-only-media">Media only</label>
-          <button
-            id="sw-only-media"
-            type="button"
-            role="switch"
-            aria-checked={prefs.onlyMedia}
-            className="switch-btn"
-            onClick={() => updatePrefs({ onlyMedia: !prefs.onlyMedia })}
-          />
-        </div>
+        {lensOpen && (
+          <div id="left-rail-lens" className="rail-collapse-body">
+            <div className="toggle-row">
+              <label htmlFor="sw-group-boosts">Boosts carousel</label>
+              <button
+                id="sw-group-boosts"
+                type="button"
+                role="switch"
+                aria-checked={prefs.groupBoosts}
+                className="switch-btn"
+                onClick={() => updatePrefs({ groupBoosts: !prefs.groupBoosts })}
+              />
+            </div>
+            <div className="toggle-row">
+              <label htmlFor="sw-hide-boosts">Hide boosts</label>
+              <button
+                id="sw-hide-boosts"
+                type="button"
+                role="switch"
+                aria-checked={prefs.hideBoosts}
+                className="switch-btn"
+                onClick={() => updatePrefs({ hideBoosts: !prefs.hideBoosts })}
+              />
+            </div>
+            <div className="toggle-row">
+              <label htmlFor="sw-hide-replies">Hide replies</label>
+              <button
+                id="sw-hide-replies"
+                type="button"
+                role="switch"
+                aria-checked={prefs.hideReplies}
+                className="switch-btn"
+                onClick={() => updatePrefs({ hideReplies: !prefs.hideReplies })}
+              />
+            </div>
+            <div className="toggle-row">
+              <label htmlFor="sw-only-media">Media only</label>
+              <button
+                id="sw-only-media"
+                type="button"
+                role="switch"
+                aria-checked={prefs.onlyMedia}
+                className="switch-btn"
+                onClick={() => updatePrefs({ onlyMedia: !prefs.onlyMedia })}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Pinned Lists & Collections */}
+      {/* Pinned Lists & Collections (collapsible, collapsed by default) */}
       {(lists.length > 0 || collections.length > 0) && (
-        <section className="rail-section" aria-label="Lists and collections">
-          <h2 className="rail-section-title">
-            <span>Spaces</span>
-            <ListIcon size={13} aria-hidden="true" />
-          </h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {lists.slice(0, 4).map((list) => (
-              <button
-                key={list.id}
-                type="button"
-                className="nav-item-btn"
-                style={{ padding: '7px 9px', fontSize: '0.86rem' }}
-                aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
-                onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
-              >
-                <ListIcon size={14} aria-hidden="true" />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {list.title}
-                </span>
-              </button>
-            ))}
-            {collections.slice(0, 3).map((col) => (
-              <button
-                key={col.id}
-                type="button"
-                className="nav-item-btn"
-                style={{ padding: '7px 9px', fontSize: '0.86rem' }}
-                onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
-              >
-                <FolderHeart size={14} aria-hidden="true" />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {col.name}
-                </span>
-              </button>
-            ))}
-          </div>
+        <section className="rail-section is-collapsible" aria-label="Lists and collections">
+          <button
+            type="button"
+            className="rail-collapse-btn"
+            aria-expanded={spacesOpen}
+            aria-controls="left-rail-spaces"
+            onClick={() => setSpacesOpen((v) => !v)}
+          >
+            <span className="rail-collapse-label">
+              <ListIcon size={13} aria-hidden="true" />
+              <span>Spaces</span>
+            </span>
+            <span className="rail-collapse-meta">
+              <span className="rail-count-pill">{lists.length + collections.length}</span>
+              {spacesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            </span>
+          </button>
+
+          {spacesOpen && (
+            <div id="left-rail-spaces" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {lists.slice(0, 6).map((list) => (
+                <button
+                  key={list.id}
+                  type="button"
+                  className="nav-item-btn"
+                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                  aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
+                  onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+                >
+                  <ListIcon size={14} aria-hidden="true" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {list.title}
+                  </span>
+                </button>
+              ))}
+              {collections.slice(0, 4).map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  className="nav-item-btn"
+                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                  onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
+                >
+                  <FolderHeart size={14} aria-hidden="true" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {col.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

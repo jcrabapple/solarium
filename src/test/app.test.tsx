@@ -24,6 +24,18 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
     expect(screen.getByText(/5.0 v12/i)).toBeInTheDocument();
 
+    // Verify Timeline Lens, Spaces, and Trending widgets start collapsed by default and expand on click
+    const lensToggle = screen.getByRole('button', { name: /Timeline Lens/i });
+    const spacesToggle = screen.getByRole('button', { name: /Spaces/i });
+    const trendingToggle = screen.getByRole('button', { name: /Trending/i });
+    expect(lensToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(spacesToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(trendingToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(lensToggle);
+    expect(lensToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('switch', { name: /Boosts carousel/i })).toBeInTheDocument();
+    await user.click(lensToggle);
+
     // Open a post in the Right-Rail Contextual Thread Inspector by clicking the post card
     const firstPost = screen.getAllByRole('article')[0];
     await user.click(firstPost);
