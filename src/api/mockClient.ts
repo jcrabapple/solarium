@@ -1084,6 +1084,36 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(acc);
   }
 
+  async getFollowing(): Promise<Account[]> {
+    return Object.values(ACCOUNTS)
+      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.following)
+      .map((a) => structuredClone(a));
+  }
+
+  async getFollowers(): Promise<Account[]> {
+    return Object.values(ACCOUNTS)
+      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.followed_by)
+      .map((a) => structuredClone(a));
+  }
+
+  async searchAccounts(q: string, opts?: { following?: boolean; limit?: number }): Promise<Account[]> {
+    const needle = q.trim().replace(/^@/, '').toLowerCase();
+    if (!needle) return [];
+    let list = Object.values(ACCOUNTS).filter((a) => a.id !== 'me');
+    if (opts?.following) {
+      list = list.filter((a) => this.relationships.get(a.id)?.following);
+    }
+    return list
+      .filter(
+        (a) =>
+          a.username.toLowerCase().includes(needle) ||
+          a.acct.toLowerCase().includes(needle) ||
+          a.display_name.toLowerCase().includes(needle),
+      )
+      .slice(0, opts?.limit ?? 8)
+      .map((a) => structuredClone(a));
+  }
+
   async getAccountStatuses(
     id: string,
     opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean },

@@ -64,6 +64,9 @@ export interface IMastodonClient {
   updateMedia(id: string, description: string): Promise<MediaAttachment>;
 
   getAccount(id: string): Promise<Account>;
+  getFollowing(id: string, limit?: number): Promise<Account[]>;
+  getFollowers(id: string, limit?: number): Promise<Account[]>;
+  searchAccounts(q: string, opts?: { following?: boolean; limit?: number }): Promise<Account[]>;
   getAccountStatuses(
     id: string,
     opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean; max_id?: string },
@@ -488,6 +491,46 @@ export class RestMastodonClient implements IMastodonClient {
 
   getAccount(id: string): Promise<Account> {
     return this.request<Account>(`/api/v1/accounts/${encodeURIComponent(id)}`);
+  }
+
+  async getFollowing(id: string, limit = 80): Promise<Account[]> {
+    if (!this.isAuthenticated) return [];
+    try {
+      return await this.request<Account[]>(
+        `/api/v1/accounts/${encodeURIComponent(id)}/following?limit=${limit}`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async getFollowers(id: string, limit = 80): Promise<Account[]> {
+    if (!this.isAuthenticated) return [];
+    try {
+      return await this.request<Account[]>(
+        `/api/v1/accounts/${encodeURIComponent(id)}/followers?limit=${limit}`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async searchAccounts(
+    q: string,
+    opts?: { following?: boolean; limit?: number },
+  ): Promise<Account[]> {
+    const trimmed = q.trim().replace(/^@/, '');
+    if (!trimmed) return [];
+    const query = buildQuery({
+      q: trimmed,
+      following: opts?.following ? true : undefined,
+      limit: opts?.limit ?? 8,
+    });
+    try {
+      return await this.request<Account[]>(`/api/v1/accounts/search${query}`);
+    } catch {
+      return [];
+    }
   }
 
   getAccountStatuses(

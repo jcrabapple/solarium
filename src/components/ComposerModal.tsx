@@ -11,6 +11,7 @@ import {
 import type { MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
+import { MentionTextarea } from './MentionTextarea';
 
 interface DraftMedia {
   id: string;
@@ -245,14 +246,14 @@ export const ComposerModal: React.FC = () => {
             <label htmlFor="composer-body" className="sr-only">
               Post text
             </label>
-            <textarea
-              ref={textareaRef}
+            <MentionTextarea
+              inputRef={textareaRef}
               id="composer-body"
               className="textarea"
               style={{ minHeight: 130 }}
-              placeholder="What’s on your mind? (Ctrl+Enter to post)"
+              placeholder="What’s on your mind? Type @ to mention… (Ctrl+Enter to post)"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={setText}
             />
           </div>
 

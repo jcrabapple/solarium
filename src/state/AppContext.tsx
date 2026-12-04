@@ -9,6 +9,7 @@ import {
 import { detectCapabilities } from '../api/capabilities';
 import { DemoMastodonClient } from '../api/mockClient';
 import type {
+  Account,
   AuthSession,
   Collection,
   CredentialAccount,
@@ -64,6 +65,12 @@ export interface ComposerState {
   initialText?: string;
 }
 
+export interface MentionCandidate {
+  account: Account;
+  following: boolean;
+  followedBy: boolean;
+}
+
 export interface LightboxState {
   media: MediaAttachment[];
   index: number;
@@ -95,6 +102,7 @@ interface AppContextValue {
   currentAccount: CredentialAccount | null;
   lists: List[];
   collections: Collection[];
+  mentionDirectory: MentionCandidate[];
   unreadNotifCount: number;
   markNotificationsRead: (latestId?: string) => void;
   prefs: UserPreferences;
@@ -201,6 +209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
   const [lists, setLists] = useState<List[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [mentionDirectory, setMentionDirectory] = useState<MentionCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [timelineVersion, setTimelineVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -310,11 +319,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               s.id === sessionKey ? { ...s, account: acc, instanceInfo: info } : s,
             ),
           );
+
+          // Warm the local @mention directory once in the background (following + followers + recent notif actors)
+          void Promise.all([
+            client.getFollowing(acc.id, 80).catch(() => []),
+            client.getFollowers(acc.id, 80).catch(() => []),
+          ]).then(([followingList, followersList]) => {
+            const byId = new Map<string, MentionCandidate>();
+            for (const a of followingList) {
+              if (a.id === acc.id) continue;
+              byId.set(a.id, { account: a, following: true, followedBy: false });
+            }
+            for (const a of followersList) {
+              if (a.id === acc.id) continue;
+              const prev = byId.get(a.id);
+              if (prev) prev.followedBy = true;
+              else byId.set(a.id, { account: a, following: false, followedBy: true });
+            }
+            for (const a of groupedNotifs?.accounts ?? []) {
+              if (a.id === acc.id || byId.has(a.id)) continue;
+              byId.set(a.id, { account: a, following: false, followedBy: false });
+            }
+            setMentionDirectory(Array.from(byId.values()));
+          });
         }
       } else {
         setCurrentAccount(null);
         setLists([]);
         setCollections([]);
+        setMentionDirectory([]);
         setUnreadNotifCount(0);
       }
     } catch (err) {
@@ -516,6 +549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentAccount,
     lists,
     collections,
+    mentionDirectory,
     unreadNotifCount,
     markNotificationsRead,
     prefs,

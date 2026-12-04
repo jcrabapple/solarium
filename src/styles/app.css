@@ -522,6 +522,73 @@ button {
   min-height: 92px;
 }
 
+/* @Mention Autocomplete Popover */
+.mention-field {
+  position: relative;
+  width: 100%;
+}
+
+.mention-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 120;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  max-height: 250px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.mention-option.is-active,
+.mention-option:hover {
+  background: var(--accent-soft);
+}
+
+.mention-option-meta {
+  min-width: 0;
+  flex: 1;
+}
+.mention-option-name {
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mention-option-acct {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mention-rel-pill {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-bg);
+  color: var(--accent);
+}
+
 /* ===========================
    Status Card & Post Elements
    =========================== */
@@ -1689,6 +1756,9 @@ button {
   }
   .composer-card .textarea {
     min-height: 92px !important;
+  }
+  .mention-popover {
+    max-height: 168px;
   }
   .input,
   .textarea,

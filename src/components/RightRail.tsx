@@ -16,6 +16,7 @@ import {
 import type { SearchResult, Tag, TrendLink } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { ContextualInspector } from './ContextualInspector';
+import { MentionTextarea } from './MentionTextarea';
 
 export const RightRail: React.FC = () => {
   const {
@@ -247,14 +248,14 @@ export const RightRail: React.FC = () => {
                 <label htmlFor="quick-compose-input" className="sr-only">
                   Write a quick post
                 </label>
-                <textarea
+                <MentionTextarea
                   id="quick-compose-input"
                   className="textarea"
                   style={{ minHeight: 74 }}
-                  placeholder="Share something thoughtful…"
+                  placeholder="Share something thoughtful… (@ to mention)"
                   value={quickText}
                   maxLength={capabilities.maxCharacters}
-                  onChange={(e) => setQuickText(e.target.value)}
+                  onChange={setQuickText}
                 />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: '0.76rem', color: remaining < 40 ? 'var(--danger-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>

@@ -58,10 +58,16 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     await user.click(altButtons[0]);
     expect(screen.getByRole('region', { name: /Image description/i })).toBeInTheDocument();
 
-    // Open New Post composer modal & publish a post
+    // Open New Post composer modal, test @mention autocomplete, & publish a post
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const dialog = screen.getByRole('dialog', { name: /New Post/i });
     const textbox = within(dialog).getByPlaceholderText(/What’s on your mind/i);
+    await user.type(textbox, 'Hi @el');
+    await waitFor(() => {
+      expect(within(dialog).getByRole('listbox', { name: /Mention suggestions/i })).toBeInTheDocument();
+    });
+    await user.keyboard('{Enter}');
+    expect((textbox as HTMLTextAreaElement).value).toContain('@elena@typo.social ');
     await user.type(textbox, 'Hello from Solis on Mastodon 5.0!');
     await user.click(within(dialog).getByRole('button', { name: /^Publish$/i }));
 
