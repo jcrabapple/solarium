@@ -1,0 +1,398 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BarChart2,
+  Image as ImageIcon,
+  Quote,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
+import { useApp } from '../state/AppContext';
+import { htmlToPlainText } from '../utils/html';
+
+interface DraftMedia {
+  id: string;
+  previewUrl: string;
+  description: string;
+}
+
+export const ComposerModal: React.FC = () => {
+  const {
+    client,
+    capabilities,
+    currentAccount,
+    prefs,
+    composer,
+    closeComposer,
+    bumpTimeline,
+    announce,
+  } = useApp();
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [text, setText] = useState('');
+  const [spoilerText, setSpoilerText] = useState('');
+  const [showCW, setShowCW] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>(currentAccount?.source?.privacy ?? 'public');
+  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
+    currentAccount?.source?.quote_policy ?? 'public',
+  );
+  const [media, setMedia] = useState<DraftMedia[]>([]);
+  const [showPoll, setShowPoll] = useState(false);
+  const [pollOptions, setPollOptions] = useState(['', '']);
+  const [pollExpiresIn, setPollExpiresIn] = useState(86400);
+  const [pollMultiple, setPollMultiple] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (!composer.open) return;
+    const mentionPrefix = composer.replyTo ? `@${composer.replyTo.account.acct} ` : '';
+    setText(composer.initialText ?? mentionPrefix);
+    setSpoilerText(composer.replyTo?.spoiler_text ?? '');
+    setShowCW(Boolean(composer.replyTo?.spoiler_text));
+    setVisibility(composer.replyTo?.visibility ?? currentAccount?.source?.privacy ?? 'public');
+    setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
+    setMedia([]);
+    setShowPoll(false);
+    setPollOptions(['', '']);
+    window.setTimeout(() => textareaRef.current?.focus(), 30);
+  }, [composer, currentAccount?.source?.privacy, currentAccount?.source?.quote_policy]);
+
+  if (!composer.open) return null;
+
+  const remaining = capabilities.maxCharacters - text.length - spoilerText.length;
+  const missingAlt = prefs.requireAltReminder && media.some((m) => !m.description.trim());
+
+  const handleUploadFiles = async (files: FileList | null) => {
+    if (!files || !client) return;
+    setUploading(true);
+    try {
+      const next: DraftMedia[] = [];
+      for (const file of Array.from(files).slice(0, capabilities.maxMediaAttachments - media.length)) {
+        const uploaded: MediaAttachment = await client.uploadMedia(file);
+        next.push({
+          id: uploaded.id,
+          previewUrl: uploaded.preview_url || uploaded.url,
+          description: '',
+        });
+      }
+      setMedia((prev) => [...prev, ...next]);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Media upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    setSubmitting(true);
+    try {
+      const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
+      await client.createStatus({
+        status: text.trim(),
+        in_reply_to_id: composer.replyTo?.id,
+        quoted_status_id: composer.quoteStatus?.id,
+        quote_approval_policy:
+          visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
+        spoiler_text: showCW && spoilerText.trim() ? spoilerText.trim() : undefined,
+        sensitive: showCW && Boolean(spoilerText.trim()),
+        visibility,
+        media_ids: media.length ? media.map((m) => m.id) : undefined,
+        poll:
+          showPoll && cleanPollOptions.length >= 2
+            ? { options: cleanPollOptions, expires_in: pollExpiresIn, multiple: pollMultiple }
+            : undefined,
+      });
+      bumpTimeline();
+      closeComposer();
+      announce(composer.quoteStatus ? 'Quote post published' : composer.replyTo ? 'Reply published' : 'Post published');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not publish post');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="composer-title"
+      onClick={closeComposer}
+    >
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+          <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
+            {composer.quoteStatus
+              ? 'Quote Post'
+              : composer.replyTo
+                ? `Reply to @${composer.replyTo.account.username}`
+                : 'New Post'}
+          </h2>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={closeComposer}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        {composer.replyTo && (
+          <div
+            style={{
+              padding: 10,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-surface-elevated)',
+              marginBottom: 12,
+              fontSize: '0.84rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <strong>{composer.replyTo.account.display_name || composer.replyTo.account.username}:</strong>{' '}
+            {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              void handleSubmit(e);
+            }
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
+          {showCW && (
+            <div>
+              <label htmlFor="cw-input" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Content warning / subject
+              </label>
+              <input
+                id="cw-input"
+                type="text"
+                className="input"
+                placeholder="Write a brief topic or content notice…"
+                value={spoilerText}
+                onChange={(e) => setSpoilerText(e.target.value)}
+              />
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="composer-body" className="sr-only">
+              Post text
+            </label>
+            <textarea
+              ref={textareaRef}
+              id="composer-body"
+              className="textarea"
+              style={{ minHeight: 130 }}
+              placeholder="What’s on your mind? (Ctrl+Enter to post)"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </div>
+
+          {composer.quoteStatus && (
+            <div className="quote-card" style={{ marginTop: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--accent)', fontWeight: 700, marginBottom: 4 }}>
+                <Quote size={13} aria-hidden="true" />
+                Quoting @{composer.quoteStatus.account.acct}
+              </div>
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                {htmlToPlainText(composer.quoteStatus.content).slice(0, 200)}
+              </div>
+            </div>
+          )}
+
+          {media.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {media.map((m, i) => (
+                <div
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    gap: 10,
+                    alignItems: 'center',
+                    padding: 8,
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <img src={m.previewUrl} alt="" style={{ width: 58, height: 58, objectFit: 'cover', borderRadius: 6 }} />
+                  <input
+                    type="text"
+                    className="input"
+                    aria-label={`Alt description for attachment ${i + 1}`}
+                    placeholder="Describe this image for screen readers (ALT text)…"
+                    value={m.description}
+                    onChange={(e) =>
+                      setMedia((prev) =>
+                        prev.map((item) => (item.id === m.id ? { ...item, description: e.target.value } : item)),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label="Remove attachment"
+                    onClick={() => setMedia((prev) => prev.filter((item) => item.id !== m.id))}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+              {missingAlt && (
+                <div style={{ fontSize: '0.8rem', color: 'var(--fav-color)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  Accessibility tip: adding ALT text helps visually impaired readers enjoy your media.
+                </div>
+              )}
+            </div>
+          )}
+
+          {showPoll && (
+            <div className="poll-card" style={{ marginTop: 0 }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>Poll options</div>
+              {pollOptions.map((opt, idx) => (
+                <input
+                  key={idx}
+                  type="text"
+                  className="input"
+                  placeholder={`Option ${idx + 1}`}
+                  value={opt}
+                  onChange={(e) =>
+                    setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                  }
+                />
+              ))}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {pollOptions.length < 4 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setPollOptions((prev) => [...prev, ''])}
+                  >
+                    + Add option
+                  </button>
+                )}
+                <select
+                  className="select"
+                  style={{ width: 'auto' }}
+                  aria-label="Poll duration"
+                  value={pollExpiresIn}
+                  onChange={(e) => setPollExpiresIn(Number(e.target.value))}
+                >
+                  <option value={3600}>1 hour</option>
+                  <option value={21600}>6 hours</option>
+                  <option value={86400}>1 day</option>
+                  <option value={259200}>3 days</option>
+                  <option value={604800}>7 days</option>
+                </select>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={pollMultiple}
+                    onChange={(e) => setPollMultiple(e.target.checked)}
+                  />
+                  Multiple choice
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Toolbar */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*,audio/*"
+              multiple
+              hidden
+              onChange={(e) => void handleUploadFiles(e.target.files)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={uploading || showPoll || media.length >= capabilities.maxMediaAttachments}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImageIcon size={14} aria-hidden="true" />
+              {uploading ? 'Uploading…' : 'Media'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={media.length > 0}
+              aria-pressed={showPoll}
+              onClick={() => setShowPoll((v) => !v)}
+            >
+              <BarChart2 size={14} aria-hidden="true" />
+              Poll
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={showCW}
+              onClick={() => setShowCW((v) => !v)}
+            >
+              CW
+            </button>
+
+            <select
+              className="select"
+              style={{ width: 'auto', padding: '5px 8px', fontSize: '0.82rem' }}
+              aria-label="Post visibility"
+              value={visibility}
+              onChange={(e) => setVisibility(e.target.value as Visibility)}
+            >
+              <option value="public">Public</option>
+              <option value="unlisted">Quiet public (Unlisted)</option>
+              <option value="private">Followers only</option>
+              <option value="direct">Mentioned people only</option>
+            </select>
+
+            {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+              <select
+                className="select"
+                style={{ width: 'auto', padding: '5px 8px', fontSize: '0.82rem' }}
+                aria-label="Who can quote this post"
+                value={quotePolicy}
+                onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+              >
+                <option value="public">Anyone can quote</option>
+                <option value="followers">Followers can quote</option>
+                <option value="nobody">No one can quote</option>
+              </select>
+            )}
+
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                style={{
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: remaining < 0 ? 'var(--danger-color)' : remaining < 50 ? 'var(--fav-color)' : 'var(--text-muted)',
+                }}
+              >
+                {remaining}
+              </span>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting || remaining < 0 || (!text.trim() && media.length === 0)}
+              >
+                <Send size={15} aria-hidden="true" />
+                {submitting ? 'Publishing…' : 'Publish'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

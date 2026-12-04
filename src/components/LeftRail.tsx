@@ -1,0 +1,305 @@
+import React, { useState } from 'react';
+import {
+  Bell,
+  Bookmark,
+  Compass,
+  FolderHeart,
+  Globe,
+  Home,
+  List as ListIcon,
+  LogOut,
+  PenSquare,
+  Plus,
+  Settings,
+  SlidersHorizontal,
+  Star,
+  Sun,
+  Users,
+} from 'lucide-react';
+import { useApp } from '../state/AppContext';
+
+export const LeftRail: React.FC = () => {
+  const {
+    sessions,
+    activeSession,
+    currentAccount,
+    capabilities,
+    lists,
+    collections,
+    unreadNotifCount,
+    prefs,
+    updatePrefs,
+    route,
+    navigate,
+    openComposer,
+    openInspector,
+    switchSession,
+    removeSession,
+    setAuthModalOpen,
+  } = useApp();
+
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const authed = Boolean(activeSession?.mode !== 'public');
+
+  const navItems = [
+    ...(authed ? [{ id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const }] : []),
+    ...(authed
+      ? [
+          {
+            id: 'notifications',
+            label: 'Notifications',
+            icon: Bell,
+            route: { view: 'notifications' } as const,
+            badge: unreadNotifCount,
+          },
+        ]
+      : []),
+    { id: 'local', label: 'Local', icon: Users, route: { view: 'local' } as const },
+    { id: 'federated', label: 'Federated', icon: Globe, route: { view: 'federated' } as const },
+    { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
+    ...(authed
+      ? [
+          { id: 'collections', label: 'Collections', icon: FolderHeart, route: { view: 'collections' } as const },
+          { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark, route: { view: 'bookmarks' } as const },
+          { id: 'favourites', label: 'Favourites', icon: Star, route: { view: 'favourites' } as const },
+        ]
+      : []),
+    { id: 'settings', label: 'Settings', icon: Settings, route: { view: 'settings' } as const },
+  ];
+
+  return (
+    <aside className="left-rail" aria-label="Primary navigation and timeline controls">
+      <div className="brand-row">
+        <button
+          type="button"
+          className="brand-mark"
+          onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+          aria-label="Solis home"
+        >
+          <span className="brand-sun" aria-hidden="true">
+            <Sun size={18} />
+          </span>
+          <span>Solis</span>
+        </button>
+        <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>
+          API v{capabilities.apiVersion}
+        </span>
+      </div>
+
+      <nav aria-label="Main sections">
+        <ul className="nav-list">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = route.view === item.route.view;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="nav-item-btn"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => navigate(item.route)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {item.badge && item.badge > 0 ? (
+                    <span className="nav-badge" aria-label={`${item.badge} notifications`}>
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <button
+        type="button"
+        className="compose-cta"
+        disabled={!authed}
+        onClick={() => openComposer()}
+        title={authed ? 'Compose new post (shortcut: n)' : 'Sign in to compose posts'}
+      >
+        <PenSquare size={18} aria-hidden="true" />
+        <span>New Post</span>
+      </button>
+
+      {/* Phanpy-inspired Timeline Lens Controls */}
+      <section className="rail-section" aria-label="Timeline view controls">
+        <h2 className="rail-section-title">
+          <span>Timeline Lens</span>
+          <SlidersHorizontal size={13} aria-hidden="true" />
+        </h2>
+
+        <div className="toggle-row">
+          <label htmlFor="sw-group-boosts">Boosts carousel</label>
+          <button
+            id="sw-group-boosts"
+            type="button"
+            role="switch"
+            aria-checked={prefs.groupBoosts}
+            className="switch-btn"
+            onClick={() => updatePrefs({ groupBoosts: !prefs.groupBoosts })}
+          />
+        </div>
+        <div className="toggle-row">
+          <label htmlFor="sw-hide-boosts">Hide boosts</label>
+          <button
+            id="sw-hide-boosts"
+            type="button"
+            role="switch"
+            aria-checked={prefs.hideBoosts}
+            className="switch-btn"
+            onClick={() => updatePrefs({ hideBoosts: !prefs.hideBoosts })}
+          />
+        </div>
+        <div className="toggle-row">
+          <label htmlFor="sw-hide-replies">Hide replies</label>
+          <button
+            id="sw-hide-replies"
+            type="button"
+            role="switch"
+            aria-checked={prefs.hideReplies}
+            className="switch-btn"
+            onClick={() => updatePrefs({ hideReplies: !prefs.hideReplies })}
+          />
+        </div>
+        <div className="toggle-row">
+          <label htmlFor="sw-only-media">Media only</label>
+          <button
+            id="sw-only-media"
+            type="button"
+            role="switch"
+            aria-checked={prefs.onlyMedia}
+            className="switch-btn"
+            onClick={() => updatePrefs({ onlyMedia: !prefs.onlyMedia })}
+          />
+        </div>
+      </section>
+
+      {/* Pinned Lists & Collections */}
+      {(lists.length > 0 || collections.length > 0) && (
+        <section className="rail-section" aria-label="Lists and collections">
+          <h2 className="rail-section-title">
+            <span>Spaces</span>
+            <ListIcon size={13} aria-hidden="true" />
+          </h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {lists.slice(0, 4).map((list) => (
+              <button
+                key={list.id}
+                type="button"
+                className="nav-item-btn"
+                style={{ padding: '7px 9px', fontSize: '0.86rem' }}
+                aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
+                onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+              >
+                <ListIcon size={14} aria-hidden="true" />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {list.title}
+                </span>
+              </button>
+            ))}
+            {collections.slice(0, 3).map((col) => (
+              <button
+                key={col.id}
+                type="button"
+                className="nav-item-btn"
+                style={{ padding: '7px 9px', fontSize: '0.86rem' }}
+                onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
+              >
+                <FolderHeart size={14} aria-hidden="true" />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {col.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Multi-Account Switcher */}
+      <div className="account-card">
+        {currentAccount ? (
+          <div className="account-row">
+            <button
+              type="button"
+              onClick={() => navigate({ view: 'profile', accountId: currentAccount.id })}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1, textAlign: 'left', padding: 0 }}
+            >
+              <img
+                src={currentAccount.avatar_static || currentAccount.avatar}
+                alt=""
+                className="avatar avatar-sm"
+              />
+              <div className="account-meta">
+                <div className="account-name">{currentAccount.display_name || currentAccount.username}</div>
+                <div className="account-acct">@{currentAccount.acct}</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-expanded={switcherOpen}
+              aria-label="Switch or add account"
+              onClick={() => setSwitcherOpen((v) => !v)}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <div className="account-row">
+            <div className="account-meta">
+              <div className="account-name">{activeSession?.instance}</div>
+              <div className="account-acct">Public guest mode</div>
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
+              Sign in
+            </button>
+          </div>
+        )}
+
+        {switcherOpen && (
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {sessions.map((s) => (
+              <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ flex: 1, justifyContent: 'flex-start', fontWeight: s.id === activeSession?.id ? 700 : 500 }}
+                  onClick={() => {
+                    switchSession(s.id);
+                    setSwitcherOpen(false);
+                  }}
+                >
+                  {s.account ? `@${s.account.username}` : s.instance}
+                  {s.mode === 'demo' ? ' (Demo)' : s.mode === 'public' ? ' (Guest)' : ''}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  style={{ width: 26, height: 26 }}
+                  aria-label={`Sign out of ${s.instance}`}
+                  onClick={() => removeSession(s.id)}
+                >
+                  <LogOut size={13} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setSwitcherOpen(false);
+                setAuthModalOpen(true);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Connect another server
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

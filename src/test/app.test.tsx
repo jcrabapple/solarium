@@ -1,0 +1,70 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { App } from '../App';
+
+describe('Solis Mastodon 5.0 Client UI', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('launches Demo mode, renders 3-zone layout, Boosts Carousel, Quote Posts, Thread Inspector, Composer, and Collections', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Welcome screen
+    expect(screen.getByText(/A calm, stylish home for the Fediverse/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+
+    // Center timeline + Left & Right rails
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
+    expect(screen.getByText(/5.0 v12/i)).toBeInTheDocument();
+
+    // Open a post in the Right-Rail Contextual Thread Inspector without leaving Home
+    const inspectButtons = screen.getAllByRole('button', { name: /Inspect thread in right rail/i });
+    await user.click(inspectButtons[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Replies \(2\)/i)).toBeInTheDocument();
+
+    // Close inspector
+    await user.click(screen.getByRole('button', { name: /Close inspector/i }));
+
+    // Toggle ALT description reader on media post
+    const altButtons = screen.getAllByRole('button', { name: /Toggle image description/i });
+    await user.click(altButtons[0]);
+    expect(screen.getByRole('region', { name: /Image description/i })).toBeInTheDocument();
+
+    // Open New Post composer modal & publish a post
+    await user.click(screen.getByRole('button', { name: /New Post/i }));
+    const dialog = screen.getByRole('dialog', { name: /New Post/i });
+    const textbox = within(dialog).getByPlaceholderText(/What’s on your mind/i);
+    await user.type(textbox, 'Hello from Solis on Mastodon 5.0!');
+    await user.click(within(dialog).getByRole('button', { name: /^Publish$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hello from Solis on Mastodon 5.0!/i)).toBeInTheDocument();
+    });
+
+    // Navigate to Collections (Mastodon 4.6 / 5.0)
+    const collectionsNav = screen.getAllByRole('button', { name: /^Collections$/i })[0];
+    await user.click(collectionsNav);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Collections' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('heading', { name: /Accessible Design & Type/i })).toBeInTheDocument();
+
+    // Navigate to Notifications v2
+    const notifsNav = screen.getByRole('button', { name: /Notifications/i });
+    await user.click(notifsNav);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Grouped Notifications v2/i)).toBeInTheDocument();
+  });
+});

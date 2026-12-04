@@ -1,0 +1,1357 @@
+import type { IMastodonClient } from './client';
+import type {
+  Account,
+  Collection,
+  CollectionWithAccounts,
+  CreateStatusParams,
+  CredentialAccount,
+  GroupedNotificationsResults,
+  InstanceV2,
+  List,
+  MediaAttachment,
+  NotificationPolicy,
+  NotificationRequest,
+  Poll,
+  Relationship,
+  SearchResult,
+  Status,
+  StatusContext,
+  StatusEdit,
+  Tag,
+  TimelineQueryOptions,
+  TrendLink,
+} from './types';
+
+function makeAvatar(initials: string, bg1: string, bg2: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#g)"/><text x="60" y="72" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="44" fill="#fff">${initials}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function makeSceneImage(title: string, subtitle: string, c1: string, c2: string, c3: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="55%" stop-color="${c2}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs><rect width="900" height="540" fill="url(#bg)"/><circle cx="690" cy="140" r="88" fill="#ffffff" fill-opacity="0.18"/><path d="M0 390 Q240 280 460 365 T900 330 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.22"/><path d="M0 445 Q280 375 560 435 T900 410 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.32"/><text x="48" y="458" font-family="Georgia,serif" font-size="34" fill="#ffffff" fill-opacity="0.95">${title}</text><text x="48" y="494" font-family="system-ui,sans-serif" font-size="18" fill="#ffffff" fill-opacity="0.78">${subtitle}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+const DEMO_INSTANCE: InstanceV2 = {
+  domain: 'solis.demo',
+  title: 'Solis Demo Federation',
+  version: '5.0.2',
+  source_url: 'https://github.com/mastodon/mastodon',
+  description:
+    'Interactive Mastodon 5.0 (API v12) sandbox showcasing Quote Posts, Collections, Grouped Notifications v2, Notification Requests, and AccountState.',
+  api_versions: { mastodon: 12 },
+  usage: { users: { active_month: 14820 } },
+  languages: ['en'],
+  configuration: {
+    statuses: {
+      max_characters: 500,
+      max_media_attachments: 4,
+      characters_reserved_per_url: 23,
+    },
+    polls: {
+      max_options: 4,
+      max_characters_per_option: 50,
+      min_expiration: 300,
+      max_expiration: 2629746,
+    },
+    collections: {
+      max_collections: 10,
+      max_items_per_collection: 25,
+    },
+  },
+  registrations: {
+    enabled: true,
+    approval_required: false,
+    min_age: 16,
+  },
+};
+
+const ME: CredentialAccount = {
+  id: 'me',
+  username: 'alex',
+  acct: 'alex@solis.demo',
+  display_name: 'Alex Rivera',
+  locked: false,
+  bot: false,
+  discoverable: true,
+  indexable: true,
+  created_at: '2023-03-14T10:00:00Z',
+  note: '<p>Design engineer &amp; open-web tinkerer. Building accessible interfaces and exploring the <a href="#tag-fediverse" class="mention hashtag">#<span>Fediverse</span></a>.</p>',
+  url: 'https://solis.demo/@alex',
+  avatar: makeAvatar('AR', '#C85A32', '#6D2E46'),
+  avatar_static: makeAvatar('AR', '#C85A32', '#6D2E46'),
+  header: makeSceneImage('Studio Desk', 'Warm light & coffee', '#2C221E', '#7B3F2E', '#D88C6A'),
+  header_static: makeSceneImage('Studio Desk', 'Warm light & coffee', '#2C221E', '#7B3F2E', '#D88C6A'),
+  followers_count: 642,
+  following_count: 218,
+  statuses_count: 1409,
+  emojis: [],
+  fields: [
+    { name: 'Website', value: '<a href="https://example.org" rel="me">example.org</a>', verified_at: '2025-02-01T00:00:00Z' },
+    { name: 'Focus', value: 'Accessibility, Typography, Open Web', verified_at: null },
+  ],
+  source: {
+    privacy: 'public',
+    sensitive: false,
+    language: 'en',
+    quote_policy: 'public',
+    spoiler_field: '',
+    allow_relays: true,
+  },
+  state: {
+    functional: true,
+    confirmed: true,
+    approved: true,
+  },
+};
+
+const ACCOUNTS: Record<string, Account> = {
+  me: ME,
+  elena: {
+    id: 'elena',
+    username: 'elena',
+    acct: 'elena@typo.social',
+    display_name: 'Elena Rostova',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2022-11-04T08:30:00Z',
+    note: '<p>Type designer &amp; WCAG specialist. Obsessed with readable line lengths, tabular numerals, and calm software.</p>',
+    url: 'https://typo.social/@elena',
+    avatar: makeAvatar('ER', '#3D5A80', '#293241'),
+    avatar_static: makeAvatar('ER', '#3D5A80', '#293241'),
+    header: makeSceneImage('Editorial Grid', 'Baselines & optical margins', '#1D2D44', '#3E5C76', '#748CAB'),
+    header_static: makeSceneImage('Editorial Grid', 'Baselines & optical margins', '#1D2D44', '#3E5C76', '#748CAB'),
+    followers_count: 4820,
+    following_count: 312,
+    statuses_count: 2910,
+    emojis: [],
+    fields: [
+      { name: 'Foundry', value: '<a href="https://typo.social" rel="me">typo.social</a>', verified_at: '2025-05-12T00:00:00Z' },
+      { name: 'Pronouns', value: 'she/her', verified_at: null },
+    ],
+  },
+  kai: {
+    id: 'kai',
+    username: 'kai',
+    acct: 'kai@fedi.builders',
+    display_name: 'Kai Takahashi',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2022-10-29T18:10:00Z',
+    note: '<p>ActivityPub protocol contributor. Working on FEP-044f Quote Posts, Collections, and Mastodon 5.0 tooling.</p>',
+    url: 'https://fedi.builders/@kai',
+    avatar: makeAvatar('KT', '#2D6A4F', '#1B4332'),
+    avatar_static: makeAvatar('KT', '#2D6A4F', '#1B4332'),
+    header: makeSceneImage('Protocol Notes', 'Federation & open standards', '#1B4332', '#40916C', '#95D5B2'),
+    header_static: makeSceneImage('Protocol Notes', 'Federation & open standards', '#1B4332', '#40916C', '#95D5B2'),
+    followers_count: 7310,
+    following_count: 410,
+    statuses_count: 5120,
+    emojis: [],
+    fields: [
+      { name: 'Specs', value: '<a href="https://codeberg.org/fediverse/fep" rel="me">FEP Repository</a>', verified_at: '2026-01-20T00:00:00Z' },
+    ],
+  },
+  mira: {
+    id: 'mira',
+    username: 'mira',
+    acct: 'mira@fieldnotes.press',
+    display_name: 'Mira Lindqvist',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2023-01-12T12:00:00Z',
+    note: '<p>Landscape photographer &amp; botanical illustrator. Every photo ships with thoughtful ALT text.</p>',
+    url: 'https://fieldnotes.press/@mira',
+    avatar: makeAvatar('ML', '#9B5DE5', '#5A189A'),
+    avatar_static: makeAvatar('ML', '#9B5DE5', '#5A189A'),
+    header: makeSceneImage('Nordic Dusk', 'Autumn coastal trails', '#240046', '#5A189A', '#C77DFF'),
+    header_static: makeSceneImage('Nordic Dusk', 'Autumn coastal trails', '#240046', '#5A189A', '#C77DFF'),
+    followers_count: 3190,
+    following_count: 190,
+    statuses_count: 980,
+    emojis: [],
+    fields: [
+      { name: 'Portfolio', value: '<a href="https://fieldnotes.press" rel="me">fieldnotes.press</a>', verified_at: '2025-11-02T00:00:00Z' },
+    ],
+  },
+  sam: {
+    id: 'sam',
+    username: 'sam',
+    acct: 'sam@a11y.cafe',
+    display_name: 'Samira Osei',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2022-04-18T09:15:00Z',
+    note: '<p>Screen-reader user, accessibility auditor, and coffee nerd. Keyboard navigation is not optional.</p>',
+    url: 'https://a11y.cafe/@sam',
+    avatar: makeAvatar('SO', '#B5651D', '#7F4F24'),
+    avatar_static: makeAvatar('SO', '#B5651D', '#7F4F24'),
+    header: makeSceneImage('A11y Café', 'Keyboard-first web apps', '#432818', '#99582A', '#DDB892'),
+    header_static: makeAvatar('SO', '#B5651D', '#7F4F24'),
+    followers_count: 6105,
+    following_count: 540,
+    statuses_count: 4230,
+    emojis: [],
+    fields: [
+      { name: 'Checklist', value: 'WCAG 2.2 AA / AAA', verified_at: null },
+    ],
+  },
+  devon: {
+    id: 'devon',
+    username: 'devon',
+    acct: 'devon@indieweb.social',
+    display_name: 'Devon Park',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2023-07-02T14:40:00Z',
+    note: '<p>RSS advocate, cozy web builder, and occasional synth musician.</p>',
+    url: 'https://indieweb.social/@devon',
+    avatar: makeAvatar('DP', '#0077B6', '#023E8A'),
+    avatar_static: makeAvatar('DP', '#0077B6', '#023E8A'),
+    header: makeSceneImage('Analog Tape', 'Warm synths & feeds', '#03045E', '#0077B6', '#90E0EF'),
+    header_static: makeSceneImage('Analog Tape', 'Warm synths & feeds', '#03045E', '#0077B6', '#90E0EF'),
+    followers_count: 1420,
+    following_count: 380,
+    statuses_count: 1765,
+    emojis: [],
+    fields: [],
+  },
+};
+
+function createInitialData() {
+  const baseQuoted: Status = {
+    id: 'st-quoted-origin',
+    created_at: minutesAgo(140),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://fedi.builders/users/kai/statuses/100',
+    url: 'https://fedi.builders/@kai/100',
+    replies_count: 14,
+    reblogs_count: 42,
+    favourites_count: 118,
+    quotes_count: 9,
+    edited_at: null,
+    favourited: true,
+    reblogged: false,
+    bookmarked: false,
+    content:
+      '<p>Mastodon 5.0 bumps <code>api_versions.mastodon</code> to <strong>12</strong> — bringing OAuth <code>prompt=create</code> onboarding, <code>AccountState</code>, relay controls, Collections limits, and full FEP-044f Quote Post consent controls.</p><p>Clients can now feature-detect cleanly instead of guessing from version strings! <a href="#tag-mastodon5" class="mention hashtag">#<span>Mastodon5</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.kai,
+    media_attachments: [],
+    mentions: [],
+    tags: [{ name: 'Mastodon5', url: '#tag-mastodon5' }],
+    emojis: [],
+    card: null,
+    poll: null,
+    quote: null,
+    quote_approval: { automatic: ['public'], manual: [], current_user: 'automatic' },
+  };
+
+  const st1: Status = {
+    id: 'st-1',
+    created_at: minutesAgo(9),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://typo.social/users/elena/statuses/101',
+    url: 'https://typo.social/@elena/101',
+    replies_count: 3,
+    reblogs_count: 19,
+    favourites_count: 64,
+    quotes_count: 2,
+    edited_at: minutesAgo(5),
+    favourited: false,
+    reblogged: false,
+    bookmarked: true,
+    content:
+      '<p>Single-column timelines read <em>dramatically</em> better when you keep the center measure around 620–660px and let the flanking rails do calm, useful work: navigation + view controls on the left, contextual thread &amp; profile inspection on the right.</p><p>Never lose your scroll position just to peek at replies. <a href="#tag-design" class="mention hashtag">#<span>Design</span></a> <a href="#tag-fediverse" class="mention hashtag">#<span>Fediverse</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.elena,
+    media_attachments: [],
+    mentions: [],
+    tags: [
+      { name: 'Design', url: '#tag-design' },
+      { name: 'Fediverse', url: '#tag-fediverse' },
+    ],
+    emojis: [],
+    card: null,
+    poll: null,
+    quote: {
+      state: 'accepted',
+      quoted_status: baseQuoted,
+      quoted_status_id: baseQuoted.id,
+    },
+    quote_approval: { automatic: ['public'], manual: [], current_user: 'automatic' },
+  };
+
+  const stReply1: Status = {
+    id: 'st-1-reply-1',
+    created_at: minutesAgo(6),
+    in_reply_to_id: 'st-1',
+    in_reply_to_account_id: 'elena',
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://a11y.cafe/users/sam/statuses/1011',
+    url: 'https://a11y.cafe/@sam/1011',
+    replies_count: 1,
+    reblogs_count: 4,
+    favourites_count: 27,
+    edited_at: null,
+    content:
+      '<p><span class="h-card"><a href="#account-elena" class="u-url mention">@<span>elena</span></a></span> Huge yes — especially when keyboard users can press <code>j</code>/<code>k</code> down the center column and hit <code>Enter</code> to inspect a thread in the right rail, then <code>Esc</code> right back to the exact post.</p>',
+    reblog: null,
+    account: ACCOUNTS.sam,
+    media_attachments: [],
+    mentions: [{ id: 'elena', username: 'elena', acct: 'elena@typo.social', url: '#account-elena' }],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const stReply2: Status = {
+    id: 'st-1-reply-2',
+    created_at: minutesAgo(3),
+    in_reply_to_id: 'st-1-reply-1',
+    in_reply_to_account_id: 'sam',
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://fedi.builders/users/kai/statuses/1012',
+    url: 'https://fedi.builders/@kai/1012',
+    replies_count: 0,
+    reblogs_count: 2,
+    favourites_count: 15,
+    edited_at: null,
+    content:
+      '<p><span class="h-card"><a href="#account-sam" class="u-url mention">@<span>sam</span></a></span> <span class="h-card"><a href="#account-elena" class="u-url mention">@<span>elena</span></a></span> Combining Elk’s editorial clarity with Phanpy’s Boosts Carousel is genuinely the sweet spot for desktop reading.</p>',
+    reblog: null,
+    account: ACCOUNTS.kai,
+    media_attachments: [],
+    mentions: [
+      { id: 'sam', username: 'sam', acct: 'sam@a11y.cafe', url: '#account-sam' },
+      { id: 'elena', username: 'elena', acct: 'elena@typo.social', url: '#account-elena' },
+    ],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  // Three consecutive boosts to showcase Phanpy-style Boosts Carousel
+  const boostOrigin1: Status = {
+    id: 'st-b1-orig',
+    created_at: minutesAgo(52),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://a11y.cafe/users/sam/statuses/201',
+    url: 'https://a11y.cafe/@sam/201',
+    replies_count: 6,
+    reblogs_count: 58,
+    favourites_count: 141,
+    edited_at: null,
+    content:
+      '<p>Friendly reminder for web client authors: visible <code>:focus-visible</code> rings, real <code>&lt;button&gt;</code> elements, descriptive <code>ALT</code> text viewers, and respecting <code>prefers-reduced-motion</code> make your app feel 10× more polished for <em>everyone</em>. <a href="#tag-a11y" class="mention hashtag">#<span>Accessibility</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.sam,
+    media_attachments: [],
+    mentions: [],
+    tags: [{ name: 'Accessibility', url: '#tag-a11y' }],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const boostOrigin2: Status = {
+    id: 'st-b2-orig',
+    created_at: minutesAgo(68),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://indieweb.social/users/devon/statuses/202',
+    url: 'https://indieweb.social/@devon/202',
+    replies_count: 4,
+    reblogs_count: 31,
+    favourites_count: 92,
+    edited_at: null,
+    content:
+      '<p>Just curated my first Mastodon <strong>Collection</strong> of independent web &amp; RSS tinkerers! Loving how consent-based discovery makes finding thoughtful voices effortless without an opaque algorithm. <a href="#tag-indieweb" class="mention hashtag">#<span>IndieWeb</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.devon,
+    media_attachments: [],
+    mentions: [],
+    tags: [{ name: 'IndieWeb', url: '#tag-indieweb' }],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const boostOrigin3: Status = {
+    id: 'st-b3-orig',
+    created_at: minutesAgo(95),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://fedi.builders/users/kai/statuses/203',
+    url: 'https://fedi.builders/@kai/203',
+    replies_count: 9,
+    reblogs_count: 74,
+    favourites_count: 205,
+    edited_at: null,
+    content:
+      '<p>Tip for Mastodon 5.0 admins &amp; creators: you can now manage relay sharing preferences directly from account settings, and <code>/api/v2/instance</code> exposes exact Collection limits so clients never hit surprise validation errors.</p>',
+    reblog: null,
+    account: ACCOUNTS.kai,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const stBoost1: Status = {
+    ...boostOrigin1,
+    id: 'st-boost-1',
+    created_at: minutesAgo(18),
+    account: ACCOUNTS.elena,
+    content: '',
+    reblog: boostOrigin1,
+  };
+  const stBoost2: Status = {
+    ...boostOrigin2,
+    id: 'st-boost-2',
+    created_at: minutesAgo(21),
+    account: ACCOUNTS.kai,
+    content: '',
+    reblog: boostOrigin2,
+  };
+  const stBoost3: Status = {
+    ...boostOrigin3,
+    id: 'st-boost-3',
+    created_at: minutesAgo(24),
+    account: ACCOUNTS.mira,
+    content: '',
+    reblog: boostOrigin3,
+  };
+
+  const stMedia: Status = {
+    id: 'st-media',
+    created_at: minutesAgo(37),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://fieldnotes.press/users/mira/statuses/301',
+    url: 'https://fieldnotes.press/@mira/301',
+    replies_count: 8,
+    reblogs_count: 34,
+    favourites_count: 186,
+    edited_at: null,
+    content:
+      '<p>Morning light across the ridge after an overnight mist. Tap the <strong>ALT</strong> badge on either image to read the full photographic descriptions, or click an image to open the keyboard-accessible lightbox. <a href="#tag-photography" class="mention hashtag">#<span>Photography</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.mira,
+    media_attachments: [
+      {
+        id: 'media-1',
+        type: 'image',
+        url: makeSceneImage('Amber Ridge', '06:14 — First light over pine valley', '#3D2618', '#A6522E', '#F2B880'),
+        preview_url: makeSceneImage('Amber Ridge', '06:14 — First light over pine valley', '#3D2618', '#A6522E', '#F2B880'),
+        description:
+          'Layered mountain ridges bathed in warm amber sunrise light, with low mist drifting through the pine valley below and a pale golden sun above the right crest.',
+        meta: { original: { width: 900, height: 540, aspect: 1.66 }, focus: { x: 0.2, y: 0.1 } },
+      },
+      {
+        id: 'media-2',
+        type: 'image',
+        url: makeSceneImage('Fjord Mist', '06:42 — Still water & slate hills', '#14213D', '#2D4A6F', '#90B4CE'),
+        preview_url: makeSceneImage('Fjord Mist', '06:42 — Still water & slate hills', '#14213D', '#2D4A6F', '#90B4CE'),
+        description:
+          'Cool blue-slate hills reflecting in calm coastal water under a pale morning sky, framed by soft layered silhouettes in the foreground.',
+        meta: { original: { width: 900, height: 540, aspect: 1.66 }, focus: { x: -0.1, y: 0 } },
+      },
+    ],
+    mentions: [],
+    tags: [{ name: 'Photography', url: '#tag-photography' }],
+    emojis: [],
+    card: null,
+    poll: null,
+    quote_approval: { automatic: ['public'], manual: [], current_user: 'automatic' },
+  };
+
+  const stPoll: Status = {
+    id: 'st-poll',
+    created_at: minutesAgo(62),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://a11y.cafe/users/sam/statuses/401',
+    url: 'https://a11y.cafe/@sam/401',
+    replies_count: 11,
+    reblogs_count: 15,
+    favourites_count: 52,
+    edited_at: null,
+    content:
+      '<p>Quick poll for desktop Mastodon folks: which feature makes the biggest difference in how calm your home timeline feels?</p>',
+    reblog: null,
+    account: ACCOUNTS.sam,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: {
+      id: 'poll-1',
+      expires_at: new Date(Date.now() + 18 * 3600_000).toISOString(),
+      expired: false,
+      multiple: false,
+      votes_count: 348,
+      voters_count: 348,
+      voted: false,
+      own_votes: [],
+      options: [
+        { title: 'Grouped Boosts Carousel (Phanpy-style)', votes_count: 146 },
+        { title: 'Right-rail Thread Inspector (no scroll loss)', votes_count: 112 },
+        { title: 'Grouped Notifications v2 & Requests', votes_count: 54 },
+        { title: 'Native Quote Posts with consent controls', votes_count: 36 },
+      ],
+      emojis: [],
+    },
+    quote_approval: { automatic: ['followers'], manual: [], current_user: 'automatic' },
+  };
+
+  const stLinkCard: Status = {
+    id: 'st-card',
+    created_at: minutesAgo(88),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://fedi.builders/users/kai/statuses/501',
+    url: 'https://fedi.builders/@kai/501',
+    replies_count: 5,
+    reblogs_count: 26,
+    favourites_count: 89,
+    edited_at: null,
+    content:
+      '<p>Wrote up a field guide on Mastodon 5.0’s API v12 upgrades — including author attribution on preview cards, Collections endpoints, and graceful fallback when federating with 4.x servers.</p>',
+    reblog: null,
+    account: ACCOUNTS.kai,
+    media_attachments: [],
+    mentions: [],
+    tags: [{ name: 'Mastodon5', url: '#tag-mastodon5' }],
+    emojis: [],
+    card: {
+      url: 'https://docs.joinmastodon.org/api/guidelines/',
+      title: 'Building Calm, Future-Proof Mastodon 5.0 Clients',
+      description:
+        'A practical walkthrough of api_versions negotiation, FEP-044f quote states, Collections curation, and OAuth prompt=create onboarding.',
+      type: 'link',
+      provider_name: 'Fedi Builders Journal',
+      image: makeSceneImage('API v12 Guide', 'docs.joinmastodon.org', '#1E293B', '#334155', '#64748B'),
+      authors: [{ name: 'Kai Takahashi', url: 'https://fedi.builders/@kai', account: ACCOUNTS.kai }],
+    },
+    poll: null,
+    quote_approval: { automatic: ['public'], manual: [], current_user: 'automatic' },
+  };
+
+  const stCW: Status = {
+    id: 'st-cw',
+    created_at: minutesAgo(115),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: true,
+    spoiler_text: 'Coffee geekery + espresso dial-in notes',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://indieweb.social/users/devon/statuses/601',
+    url: 'https://indieweb.social/@devon/601',
+    replies_count: 3,
+    reblogs_count: 5,
+    favourites_count: 41,
+    edited_at: null,
+    content:
+      '<p>Dropped the grind two clicks finer on this washed Ethiopian natural and pulled 18g in → 40g out in 29 seconds. Tasting notes: bergamot, white peach, and zero bitterness.</p>',
+    reblog: null,
+    account: ACCOUNTS.devon,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+    quote: {
+      state: 'revoked',
+      quoted_status: null,
+      quoted_status_id: 'revoked-999',
+    },
+    quote_approval: { automatic: [], manual: [], current_user: 'denied' },
+  };
+
+  const stFiltered: Status = {
+    id: 'st-filtered',
+    created_at: minutesAgo(160),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://indieweb.social/users/devon/statuses/701',
+    url: 'https://indieweb.social/@devon/701',
+    replies_count: 1,
+    reblogs_count: 3,
+    favourites_count: 12,
+    edited_at: null,
+    filtered: [
+      {
+        filter: {
+          id: 'flt-1',
+          title: 'Spoiler-free TV chat',
+          context: ['home'],
+          expires_at: null,
+          filter_action: 'warn',
+        },
+        keyword_matches: ['finale'],
+      },
+    ],
+    content:
+      '<p>Just finished the season finale and that closing synth score completely floored me. Best television writing of the year.</p>',
+    reblog: null,
+    account: ACCOUNTS.devon,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const statuses: Status[] = [
+    st1,
+    stBoost1,
+    stBoost2,
+    stBoost3,
+    stMedia,
+    stPoll,
+    stLinkCard,
+    stCW,
+    baseQuoted,
+    stFiltered,
+  ];
+
+  const allById = new Map<string, Status>();
+  for (const s of [...statuses, stReply1, stReply2, boostOrigin1, boostOrigin2, boostOrigin3]) {
+    allById.set(s.id, s);
+  }
+
+  const contexts = new Map<string, StatusContext>([
+    ['st-1', { ancestors: [], descendants: [stReply1, stReply2] }],
+    ['st-1-reply-1', { ancestors: [st1], descendants: [stReply2] }],
+    ['st-1-reply-2', { ancestors: [st1, stReply1], descendants: [] }],
+  ]);
+
+  const histories = new Map<string, StatusEdit[]>([
+    [
+      'st-1',
+      [
+        {
+          content:
+            '<p>Single-column timelines read better when you keep the center around 640px and use both sides well. <a href="#tag-design" class="mention hashtag">#<span>Design</span></a></p>',
+          spoiler_text: '',
+          sensitive: false,
+          created_at: minutesAgo(9),
+          account: ACCOUNTS.elena,
+          media_attachments: [],
+          emojis: [],
+        },
+        {
+          content: st1.content,
+          spoiler_text: '',
+          sensitive: false,
+          created_at: minutesAgo(5),
+          account: ACCOUNTS.elena,
+          media_attachments: [],
+          emojis: [],
+        },
+      ],
+    ],
+  ]);
+
+  const collections: Collection[] = [
+    {
+      id: 'col-1',
+      name: 'Accessible Design & Type',
+      description: 'Typographers, design engineers, and accessibility advocates building humane web software.',
+      discoverable: true,
+      sensitive: false,
+      items_count: 3,
+      created_at: minutesAgo(1440),
+      account: ME,
+      account_id: 'me',
+      items: [
+        { id: 'ci-1', account_id: 'elena' },
+        { id: 'ci-2', account_id: 'sam' },
+        { id: 'ci-3', account_id: 'mira' },
+      ],
+    },
+    {
+      id: 'col-2',
+      name: 'Fediverse Protocol Builders',
+      description: 'Folks shipping ActivityPub FEPs, Mastodon 5.0 APIs, and open-source clients.',
+      discoverable: true,
+      sensitive: false,
+      items_count: 2,
+      created_at: minutesAgo(2880),
+      account: ACCOUNTS.kai,
+      account_id: 'kai',
+      items: [
+        { id: 'ci-4', account_id: 'kai' },
+        { id: 'ci-5', account_id: 'devon' },
+      ],
+    },
+  ];
+
+  const lists: List[] = [
+    { id: 'list-design', title: 'Design & Craft', replies_policy: 'list', exclusive: false },
+    { id: 'list-fedi', title: 'Fediverse Builders', replies_policy: 'followed', exclusive: false },
+  ];
+
+  const notifRequests: NotificationRequest[] = [
+    {
+      id: 'nr-1',
+      created_at: minutesAgo(45),
+      updated_at: minutesAgo(45),
+      account: ACCOUNTS.devon,
+      notifications_count: 2,
+      last_status: boostOrigin2,
+    },
+  ];
+
+  const notifPolicy: NotificationPolicy = {
+    for_not_following: 'filter',
+    for_not_followers: 'accept',
+    for_new_accounts: 'filter',
+    for_private_mentions: 'filter',
+    for_limited_accounts: 'drop',
+    summary: { pending_requests_count: 1, pending_notifications_count: 2 },
+  };
+
+  return {
+    statuses,
+    allById,
+    contexts,
+    histories,
+    collections,
+    lists,
+    notifRequests,
+    notifPolicy,
+  };
+}
+
+export class DemoMastodonClient implements IMastodonClient {
+  readonly instance = 'solis.demo';
+  readonly isAuthenticated = true;
+  readonly mode = 'demo' as const;
+
+  private me: CredentialAccount = structuredClone(ME);
+  private data = createInitialData();
+  private relationships = new Map<string, Relationship>([
+    ['elena', { id: 'elena', following: true, showing_reblogs: true, notifying: false, followed_by: true, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
+    ['kai', { id: 'kai', following: true, showing_reblogs: true, notifying: false, followed_by: true, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
+    ['mira', { id: 'mira', following: true, showing_reblogs: true, notifying: false, followed_by: false, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
+    ['sam', { id: 'sam', following: true, showing_reblogs: true, notifying: false, followed_by: true, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
+    ['devon', { id: 'devon', following: false, showing_reblogs: true, notifying: false, followed_by: false, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
+  ]);
+  private notificationsCleared = false;
+  private uploadedMedia = new Map<string, MediaAttachment>();
+
+  async getInstance(): Promise<InstanceV2> {
+    return DEMO_INSTANCE;
+  }
+
+  async verifyCredentials(): Promise<CredentialAccount> {
+    return structuredClone(this.me);
+  }
+
+  async updateCredentials(patch: {
+    display_name?: string;
+    note?: string;
+    source?: {
+      privacy?: string;
+      sensitive?: boolean;
+      language?: string;
+      quote_policy?: string;
+      spoiler_field?: string;
+      allow_relays?: boolean;
+    };
+  }): Promise<CredentialAccount> {
+    if (patch.display_name !== undefined) this.me.display_name = patch.display_name;
+    if (patch.note !== undefined) this.me.note = `<p>${patch.note}</p>`;
+    if (patch.source) {
+      this.me.source = {
+        ...this.me.source,
+        ...(patch.source as CredentialAccount['source']),
+      };
+    }
+    ACCOUNTS.me = this.me;
+    return structuredClone(this.me);
+  }
+
+  async getTimeline(
+    kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string },
+  ): Promise<Status[]> {
+    let items = [...this.data.statuses];
+    if (kind === 'bookmarks') {
+      items = items.filter((s) => (s.reblog ?? s).bookmarked);
+    } else if (kind === 'favourites') {
+      items = items.filter((s) => (s.reblog ?? s).favourited);
+    } else if (kind === 'list') {
+      const allowed =
+        opts?.listId === 'list-design'
+          ? new Set(['elena', 'mira', 'sam'])
+          : new Set(['kai', 'devon', 'me']);
+      items = items.filter((s) => allowed.has((s.reblog ?? s).account.id));
+    } else if (kind === 'tag' && opts?.tag) {
+      const needle = opts.tag.toLowerCase();
+      items = items.filter((s) =>
+        (s.reblog ?? s).tags.some((t) => t.name.toLowerCase() === needle) ||
+        (s.reblog ?? s).content.toLowerCase().includes(`#${needle}`),
+      );
+    } else if (kind === 'local') {
+      items = items.filter((s) => !s.reblog);
+    }
+
+    if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
+    if (opts?.exclude_replies) items = items.filter((s) => !(s.reblog ?? s).in_reply_to_id);
+    if (opts?.only_media) items = items.filter((s) => (s.reblog ?? s).media_attachments.length > 0);
+    return items.map((s) => structuredClone(s));
+  }
+
+  async getStatus(id: string): Promise<Status> {
+    const found = this.data.allById.get(id);
+    if (!found) throw new Error('Status not found');
+    return structuredClone(found);
+  }
+
+  async getStatusContext(id: string): Promise<StatusContext> {
+    return structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+  }
+
+  async getStatusHistory(id: string): Promise<StatusEdit[]> {
+    const edits = this.data.histories.get(id);
+    if (edits) return structuredClone(edits);
+    const st = this.data.allById.get(id);
+    if (!st) return [];
+    return [
+      {
+        content: st.content,
+        spoiler_text: st.spoiler_text,
+        sensitive: st.sensitive,
+        created_at: st.created_at,
+        account: st.account,
+        media_attachments: st.media_attachments,
+        emojis: st.emojis,
+      },
+    ];
+  }
+
+  async createStatus(params: CreateStatusParams): Promise<Status> {
+    const id = `st-new-${Date.now()}`;
+    const escaped = params.status
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/(#[\w]+)/g, '<a href="#tag-$1" class="mention hashtag">$1</a>')
+      .replace(/\n/g, '<br />');
+
+    const quotedTarget = params.quoted_status_id ? this.data.allById.get(params.quoted_status_id) : null;
+    const media = (params.media_ids ?? [])
+      .map((mid) => this.uploadedMedia.get(mid))
+      .filter((m): m is MediaAttachment => Boolean(m));
+
+    const created: Status = {
+      id,
+      created_at: new Date().toISOString(),
+      in_reply_to_id: params.in_reply_to_id ?? null,
+      in_reply_to_account_id: null,
+      sensitive: Boolean(params.sensitive),
+      spoiler_text: params.spoiler_text ?? '',
+      visibility: params.visibility ?? 'public',
+      language: params.language ?? 'en',
+      uri: `https://solis.demo/users/alex/statuses/${id}`,
+      url: `https://solis.demo/@alex/${id}`,
+      replies_count: 0,
+      reblogs_count: 0,
+      favourites_count: 0,
+      quotes_count: 0,
+      edited_at: null,
+      favourited: false,
+      reblogged: false,
+      bookmarked: false,
+      content: `<p>${escaped}</p>`,
+      reblog: null,
+      account: this.me,
+      media_attachments: media,
+      mentions: [],
+      tags: Array.from(params.status.matchAll(/#(\w+)/g)).map((m) => ({
+        name: m[1],
+        url: `#tag-${m[1].toLowerCase()}`,
+      })),
+      emojis: [],
+      card: null,
+      poll: params.poll
+        ? {
+            id: `poll-${Date.now()}`,
+            expires_at: new Date(Date.now() + params.poll.expires_in * 1000).toISOString(),
+            expired: false,
+            multiple: Boolean(params.poll.multiple),
+            votes_count: 0,
+            voters_count: 0,
+            voted: false,
+            own_votes: [],
+            options: params.poll.options.map((title) => ({ title, votes_count: 0 })),
+            emojis: [],
+          }
+        : null,
+      quote: quotedTarget
+        ? {
+            state: 'accepted',
+            quoted_status: quotedTarget,
+            quoted_status_id: quotedTarget.id,
+          }
+        : null,
+      quote_approval: {
+        automatic: params.quote_approval_policy === 'nobody' ? [] : [params.quote_approval_policy ?? 'public'],
+        manual: [],
+        current_user: params.quote_approval_policy === 'nobody' ? 'denied' : 'automatic',
+      },
+    };
+
+    this.me.statuses_count += 1;
+    this.data.allById.set(id, created);
+
+    if (params.in_reply_to_id) {
+      const parent = this.data.allById.get(params.in_reply_to_id);
+      if (parent) {
+        parent.replies_count += 1;
+        const ctx = this.data.contexts.get(parent.id) ?? { ancestors: [], descendants: [] };
+        ctx.descendants.push(created);
+        this.data.contexts.set(parent.id, ctx);
+        this.data.contexts.set(created.id, {
+          ancestors: [...ctx.ancestors, parent],
+          descendants: [],
+        });
+      }
+    } else {
+      this.data.statuses.unshift(created);
+    }
+
+    if (quotedTarget) {
+      quotedTarget.quotes_count = (quotedTarget.quotes_count ?? 0) + 1;
+    }
+
+    return structuredClone(created);
+  }
+
+  async deleteStatus(id: string): Promise<void> {
+    this.data.statuses = this.data.statuses.filter((s) => s.id !== id);
+    this.data.allById.delete(id);
+  }
+
+  private mutateStatus(id: string, fn: (st: Status) => void): Status {
+    const target = this.data.allById.get(id);
+    if (!target) throw new Error('Status not found');
+    const actual = target.reblog ?? target;
+    fn(actual);
+    for (const s of this.data.statuses) {
+      if (s.id === actual.id) fn(s);
+      if (s.reblog?.id === actual.id) fn(s.reblog);
+    }
+    return structuredClone(actual);
+  }
+
+  async favouriteStatus(id: string, active: boolean): Promise<Status> {
+    return this.mutateStatus(id, (s) => {
+      if (Boolean(s.favourited) === active) return;
+      s.favourited = active;
+      s.favourites_count = Math.max(0, s.favourites_count + (active ? 1 : -1));
+    });
+  }
+
+  async reblogStatus(id: string, active: boolean): Promise<Status> {
+    return this.mutateStatus(id, (s) => {
+      if (Boolean(s.reblogged) === active) return;
+      s.reblogged = active;
+      s.reblogs_count = Math.max(0, s.reblogs_count + (active ? 1 : -1));
+    });
+  }
+
+  async bookmarkStatus(id: string, active: boolean): Promise<Status> {
+    return this.mutateStatus(id, (s) => {
+      s.bookmarked = active;
+    });
+  }
+
+  async votePoll(pollId: string, choices: number[]): Promise<Poll> {
+    for (const s of this.data.allById.values()) {
+      if (s.poll?.id === pollId) {
+        s.poll.voted = true;
+        s.poll.own_votes = choices;
+        s.poll.votes_count += choices.length;
+        s.poll.voters_count = (s.poll.voters_count ?? 0) + 1;
+        for (const c of choices) {
+          if (s.poll.options[c]) {
+            s.poll.options[c].votes_count = (s.poll.options[c].votes_count ?? 0) + 1;
+          }
+        }
+        return structuredClone(s.poll);
+      }
+    }
+    throw new Error('Poll not found');
+  }
+
+  async uploadMedia(file: File, description?: string): Promise<MediaAttachment> {
+    const id = `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const url = URL.createObjectURL(file);
+    const att: MediaAttachment = {
+      id,
+      type: file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'image',
+      url,
+      preview_url: url,
+      description: description ?? null,
+    };
+    this.uploadedMedia.set(id, att);
+    return att;
+  }
+
+  async getAccount(id: string): Promise<Account> {
+    const acc = ACCOUNTS[id] ?? Object.values(ACCOUNTS).find((a) => a.acct === id || a.username === id);
+    if (!acc) throw new Error('Account not found');
+    return structuredClone(acc);
+  }
+
+  async getAccountStatuses(
+    id: string,
+    opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean },
+  ): Promise<Status[]> {
+    let items = Array.from(this.data.allById.values()).filter(
+      (s) => !s.reblog && s.account.id === id,
+    );
+    if (opts?.exclude_replies) items = items.filter((s) => !s.in_reply_to_id);
+    if (opts?.only_media) items = items.filter((s) => s.media_attachments.length > 0);
+    return items.map((s) => structuredClone(s));
+  }
+
+  async getRelationships(ids: string[]): Promise<Relationship[]> {
+    return ids.map(
+      (id) =>
+        this.relationships.get(id) ?? {
+          id,
+          following: false,
+          showing_reblogs: true,
+          notifying: false,
+          followed_by: false,
+          blocking: false,
+          blocked_by: false,
+          muting: false,
+          muting_notifications: false,
+          requested: false,
+          domain_blocking: false,
+          endorsed: false,
+          note: '',
+        },
+    );
+  }
+
+  async followAccount(id: string, follow: boolean): Promise<Relationship> {
+    const rel = (await this.getRelationships([id]))[0];
+    const next = { ...rel, following: follow };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async muteAccount(id: string, mute: boolean): Promise<Relationship> {
+    const rel = (await this.getRelationships([id]))[0];
+    const next = { ...rel, muting: mute };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async blockAccount(id: string, block: boolean): Promise<Relationship> {
+    const rel = (await this.getRelationships([id]))[0];
+    const next = { ...rel, blocking: block, following: block ? false : rel.following };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async getGroupedNotifications(opts?: {
+    types?: string[];
+  }): Promise<GroupedNotificationsResults> {
+    if (this.notificationsCleared) {
+      return { accounts: [], statuses: [], collections: [], notification_groups: [] };
+    }
+    const allGroups: GroupedNotificationsResults['notification_groups'] = [
+      {
+        group_key: 'grp-fav-1',
+        notifications_count: 3,
+        type: 'favourite',
+        most_recent_notification_id: 'n-1',
+        latest_page_notification_at: minutesAgo(4),
+        sample_account_ids: ['elena', 'sam', 'mira'],
+        status_id: 'st-1',
+      },
+      {
+        group_key: 'grp-quote-1',
+        notifications_count: 1,
+        type: 'quote',
+        most_recent_notification_id: 'n-2',
+        latest_page_notification_at: minutesAgo(14),
+        sample_account_ids: ['elena'],
+        status_id: 'st-1',
+      },
+      {
+        group_key: 'grp-col-1',
+        notifications_count: 1,
+        type: 'added_to_collection',
+        most_recent_notification_id: 'n-3',
+        latest_page_notification_at: minutesAgo(32),
+        sample_account_ids: ['kai'],
+        collection_id: 'col-2',
+      },
+      {
+        group_key: 'grp-mention-1',
+        notifications_count: 1,
+        type: 'mention',
+        most_recent_notification_id: 'n-4',
+        latest_page_notification_at: minutesAgo(48),
+        sample_account_ids: ['sam'],
+        status_id: 'st-1-reply-1',
+      },
+      {
+        group_key: 'grp-reblog-1',
+        notifications_count: 2,
+        type: 'reblog',
+        most_recent_notification_id: 'n-5',
+        latest_page_notification_at: minutesAgo(75),
+        sample_account_ids: ['kai', 'devon'],
+        status_id: 'st-media',
+      },
+      {
+        group_key: 'grp-follow-1',
+        notifications_count: 2,
+        type: 'follow',
+        most_recent_notification_id: 'n-6',
+        latest_page_notification_at: minutesAgo(125),
+        sample_account_ids: ['mira', 'devon'],
+      },
+    ];
+
+    const filtered = opts?.types?.length
+      ? allGroups.filter((g) => opts.types!.includes(g.type))
+      : allGroups;
+
+    return {
+      accounts: Object.values(ACCOUNTS),
+      statuses: Array.from(this.data.allById.values()),
+      collections: structuredClone(this.data.collections),
+      notification_groups: filtered,
+    };
+  }
+
+  async getNotificationRequests(): Promise<NotificationRequest[]> {
+    return structuredClone(this.data.notifRequests);
+  }
+
+  async acceptNotificationRequest(id: string): Promise<void> {
+    this.data.notifRequests = this.data.notifRequests.filter((r) => r.id !== id);
+    if (this.data.notifPolicy.summary) {
+      this.data.notifPolicy.summary.pending_requests_count = this.data.notifRequests.length;
+    }
+  }
+
+  async dismissNotificationRequest(id: string): Promise<void> {
+    this.data.notifRequests = this.data.notifRequests.filter((r) => r.id !== id);
+    if (this.data.notifPolicy.summary) {
+      this.data.notifPolicy.summary.pending_requests_count = this.data.notifRequests.length;
+    }
+  }
+
+  async getNotificationPolicy(): Promise<NotificationPolicy> {
+    return structuredClone(this.data.notifPolicy);
+  }
+
+  async updateNotificationPolicy(patch: Partial<NotificationPolicy>): Promise<NotificationPolicy> {
+    this.data.notifPolicy = { ...this.data.notifPolicy, ...patch };
+    return structuredClone(this.data.notifPolicy);
+  }
+
+  async clearNotifications(): Promise<void> {
+    this.notificationsCleared = true;
+  }
+
+  async getLists(): Promise<List[]> {
+    return structuredClone(this.data.lists);
+  }
+
+  async getCollections(accountId?: string): Promise<Collection[]> {
+    const list = accountId
+      ? this.data.collections.filter((c) => c.account_id === accountId)
+      : this.data.collections;
+    return structuredClone(list);
+  }
+
+  async getInCollections(accountId: string): Promise<Collection[]> {
+    return structuredClone(
+      this.data.collections.filter((c) => c.items?.some((i) => i.account_id === accountId)),
+    );
+  }
+
+  async getCollection(id: string): Promise<CollectionWithAccounts> {
+    const col = this.data.collections.find((c) => c.id === id);
+    if (!col) throw new Error('Collection not found');
+    const accounts = (col.items ?? [])
+      .map((i) => ACCOUNTS[i.account_id])
+      .filter((a): a is Account => Boolean(a));
+    return { collection: structuredClone(col), accounts: structuredClone(accounts) };
+  }
+
+  async createCollection(data: {
+    name: string;
+    description?: string;
+    sensitive?: boolean;
+    discoverable?: boolean;
+  }): Promise<Collection> {
+    const created: Collection = {
+      id: `col-${Date.now()}`,
+      name: data.name,
+      description: data.description ?? '',
+      sensitive: Boolean(data.sensitive),
+      discoverable: data.discoverable ?? true,
+      items_count: 0,
+      created_at: new Date().toISOString(),
+      account: this.me,
+      account_id: this.me.id,
+      items: [],
+    };
+    this.data.collections.unshift(created);
+    return structuredClone(created);
+  }
+
+  async deleteCollection(id: string): Promise<void> {
+    this.data.collections = this.data.collections.filter((c) => c.id !== id);
+  }
+
+  async addCollectionItem(collectionId: string, accountId: string): Promise<void> {
+    const col = this.data.collections.find((c) => c.id === collectionId);
+    if (!col) return;
+    col.items = col.items ?? [];
+    if (!col.items.some((i) => i.account_id === accountId)) {
+      col.items.push({ id: `ci-${Date.now()}`, account_id: accountId });
+      col.items_count = col.items.length;
+    }
+  }
+
+  async removeCollectionItem(collectionId: string, accountId: string): Promise<void> {
+    const col = this.data.collections.find((c) => c.id === collectionId);
+    if (!col || !col.items) return;
+    col.items = col.items.filter((i) => i.account_id !== accountId);
+    col.items_count = col.items.length;
+  }
+
+  async search(q: string): Promise<SearchResult> {
+    const needle = q.trim().toLowerCase().replace(/^#/, '');
+    if (!needle) return { accounts: [], statuses: [], hashtags: [] };
+    const accounts = Object.values(ACCOUNTS).filter(
+      (a) =>
+        a.display_name.toLowerCase().includes(needle) ||
+        a.acct.toLowerCase().includes(needle) ||
+        a.note.toLowerCase().includes(needle),
+    );
+    const statuses = Array.from(this.data.allById.values()).filter(
+      (s) =>
+        !s.reblog &&
+        (s.content.toLowerCase().includes(needle) ||
+          s.spoiler_text.toLowerCase().includes(needle) ||
+          s.account.display_name.toLowerCase().includes(needle)),
+    );
+    const tags = (await this.getTrendingTags()).filter((t) =>
+      t.name.toLowerCase().includes(needle),
+    );
+    return { accounts, statuses, hashtags: tags };
+  }
+
+  async getTrendingTags(): Promise<Tag[]> {
+    return [
+      { name: 'Mastodon5', url: '#tag-mastodon5', history: [{ day: 'today', uses: '1842', accounts: '920' }] },
+      { name: 'Accessibility', url: '#tag-accessibility', history: [{ day: 'today', uses: '940', accounts: '510' }] },
+      { name: 'Design', url: '#tag-design', history: [{ day: 'today', uses: '785', accounts: '412' }] },
+      { name: 'Photography', url: '#tag-photography', history: [{ day: 'today', uses: '1320', accounts: '690' }] },
+      { name: 'IndieWeb', url: '#tag-indieweb', history: [{ day: 'today', uses: '512', accounts: '280' }] },
+    ];
+  }
+
+  async getTrendingLinks(): Promise<TrendLink[]> {
+    return [
+      {
+        url: 'https://docs.joinmastodon.org/api/guidelines/',
+        title: 'Building Calm, Future-Proof Mastodon 5.0 Clients',
+        description: 'Negotiating api_versions v12, Quote Posts, and Collections cleanly.',
+        type: 'link',
+        provider_name: 'Fedi Builders Journal',
+        image: null,
+        history: [{ day: 'today', uses: '410', accounts: '295' }],
+      },
+      {
+        url: 'https://www.w3.org/TR/WCAG22/',
+        title: 'WCAG 2.2 Focus Appearance & Keyboard Navigation Patterns',
+        description: 'Practical patterns for modern single-column social web apps.',
+        type: 'link',
+        provider_name: 'W3C Accessibility',
+        image: null,
+        history: [{ day: 'today', uses: '268', accounts: '190' }],
+      },
+    ];
+  }
+
+  async getTrendingStatuses(): Promise<Status[]> {
+    return this.data.statuses.filter((s) => !s.reblog).slice(0, 6).map((s) => structuredClone(s));
+  }
+}

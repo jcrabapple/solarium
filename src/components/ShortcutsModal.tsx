@@ -1,0 +1,50 @@
+import React from 'react';
+import { X } from 'lucide-react';
+import { useApp } from '../state/AppContext';
+
+const SHORTCUTS: Array<{ key: string; desc: string }> = [
+  { key: 'j / k', desc: 'Move focus down / up through timeline posts' },
+  { key: 'Enter / o', desc: 'Open focused post thread in the right-rail inspector' },
+  { key: 'n', desc: 'Open new post composer' },
+  { key: '/', desc: 'Jump to instant search in the right rail' },
+  { key: 'r', desc: 'Reply to the focused post' },
+  { key: 'b', desc: 'Boost / unboost the focused post' },
+  { key: 'f', desc: 'Favourite / unfavourite the focused post' },
+  { key: 'q', desc: 'Quote the focused post (Mastodon 4.5+/5.0)' },
+  { key: 'Esc', desc: 'Close modal, lightbox, or right-rail inspector' },
+  { key: '?', desc: 'Toggle this keyboard shortcuts sheet' },
+];
+
+export const ShortcutsModal: React.FC = () => {
+  const { shortcutsOpen, setShortcutsOpen } = useApp();
+  if (!shortcutsOpen) return null;
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shortcuts-title"
+      onClick={() => setShortcutsOpen(false)}
+    >
+      <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+          <h2 id="shortcuts-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
+            Keyboard Shortcuts
+          </h2>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {SHORTCUTS.map((s) => (
+            <div key={s.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: '0.88rem' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>{s.desc}</span>
+              <kbd className="kbd">{s.key}</kbd>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

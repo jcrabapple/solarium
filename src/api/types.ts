@@ -1,0 +1,463 @@
+// Full Mastodon 5.0 (API v12) TypeScript definitions with backwards compatibility for 4.x.
+
+export type Visibility = 'public' | 'unlisted' | 'private' | 'direct';
+
+export type QuoteApprovalPolicy = 'public' | 'followers' | 'nobody';
+
+export type QuoteState =
+  | 'pending'
+  | 'accepted'
+  | 'rejected'
+  | 'revoked'
+  | 'deleted'
+  | 'unauthorized'
+  | 'blocked_account'
+  | 'blocked_domain'
+  | 'muted_account';
+
+export interface CustomEmoji {
+  shortcode: string;
+  url: string;
+  static_url: string;
+  visible_in_picker: boolean;
+  category?: string;
+}
+
+export interface AccountField {
+  name: string;
+  value: string;
+  verified_at: string | null;
+}
+
+/** Mastodon 5.0 (API v12) AccountState entity on CredentialAccount */
+export interface AccountState {
+  functional: boolean;
+  confirmed?: boolean;
+  approved?: boolean;
+  error?: string | null;
+  error_code?: string | null;
+}
+
+export interface Account {
+  id: string;
+  username: string;
+  acct: string;
+  display_name: string;
+  locked: boolean;
+  bot: boolean;
+  discoverable?: boolean | null;
+  indexable?: boolean | null;
+  group?: boolean;
+  created_at: string;
+  note: string;
+  url: string;
+  uri?: string;
+  avatar: string;
+  avatar_static: string;
+  header: string;
+  header_static: string;
+  followers_count: number;
+  following_count: number;
+  statuses_count: number;
+  last_status_at?: string | null;
+  noindex?: boolean | null;
+  emojis: CustomEmoji[];
+  roles?: Array<{ id: string; name: string; color: string }>;
+  fields: AccountField[];
+}
+
+export interface CredentialAccount extends Account {
+  source?: {
+    privacy?: Visibility;
+    sensitive?: boolean;
+    language?: string;
+    note?: string;
+    fields?: Array<{ name: string; value: string }>;
+    follow_requests_count?: number;
+    hide_collections?: boolean;
+    discoverable?: boolean;
+    indexable?: boolean;
+    attribution_domains?: string[];
+    quote_policy?: QuoteApprovalPolicy;
+    /** Mastodon 5.0 (API v12) */
+    spoiler_field?: string | null;
+    /** Mastodon 5.0 relay creator opt-in/out */
+    allow_relays?: boolean;
+  };
+  /** Mastodon 5.0 (API v12) */
+  state?: AccountState;
+}
+
+export interface MediaAttachment {
+  id: string;
+  type: 'unknown' | 'image' | 'gifv' | 'video' | 'audio';
+  url: string;
+  preview_url: string | null;
+  remote_url?: string | null;
+  meta?: {
+    original?: { width?: number; height?: number; aspect?: number; duration?: number };
+    small?: { width?: number; height?: number; aspect?: number };
+    focus?: { x: number; y: number };
+  };
+  description: string | null;
+  blurhash?: string | null;
+}
+
+export interface PollOption {
+  title: string;
+  votes_count: number | null;
+}
+
+export interface Poll {
+  id: string;
+  expires_at: string | null;
+  expired: boolean;
+  multiple: boolean;
+  votes_count: number;
+  voters_count: number | null;
+  voted?: boolean;
+  own_votes?: number[];
+  options: PollOption[];
+  emojis: CustomEmoji[];
+}
+
+export interface PreviewCardAuthor {
+  name: string;
+  url: string;
+  account: Account | null;
+}
+
+export interface PreviewCard {
+  url: string;
+  title: string;
+  description: string;
+  type: 'link' | 'photo' | 'video' | 'rich';
+  author_name?: string;
+  author_url?: string;
+  /** Mastodon 4.3+ author attribution */
+  authors?: PreviewCardAuthor[];
+  provider_name?: string;
+  provider_url?: string;
+  image: string | null;
+  blurhash?: string | null;
+  width?: number;
+  height?: number;
+  published_at?: string | null;
+}
+
+export interface FilterResult {
+  filter: {
+    id: string;
+    title: string;
+    context: string[];
+    expires_at: string | null;
+    filter_action: 'warn' | 'hide' | 'blur';
+  };
+  keyword_matches?: string[] | null;
+  status_matches?: string[] | null;
+}
+
+export interface Quote {
+  state: QuoteState;
+  quoted_status?: Status | null;
+  quoted_status_id?: string | null;
+}
+
+export interface QuoteApproval {
+  automatic: string[];
+  manual: string[];
+  current_user: 'automatic' | 'manual' | 'denied' | 'unknown';
+}
+
+export interface Status {
+  id: string;
+  created_at: string;
+  in_reply_to_id: string | null;
+  in_reply_to_account_id: string | null;
+  sensitive: boolean;
+  spoiler_text: string;
+  visibility: Visibility;
+  language: string | null;
+  uri: string;
+  url: string | null;
+  replies_count: number;
+  reblogs_count: number;
+  favourites_count: number;
+  quotes_count?: number;
+  edited_at: string | null;
+  favourited?: boolean;
+  reblogged?: boolean;
+  muted?: boolean;
+  bookmarked?: boolean;
+  pinned?: boolean;
+  filtered?: FilterResult[];
+  content: string;
+  reblog: Status | null;
+  application?: { name: string; website?: string | null } | null;
+  account: Account;
+  media_attachments: MediaAttachment[];
+  mentions: Array<{ id: string; username: string; url: string; acct: string }>;
+  tags: Array<{ name: string; url: string }>;
+  emojis: CustomEmoji[];
+  card: PreviewCard | null;
+  poll: Poll | null;
+  /** Mastodon 4.4–5.0 Quote Post (FEP-044f) */
+  quote?: Quote | null;
+  quote_approval?: QuoteApproval;
+}
+
+export interface StatusEdit {
+  content: string;
+  spoiler_text: string;
+  sensitive: boolean;
+  created_at: string;
+  account: Account;
+  media_attachments: MediaAttachment[];
+  emojis: CustomEmoji[];
+  poll?: { options: Array<{ title: string }> } | null;
+}
+
+export interface StatusContext {
+  ancestors: Status[];
+  descendants: Status[];
+}
+
+export interface Relationship {
+  id: string;
+  following: boolean;
+  showing_reblogs: boolean;
+  notifying: boolean;
+  followed_by: boolean;
+  blocking: boolean;
+  blocked_by: boolean;
+  muting: boolean;
+  muting_notifications: boolean;
+  requested: boolean;
+  requested_by?: boolean;
+  domain_blocking: boolean;
+  endorsed: boolean;
+  note: string;
+}
+
+export type NotificationType =
+  | 'mention'
+  | 'status'
+  | 'reblog'
+  | 'follow'
+  | 'follow_request'
+  | 'favourite'
+  | 'poll'
+  | 'update'
+  | 'quote'
+  | 'quoted_update'
+  | 'added_to_collection'
+  | 'collection_update'
+  | 'admin.sign_up'
+  | 'admin.report'
+  | 'moderation_warning'
+  | 'severed_relationships';
+
+export interface Notification {
+  id: string;
+  type: NotificationType;
+  created_at: string;
+  group_key?: string;
+  account: Account;
+  status?: Status | null;
+  collection?: Collection | null;
+}
+
+/** Mastodon 4.3+ Grouped Notifications v2 */
+export interface NotificationGroup {
+  group_key: string;
+  notifications_count: number;
+  type: NotificationType;
+  most_recent_notification_id: string;
+  page_min_id?: string;
+  page_max_id?: string;
+  latest_page_notification_at: string;
+  sample_account_ids: string[];
+  status_id?: string | null;
+  collection_id?: string | null;
+}
+
+export interface GroupedNotificationsResults {
+  accounts: Account[];
+  partial_accounts?: Array<{ id: string; acct: string; url: string; avatar: string; avatar_static: string; locked: boolean; bot: boolean }>;
+  statuses: Status[];
+  collections?: Collection[];
+  notification_groups: NotificationGroup[];
+}
+
+export interface NotificationRequest {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  account: Account;
+  notifications_count: number;
+  last_status?: Status | null;
+}
+
+export type NotificationPolicyRule = 'accept' | 'filter' | 'drop';
+
+export interface NotificationPolicy {
+  for_not_following: NotificationPolicyRule;
+  for_not_followers: NotificationPolicyRule;
+  for_new_accounts: NotificationPolicyRule;
+  for_private_mentions: NotificationPolicyRule;
+  for_limited_accounts: NotificationPolicyRule;
+  summary?: {
+    pending_requests_count: number;
+    pending_notifications_count: number;
+  };
+}
+
+/** Mastodon 4.6 / 5.0 Collections API */
+export interface Collection {
+  id: string;
+  name: string;
+  description?: string | null;
+  sensitive?: boolean;
+  discoverable?: boolean;
+  items_count: number;
+  created_at: string;
+  updated_at?: string;
+  account?: Account;
+  account_id?: string;
+  items?: Array<{ id: string; account_id: string; position?: number }>;
+}
+
+export interface CollectionWithAccounts {
+  collection: Collection;
+  accounts: Account[];
+}
+
+export interface List {
+  id: string;
+  title: string;
+  replies_policy: 'followed' | 'list' | 'none';
+  exclusive?: boolean;
+}
+
+export interface Tag {
+  name: string;
+  url: string;
+  history?: Array<{ day: string; uses: string; accounts: string }>;
+  following?: boolean;
+}
+
+export interface TrendLink extends PreviewCard {
+  history?: Array<{ day: string; uses: string; accounts: string }>;
+}
+
+export interface SearchResult {
+  accounts: Account[];
+  statuses: Status[];
+  hashtags: Tag[];
+}
+
+export interface InstanceV2 {
+  domain: string;
+  title: string;
+  version: string;
+  source_url?: string;
+  description: string;
+  api_versions?: {
+    mastodon?: number;
+    [key: string]: number | undefined;
+  };
+  usage?: {
+    users?: { active_month?: number };
+  };
+  thumbnail?: { url: string; blurhash?: string };
+  languages?: string[];
+  configuration?: {
+    urls?: { streaming?: string };
+    statuses?: {
+      max_characters?: number;
+      max_media_attachments?: number;
+      characters_reserved_per_url?: number;
+    };
+    media_attachments?: {
+      supported_mime_types?: string[];
+      image_size_limit?: number;
+      video_size_limit?: number;
+    };
+    polls?: {
+      max_options?: number;
+      max_characters_per_option?: number;
+      min_expiration?: number;
+      max_expiration?: number;
+    };
+    /** Mastodon 5.0 (API v12) collection limits */
+    collections?: {
+      max_collections?: number;
+      max_items_per_collection?: number;
+    };
+  };
+  registrations?: {
+    enabled: boolean;
+    approval_required: boolean;
+    message?: string | null;
+    min_age?: number | null;
+  };
+}
+
+export interface CreateStatusParams {
+  status: string;
+  in_reply_to_id?: string;
+  quoted_status_id?: string;
+  quote_approval_policy?: QuoteApprovalPolicy;
+  media_ids?: string[];
+  sensitive?: boolean;
+  spoiler_text?: string;
+  visibility?: Visibility;
+  language?: string;
+  poll?: {
+    options: string[];
+    expires_in: number;
+    multiple?: boolean;
+    hide_totals?: boolean;
+  };
+}
+
+export interface TimelineQueryOptions {
+  max_id?: string;
+  since_id?: string;
+  min_id?: string;
+  limit?: number;
+  local?: boolean;
+  remote?: boolean;
+  only_media?: boolean;
+  /** Mastodon 5.0 timeline exclusions */
+  exclude_reblogs?: boolean;
+  exclude_replies?: boolean;
+}
+
+export interface AuthSession {
+  id: string;
+  instance: string;
+  accessToken: string | null;
+  mode: 'oauth' | 'public' | 'demo';
+  account: CredentialAccount | null;
+  instanceInfo?: InstanceV2 | null;
+}
+
+export interface MastodonCapabilities {
+  apiVersion: number;
+  serverVersion: string;
+  isMastodon5: boolean;
+  groupedNotifications: boolean;
+  notificationRequests: boolean;
+  quoteDisplay: boolean;
+  quoteAuthoring: boolean;
+  collections: boolean;
+  oauthPromptCreate: boolean;
+  accountState: boolean;
+  timelineExclusions: boolean;
+  relayControls: boolean;
+  maxCharacters: number;
+  maxMediaAttachments: number;
+  maxCollections: number;
+  maxItemsPerCollection: number;
+}

@@ -1,0 +1,129 @@
+import React, { useState } from 'react';
+import { Eye, EyeOff, Volume2 } from 'lucide-react';
+import type { MediaAttachment } from '../api/types';
+import { useApp } from '../state/AppContext';
+
+interface MediaGridProps {
+  attachments: MediaAttachment[];
+  sensitive?: boolean;
+}
+
+function focalPosition(att: MediaAttachment): string | undefined {
+  const focus = att.meta?.focus;
+  if (!focus) return undefined;
+  const x = Math.round(((focus.x + 1) / 2) * 100);
+  const y = Math.round(((1 - focus.y) / 2) * 100);
+  return `${x}% ${y}%`;
+}
+
+export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = false }) => {
+  const { openLightbox } = useApp();
+  const [revealed, setRevealed] = useState(!sensitive);
+  const [activeAltId, setActiveAltId] = useState<string | null>(null);
+
+  if (!attachments.length) return null;
+
+  const gridClass = `media-grid media-grid-${Math.min(attachments.length, 4)}`;
+  const activeAltItem = attachments.find((a) => a.id === activeAltId);
+
+  if (!revealed) {
+    return (
+      <div className="cw-banner" style={{ marginTop: 12 }}>
+        <span className="cw-label">
+          <EyeOff size={16} aria-hidden="true" />
+          Sensitive media ({attachments.length} {attachments.length === 1 ? 'item' : 'items'})
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            setRevealed(true);
+          }}
+        >
+          <Eye size={14} aria-hidden="true" />
+          Show media
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className={gridClass} role="group" aria-label={`Media attachments (${attachments.length})`}>
+        {attachments.map((att, idx) => (
+          <div key={att.id} className="media-tile">
+            {att.type === 'video' || att.type === 'gifv' ? (
+              <video
+                src={att.url}
+                poster={att.preview_url ?? undefined}
+                controls
+                loop={att.type === 'gifv'}
+                muted={att.type === 'gifv'}
+                aria-label={att.description || 'Video attachment'}
+              />
+            ) : att.type === 'audio' ? (
+              <div
+                style={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 16,
+                  gap: 10,
+                }}
+              >
+                <Volume2 size={28} aria-hidden="true" />
+                <audio src={att.url} controls style={{ width: '100%' }} />
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="media-open-btn"
+                aria-label={
+                  att.description
+                    ? `Open image ${idx + 1}: ${att.description}`
+                    : `Open image ${idx + 1} (no alt text provided)`
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openLightbox(attachments, idx);
+                }}
+              >
+                <img
+                  src={att.preview_url || att.url}
+                  alt={att.description || 'Image without alt description'}
+                  loading="lazy"
+                  style={{ objectPosition: focalPosition(att) }}
+                />
+              </button>
+            )}
+
+            {att.description && (
+              <button
+                type="button"
+                className="alt-badge-btn"
+                aria-expanded={activeAltId === att.id}
+                aria-label={`Toggle image description for attachment ${idx + 1}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveAltId((prev) => (prev === att.id ? null : att.id));
+                }}
+              >
+                ALT
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {activeAltItem?.description && (
+        <div className="alt-popover" role="region" aria-label="Image description">
+          <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>ALT:</strong>
+          {activeAltItem.description}
+        </div>
+      )}
+    </div>
+  );
+};
