@@ -145,13 +145,20 @@ button {
 
 .new-posts-bar {
   position: sticky;
-  top: 66px;
+  top: 76px;
   z-index: 19;
-  padding: 10px 20px;
-  text-align: center;
-  background: var(--bg-header);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border-subtle);
+  height: 0;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.new-posts-bar .btn {
+  pointer-events: auto;
+  border-radius: var(--radius-pill);
+  padding: 8px 16px;
+  box-shadow: var(--shadow-md);
 }
 
 /* Brand & Left Rail */
@@ -1284,8 +1291,7 @@ button {
     padding: 11px 14px;
   }
   .new-posts-bar {
-    top: calc(114px + env(safe-area-inset-top, 0px));
-    padding: 8px 14px;
+    top: calc(122px + env(safe-area-inset-top, 0px));
   }
   .center-header-title {
     font-size: 1.18rem;
