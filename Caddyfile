@@ -2,7 +2,8 @@
 	admin off
 }
 
-http://127.0.0.1:8891 {
+:8891 {
+	bind 127.0.0.1
 	root * /home/jason/projects/solis/dist
 	encode zstd gzip
 
