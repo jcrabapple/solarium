@@ -36,6 +36,24 @@ Open `http://127.0.0.1:5173` and either click **Launch Interactive Mastodon 5.0 
 - `npm run typecheck` — Run TypeScript strict typecheck
 - `npm run build` — Build static production bundle (`dist/`)
 
+## Deploy on Netlify
+
+Solis is a 100% static client-side SPA with zero backend required — OAuth 2.0 + PKCE runs directly in the browser against whichever Mastodon server you connect to.
+
+The repository includes [netlify.toml](./netlify.toml) and [public/_redirects](./public/_redirects) preconfigured for:
+
+- **Build command:** `npm run build`
+- **Publish directory:** `dist`
+- **Node version:** `22`
+- **SPA fallback (`/* -> /index.html 200`)** so clean path URLs (`/topics`, `/explore`, `/tags/:tag`, `/profile/:id`) and refreshes work cleanly
+- **Security headers & immutable asset caching**
+
+To deploy:
+
+1. In Netlify, choose **Add new site → Import an existing project → GitHub** and select this repository.
+2. Netlify will auto-detect the build command (`npm run build`) and publish directory (`dist`) from `netlify.toml` — no environment variables are required.
+3. Click **Deploy site** (and optionally attach a custom domain under **Domain management**; Mastodon OAuth automatically uses your live site origin).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
