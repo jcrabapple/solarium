@@ -1177,7 +1177,7 @@ button {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 75;
+    z-index: 80;
     background: rgba(8, 10, 14, 0.56);
     backdrop-filter: blur(3px);
   }
@@ -1192,12 +1192,12 @@ button {
     bottom: 0;
     height: 100dvh;
     width: min(420px, 94vw);
-    z-index: 80;
+    z-index: 90;
     background: var(--bg-canvas);
     border-left: 1px solid var(--border-strong);
     box-shadow: var(--shadow-lg);
-    padding: 14px;
-    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(20px + env(safe-area-inset-bottom, 0px));
+    -webkit-overflow-scrolling: touch;
   }
 }
 
@@ -1211,7 +1211,7 @@ button {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 85;
+    z-index: 80;
     background: rgba(8, 10, 14, 0.62);
     backdrop-filter: blur(3px);
   }
@@ -1341,7 +1341,7 @@ button {
   .right-rail.is-drawer-open {
     width: 100vw;
     border-left: none;
-    padding: 10px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(16px + env(safe-area-inset-bottom, 0px));
   }
   .inspector-panel {
     min-height: calc(100dvh - 20px);
