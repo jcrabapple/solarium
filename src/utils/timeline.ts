@@ -36,12 +36,33 @@ export function matchesTimelineFilters(
   return true;
 }
 
+function maxConsecutiveBoosts(items: Status[]): number {
+  let maxRun = 0;
+  let cur = 0;
+  for (const st of items) {
+    if (st.reblog) {
+      cur += 1;
+      if (cur > maxRun) maxRun = cur;
+    } else {
+      cur = 0;
+    }
+  }
+  return maxRun;
+}
+
 /**
- * Transforms raw Mastodon statuses into calm timeline entries:
- * - Drops server-hidden filtered posts
- * - Applies local timeline view filters
- * - Batches boosts across a window of original posts into rich Phanpy-inspired
- *   Boosts Carousels anchored at the chronological position of the first boost
+ * Transforms raw Mastodon statuses into calm timeline entries using Phanpy's
+ * Boosts Carousel algorithm:
+ * - Processes posts in page-sized chunks (~25 statuses) so boosts from a chunk
+ *   consolidate into ONE rich carousel rather than fragmented 2-boost carousels.
+ * - Triggers a carousel when boosts exceed 25% of the chunk OR >= 3 boosts are
+ *   consecutive (minimum 2 unique boosts).
+ * - Never places a carousel at the very top when original posts exist:
+ *   - If boosts > 75% of the chunk, places the carousel at the end of the chunk
+ *     after all original posts.
+ *   - Otherwise slots it 3–5 original posts down between regular posts.
+ * - Deduplicates repeated boosts of the same post and sorts filtered/warned
+ *   boosts toward the end of the carousel.
  */
 export function buildTimelineEntries(
   statuses: Status[],
@@ -57,61 +78,74 @@ export function buildTimelineEntries(
     }));
   }
 
-  const MAX_BOOSTS_PER_CAROUSEL = 10;
-  const MIN_POSTS_BETWEEN_CAROUSELS = 5;
-  const MIN_BOOSTS_FOR_WINDOW_FLUSH = 3;
-
+  const CHUNK_SIZE = 25;
   const entries: TimelineEntry[] = [];
-  let boostBucket: Status[] = [];
-  const seenBoostedTargetIds = new Set<string>();
-  let firstBoostInsertIndex: number | null = null;
-  let postsSinceFirstBoost = 0;
 
-  const flushBoosts = () => {
-    if (boostBucket.length === 0) return;
-    const entry: TimelineEntry =
-      boostBucket.length === 1
-        ? { type: 'status', key: boostBucket[0].id, status: boostBucket[0] }
-        : {
-            type: 'boosts-carousel',
-            key: `boosts-${boostBucket[0].id}-${boostBucket.length}`,
-            items: [...boostBucket],
-          };
-    const insertAt = firstBoostInsertIndex ?? entries.length;
-    entries.splice(insertAt, 0, entry);
-    boostBucket = [];
-    seenBoostedTargetIds.clear();
-    firstBoostInsertIndex = null;
-    postsSinceFirstBoost = 0;
-  };
+  for (let offset = 0; offset < filtered.length; offset += CHUNK_SIZE) {
+    const chunk = filtered.slice(offset, offset + CHUNK_SIZE);
 
-  for (const st of filtered) {
-    if (st.reblog) {
-      const targetId = st.reblog.id;
-      if (firstBoostInsertIndex === null) {
-        firstBoostInsertIndex = entries.length;
-      }
-      if (!seenBoostedTargetIds.has(targetId)) {
-        seenBoostedTargetIds.add(targetId);
-        boostBucket.push(st);
-      }
-      if (boostBucket.length >= MAX_BOOSTS_PER_CAROUSEL) {
-        flushBoosts();
-      }
-    } else {
-      entries.push({ type: 'status', key: st.id, status: st });
-      if (boostBucket.length > 0) {
-        postsSinceFirstBoost += 1;
-        if (
-          postsSinceFirstBoost >= MIN_POSTS_BETWEEN_CAROUSELS &&
-          boostBucket.length >= MIN_BOOSTS_FOR_WINDOW_FLUSH
-        ) {
-          flushBoosts();
+    const regularPosts: Status[] = [];
+    const uniqueBoosts: Status[] = [];
+    const seenBoostTargetIds = new Set<string>();
+    let rawBoostCount = 0;
+
+    for (const st of chunk) {
+      if (st.reblog) {
+        rawBoostCount += 1;
+        if (!seenBoostTargetIds.has(st.reblog.id)) {
+          seenBoostTargetIds.add(st.reblog.id);
+          uniqueBoosts.push(st);
         }
+      } else {
+        regularPosts.push(st);
       }
     }
+
+    const consecutive = maxConsecutiveBoosts(chunk);
+    const shouldUseCarousel =
+      uniqueBoosts.length >= 2 &&
+      (rawBoostCount > chunk.length / 4 || consecutive >= 3);
+
+    if (!shouldUseCarousel) {
+      for (const st of chunk) {
+        entries.push({ type: 'status', key: st.id, status: st });
+      }
+      continue;
+    }
+
+    // Phanpy-style: sort filtered/warned boosts toward the end of the carousel
+    const orderedBoosts = [...uniqueBoosts].sort((a, b) => {
+      const aWarn = getStatusFilterWarning(a) ? 1 : 0;
+      const bWarn = getStatusFilterWarning(b) ? 1 : 0;
+      return aWarn - bWarn;
+    });
+
+    const carouselEntry: TimelineEntry = {
+      type: 'boosts-carousel',
+      key: `boosts-${orderedBoosts[0].id}-${orderedBoosts.length}-${offset}`,
+      items: orderedBoosts,
+    };
+
+    const chunkEntries: TimelineEntry[] = regularPosts.map((status) => ({
+      type: 'status',
+      key: status.id,
+      status,
+    }));
+
+    if (chunkEntries.length === 0) {
+      entries.push(carouselEntry);
+    } else if (rawBoostCount > (chunk.length * 3) / 4) {
+      // > 75% boosts: place carousel at the end of the chunk after all original posts
+      chunkEntries.push(carouselEntry);
+      entries.push(...chunkEntries);
+    } else {
+      // Slot in-between regular posts, always at least 3 posts down (3–5 posts down)
+      const desiredIndex = Math.max(3, Math.min(5, Math.floor(chunkEntries.length / 2)));
+      const insertAt = Math.min(chunkEntries.length, desiredIndex);
+      chunkEntries.splice(insertAt, 0, carouselEntry);
+      entries.push(...chunkEntries);
+    }
   }
-  flushBoosts();
 
   return entries;
 }

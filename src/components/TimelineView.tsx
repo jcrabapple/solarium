@@ -194,20 +194,30 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     [queuedNew, statuses, prefs],
   );
 
+  const queuedOnlyBoosts =
+    visibleQueued.length > 0 && visibleQueued.every((s) => Boolean(s.reblog));
+
   const flushQueued = () => {
     if (visibleQueued.length === 0) {
       setQueuedNew([]);
       return;
     }
     const toPrepend = [...visibleQueued];
+    const onlyBoosts = toPrepend.every((s) => Boolean(s.reblog));
     setStatuses((prev) => {
       const existing = new Set(prev.map((s) => s.id));
       const fresh = toPrepend.filter((s) => !existing.has(s.id));
       return [...fresh, ...prev];
     });
     setQueuedNew([]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    announce(`Loaded ${toPrepend.length} new ${toPrepend.length === 1 ? 'post' : 'posts'}`);
+    if (onlyBoosts && prefs.groupBoosts) {
+      announce(
+        `Added ${toPrepend.length} new ${toPrepend.length === 1 ? 'boost' : 'boosts'} to the Boosts Carousel`,
+      );
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      announce(`Loaded ${toPrepend.length} new ${toPrepend.length === 1 ? 'post' : 'posts'}`);
+    }
   };
 
   const accountState = currentAccount?.state;
@@ -253,7 +263,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         <div className="new-posts-bar">
           <button type="button" className="btn btn-primary btn-sm" onClick={flushQueued}>
             <Sparkles size={14} aria-hidden="true" />
-            Show {visibleQueued.length} new {visibleQueued.length === 1 ? 'post' : 'posts'}
+            Show {visibleQueued.length} new{' '}
+            {queuedOnlyBoosts
+              ? visibleQueued.length === 1
+                ? 'boost'
+                : 'boosts'
+              : visibleQueued.length === 1
+                ? 'post'
+                : 'posts'}
           </button>
         </div>
       )}

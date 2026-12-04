@@ -53,7 +53,7 @@ function makeStatus(id: string, overrides: Partial<Status> = {}): Status {
 }
 
 describe('buildTimelineEntries', () => {
-  it('combines nearby boosts across intervening posts into a single rich Boosts Carousel', () => {
+  it('never puts a Boosts Carousel at the top and combines boosts across a batch into one carousel', () => {
     const statuses = [
       makeStatus('boost-1', { reblog: makeStatus('orig-1') }),
       makeStatus('boost-2', { reblog: makeStatus('orig-2') }),
@@ -61,6 +61,10 @@ describe('buildTimelineEntries', () => {
       makeStatus('boost-3', { reblog: makeStatus('orig-3') }),
       makeStatus('boost-4', { reblog: makeStatus('orig-4') }),
       makeStatus('post-2'),
+      makeStatus('post-3'),
+      makeStatus('post-4'),
+      makeStatus('post-5'),
+      makeStatus('post-6'),
     ];
 
     const entries = buildTimelineEntries(statuses, {
@@ -70,23 +74,81 @@ describe('buildTimelineEntries', () => {
       onlyMedia: false,
     });
 
-    // Should merge all 4 boosts into ONE carousel anchored at the position of the first boost
-    expect(entries).toHaveLength(3);
-    expect(entries[0].type).toBe('boosts-carousel');
-    if (entries[0].type === 'boosts-carousel') {
-      expect(entries[0].items).toHaveLength(4);
+    // All 4 boosts merged into ONE carousel placed at least 3 original posts down
+    const carousels = entries.filter((e) => e.type === 'boosts-carousel');
+    expect(carousels).toHaveLength(1);
+    if (carousels[0].type === 'boosts-carousel') {
+      expect(carousels[0].items).toHaveLength(4);
     }
+    const carouselIdx = entries.findIndex((e) => e.type === 'boosts-carousel');
+    expect(carouselIdx).toBeGreaterThanOrEqual(3);
+    expect(entries[0].type).toBe('status');
     expect(entries[1].type).toBe('status');
     expect(entries[2].type).toBe('status');
   });
 
-  it('deduplicates repeated boosts of the same post inside a carousel', () => {
-    const shared = makeStatus('orig-shared');
-    const other = makeStatus('orig-other');
+  it('places the Boosts Carousel at the end of a batch when boosts exceed 75% (Phanpy rule)', () => {
     const statuses = [
-      makeStatus('b1', { reblog: shared }),
+      makeStatus('b1', { reblog: makeStatus('o1') }),
+      makeStatus('b2', { reblog: makeStatus('o2') }),
+      makeStatus('post-1'),
+      makeStatus('b3', { reblog: makeStatus('o3') }),
+      makeStatus('b4', { reblog: makeStatus('o4') }),
+      makeStatus('b5', { reblog: makeStatus('o5') }),
+    ];
+
+    const entries = buildTimelineEntries(statuses, {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+
+    expect(entries).toHaveLength(2);
+    expect(entries[0].type).toBe('status');
+    expect(entries[1].type).toBe('boosts-carousel');
+  });
+
+  it('leaves sparse non-consecutive boosts (<= 25%) inline without creating tiny carousels', () => {
+    const statuses = [
+      makeStatus('post-1'),
+      makeStatus('b1', { reblog: makeStatus('o1') }),
+      makeStatus('post-2'),
+      makeStatus('post-3'),
+      makeStatus('post-4'),
+      makeStatus('b2', { reblog: makeStatus('o2') }),
+      makeStatus('post-5'),
+      makeStatus('post-6'),
+      makeStatus('post-7'),
+      makeStatus('post-8'),
+    ];
+
+    const entries = buildTimelineEntries(statuses, {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+
+    expect(entries.some((e) => e.type === 'boosts-carousel')).toBe(false);
+    expect(entries).toHaveLength(10);
+  });
+
+  it('deduplicates repeated boosts and sorts warned boosts to the end of the carousel', () => {
+    const shared = makeStatus('orig-shared');
+    const warned = makeStatus('orig-warned', {
+      filtered: [
+        {
+          filter: { id: 'f1', title: 'Spoiler', context: ['home'], expires_at: null, filter_action: 'warn' },
+        },
+      ],
+    });
+    const clean = makeStatus('orig-clean');
+    const statuses = [
+      makeStatus('b1', { reblog: warned }),
       makeStatus('b2', { reblog: shared }),
-      makeStatus('b3', { reblog: other }),
+      makeStatus('b3', { reblog: shared }),
+      makeStatus('b4', { reblog: clean }),
     ];
 
     const entries = buildTimelineEntries(statuses, {
@@ -99,7 +161,8 @@ describe('buildTimelineEntries', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0].type).toBe('boosts-carousel');
     if (entries[0].type === 'boosts-carousel') {
-      expect(entries[0].items).toHaveLength(2);
+      expect(entries[0].items).toHaveLength(3);
+      expect(entries[0].items[2].reblog?.id).toBe('orig-warned');
     }
   });
 
