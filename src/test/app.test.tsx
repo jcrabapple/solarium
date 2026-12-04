@@ -24,9 +24,9 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
     expect(screen.getByText(/5.0 v12/i)).toBeInTheDocument();
 
-    // Open a post in the Right-Rail Contextual Thread Inspector without leaving Home
-    const inspectButtons = screen.getAllByRole('button', { name: /Inspect thread in right rail/i });
-    await user.click(inspectButtons[0]);
+    // Open a post in the Right-Rail Contextual Thread Inspector by clicking the post card
+    const firstPost = screen.getAllByRole('article')[0];
+    await user.click(firstPost);
     await waitFor(() => {
       expect(screen.getByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
     });

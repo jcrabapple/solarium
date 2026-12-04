@@ -8,7 +8,6 @@ import {
   Lock,
   Mail,
   MessageCircle,
-  PanelRightOpen,
   Quote,
   Repeat2,
   Star,
@@ -342,23 +341,13 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 <Bookmark size={18} fill={localStatus.bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
               </button>
 
-              <button
-                type="button"
-                className="action-btn"
-                style={{ marginLeft: 'auto' }}
-                title="Inspect thread in right rail"
-                aria-label="Inspect thread in right rail"
-                onClick={() => openInspector({ kind: 'thread', statusId: localStatus.id })}
-              >
-                <PanelRightOpen size={18} aria-hidden="true" />
-              </button>
-
               {localStatus.url && (
                 <a
                   href={localStatus.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="action-btn"
+                  style={{ marginLeft: 'auto' }}
                   title="Open original post"
                   aria-label="Open original post in new tab"
                 >
