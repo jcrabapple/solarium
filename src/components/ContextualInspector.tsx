@@ -200,6 +200,7 @@ export const ContextualInspector: React.FC = () => {
               node.parent && parentName
                 ? {
                     label: parentName,
+                    emojis: parentAcc?.emojis,
                     isOp: parentIsOp,
                     onJump: () => jumpToPost(node.parent!.id),
                   }
@@ -292,28 +293,28 @@ export const ContextualInspector: React.FC = () => {
                 {threadCtx.ancestors.map((a, idx) => {
                   const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
                   return (
-                    <div
-                      key={a.id}
-                      ref={(el) => registerNodeRef(a.id, el)}
-                      className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
-                    >
-                      <div className="thread-ancestor-spine" aria-hidden="true" />
-                      <StatusCard
-                        status={a}
-                        compact
-                        isOp={a.account.id === opAccountId}
-                        hideTimelineReplyCue
-                        replyingTo={
-                          prevParent
-                            ? {
-                                label: prevParent.account.display_name || `@${prevParent.account.username}`,
-                                isOp: prevParent.account.id === opAccountId,
-                                onJump: () => jumpToPost(prevParent.id),
-                              }
-                            : null
-                        }
-                      />
-                    </div>
+                      <div
+                        key={a.id}
+                        ref={(el) => registerNodeRef(a.id, el)}
+                        className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
+                      >
+                        <StatusCard
+                          status={a}
+                          compact
+                          isOp={a.account.id === opAccountId}
+                          hideTimelineReplyCue
+                          replyingTo={
+                            prevParent
+                              ? {
+                                  label: prevParent.account.display_name || `@${prevParent.account.username}`,
+                                  emojis: prevParent.account.emojis,
+                                  isOp: prevParent.account.id === opAccountId,
+                                  onJump: () => jumpToPost(prevParent.id),
+                                }
+                              : null
+                          }
+                        />
+                      </div>
                   );
                 })}
               </div>
@@ -335,6 +336,7 @@ export const ContextualInspector: React.FC = () => {
                         label:
                           threadCtx.ancestors[threadCtx.ancestors.length - 1].account.display_name ||
                           `@${threadCtx.ancestors[threadCtx.ancestors.length - 1].account.username}`,
+                        emojis: threadCtx.ancestors[threadCtx.ancestors.length - 1].account.emojis,
                         isOp:
                           threadCtx.ancestors[threadCtx.ancestors.length - 1].account.id === opAccountId,
                         onJump: () =>

@@ -14,11 +14,11 @@ import {
   Star,
   Unlock,
 } from 'lucide-react';
-import type { Status } from '../api/types';
+import type { CustomEmoji, Status } from '../api/types';
 import { formatCompactNumber, formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useApp } from '../state/AppContext';
-import { RichText } from './RichText';
+import { AccountName, RichText } from './RichText';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
@@ -28,7 +28,7 @@ interface StatusCardProps {
   compact?: boolean;
   selected?: boolean;
   isOp?: boolean;
-  replyingTo?: { label: string; isOp?: boolean; onJump?: () => void } | null;
+  replyingTo?: { label: string; emojis?: CustomEmoji[]; isOp?: boolean; onJump?: () => void } | null;
   hideTimelineReplyCue?: boolean;
   onStatusChange?: (updated: Status) => void;
   onSelect?: () => void;
@@ -146,7 +146,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
       {boostedBy && (
         <div className="status-context-row" style={{ color: 'var(--boost-color)' }}>
           <Repeat2 size={14} aria-hidden="true" />
-          <span>{boostedBy.display_name || boostedBy.username} boosted</span>
+          <span>
+            <AccountName name={boostedBy.display_name || boostedBy.username} emojis={boostedBy.emojis} /> boosted
+          </span>
         </div>
       )}
 
@@ -160,12 +162,14 @@ export const StatusCard: React.FC<StatusCardProps> = ({
               onClick={replyingTo.onJump}
               title="Jump to parent post"
             >
-              <span>Replying to <strong>{replyingTo.label}</strong></span>
+              <span>
+                Replying to <strong><AccountName name={replyingTo.label} emojis={replyingTo.emojis} /></strong>
+              </span>
               {replyingTo.isOp && <span className="op-badge">OP</span>}
             </button>
           ) : (
             <span>
-              Replying to <strong>{replyingTo.label}</strong>
+              Replying to <strong><AccountName name={replyingTo.label} emojis={replyingTo.emojis} /></strong>
               {replyingTo.isOp && <span className="op-badge" style={{ marginLeft: 5 }}>OP</span>}
             </span>
           )}
@@ -221,7 +225,10 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                     openInspector({ kind: 'profile', accountId: localStatus.account.id });
                   }}
                 >
-                  {localStatus.account.display_name || localStatus.account.username}
+                  <AccountName
+                    name={localStatus.account.display_name || localStatus.account.username}
+                    emojis={localStatus.account.emojis}
+                  />
                 </button>
                 {isOp && <span className="op-badge">OP</span>}
                 <span className="status-handle">@{localStatus.account.acct}</span>

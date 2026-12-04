@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, MessageCircle, Quote, Repeat2, Star } from '
 import type { Status } from '../api/types';
 import { formatCompactNumber, formatRelativeTime } from '../utils/html';
 import { useApp } from '../state/AppContext';
-import { RichText } from './RichText';
+import { AccountName, RichText } from './RichText';
 
 interface BoostsCarouselProps {
   items: Status[];
@@ -80,7 +80,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, onStatusChange }) => {
       style={{ cursor: 'pointer' }}
     >
       <div style={{ fontSize: '0.75rem', color: 'var(--boost-color)', fontWeight: 600 }}>
-        Boosted by {item.account.display_name || item.account.username}
+        Boosted by <AccountName name={item.account.display_name || item.account.username} emojis={item.account.emojis} />
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -100,7 +100,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, onStatusChange }) => {
               textOverflow: 'ellipsis',
             }}
           >
-            {orig.account.display_name || orig.account.username}
+            <AccountName name={orig.account.display_name || orig.account.username} emojis={orig.account.emojis} />
           </div>
           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
             {formatRelativeTime(orig.created_at)}
