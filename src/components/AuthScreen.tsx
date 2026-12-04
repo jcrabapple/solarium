@@ -13,7 +13,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   const { startDemoSession, startPublicSession, startOAuthFlow, setAuthModalOpen, authError, clearAuthError } =
     useApp();
 
-  const [server, setServer] = useState('mastodon.social');
+  const [server, setServer] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -84,7 +84,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
             id="server-input"
             type="text"
             className="input"
-            placeholder="mastodon.social"
+            placeholder="e.g. mastodon.social"
             value={server}
             onChange={(e) => setServer(e.target.value)}
           />
