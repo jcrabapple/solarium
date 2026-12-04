@@ -244,9 +244,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
                 status={entry.status}
                 selected={statusIdx === selectedIndex}
                 onSelect={() => setSelectedIndex(statusIdx)}
-                onStatusChange={(updated) =>
-                  setStatuses((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
-                }
+                onStatusChange={(updated) => {
+                  const actual = updated.reblog ?? updated;
+                  setStatuses((prev) =>
+                    prev.map((s) =>
+                      s.id === updated.id
+                        ? updated
+                        : s.id === actual.id
+                          ? actual
+                          : s.reblog?.id === actual.id
+                            ? { ...s, reblog: actual }
+                            : s,
+                    ),
+                  );
+                }}
               />
             );
           })}

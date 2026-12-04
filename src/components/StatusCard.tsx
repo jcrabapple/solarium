@@ -57,8 +57,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   }, [status, prefs.autoExpandCW]);
 
   const syncUpdate = (updated: Status) => {
-    setLocalStatus(updated);
-    onStatusChange?.(status.reblog ? { ...status, reblog: updated } : updated);
+    const unwrapped = updated.reblog ?? updated;
+    setLocalStatus(unwrapped);
+    onStatusChange?.(status.reblog ? { ...status, reblog: unwrapped } : unwrapped);
   };
 
   const canInteract = Boolean(client?.isAuthenticated);
@@ -90,8 +91,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     setBusyAction('boost');
     try {
       const next = await client.reblogStatus(localStatus.id, !localStatus.reblogged);
-      syncUpdate(next);
-      announce(next.reblogged ? 'Boosted post' : 'Unboosted post', false);
+      const actualNext = next.reblog ?? next;
+      syncUpdate(actualNext);
+      announce(actualNext.reblogged ? 'Boosted post' : 'Unboosted post', false);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to update boost');
     } finally {

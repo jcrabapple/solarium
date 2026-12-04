@@ -500,9 +500,20 @@ export const TopicsView: React.FC = () => {
               <StatusCard
                 key={entry.key}
                 status={entry.status}
-                onStatusChange={(updated) =>
-                  setStatuses((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
-                }
+                onStatusChange={(updated) => {
+                  const actual = updated.reblog ?? updated;
+                  setStatuses((prev) =>
+                    prev.map((s) =>
+                      s.id === updated.id
+                        ? updated
+                        : s.id === actual.id
+                          ? actual
+                          : s.reblog?.id === actual.id
+                            ? { ...s, reblog: actual }
+                            : s,
+                    ),
+                  );
+                }}
               />
             ),
           )}

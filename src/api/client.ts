@@ -445,11 +445,13 @@ export class RestMastodonClient implements IMastodonClient {
     );
   }
 
-  reblogStatus(id: string, active: boolean): Promise<Status> {
-    return this.request<Status>(
+  async reblogStatus(id: string, active: boolean): Promise<Status> {
+    const res = await this.request<Status>(
       `/api/v1/statuses/${encodeURIComponent(id)}/${active ? 'reblog' : 'unreblog'}`,
       { method: 'POST' },
     );
+    // Mastodon's /reblog endpoint returns a wrapper Status whose `.reblog` is the updated original post.
+    return res.reblog ?? res;
   }
 
   bookmarkStatus(id: string, active: boolean): Promise<Status> {
