@@ -21,6 +21,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     currentAccount,
     prefs,
     timelineVersion,
+    inspector,
     openInspector,
     openComposer,
     announce,
@@ -31,7 +32,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState<number>(-1);
+  const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
 
   const statusesRef = useRef<Status[]>([]);
   statusesRef.current = statuses;
@@ -66,7 +67,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           only_media: prefs.onlyMedia ? true : undefined,
         });
         setStatuses((prev) => (maxId ? [...prev, ...res] : res));
-        if (!maxId) setQueuedNew([]);
+        if (!maxId) {
+          setQueuedNew([]);
+          setKbdSelectedId(null);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load timeline');
       } finally {
@@ -134,16 +138,26 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        setKbdSelectedId(null);
+        return;
+      }
       if (selectableStatuses.length === 0) return;
+
+      const currentIdx = kbdSelectedId
+        ? selectableStatuses.findIndex((s) => s.id === kbdSelectedId)
+        : -1;
 
       if (e.key === 'j') {
         e.preventDefault();
-        setSelectedIndex((idx) => Math.min(selectableStatuses.length - 1, idx + 1));
+        const nextIdx = Math.min(selectableStatuses.length - 1, currentIdx + 1);
+        setKbdSelectedId(selectableStatuses[nextIdx]?.id ?? null);
       } else if (e.key === 'k') {
         e.preventDefault();
-        setSelectedIndex((idx) => Math.max(0, idx - 1));
-      } else if (selectedIndex >= 0 && selectableStatuses[selectedIndex]) {
-        const st = selectableStatuses[selectedIndex];
+        const nextIdx = Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
+        setKbdSelectedId(selectableStatuses[nextIdx]?.id ?? null);
+      } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
+        const st = selectableStatuses[currentIdx];
         const actual = st.reblog ?? st;
         if (e.key === 'Enter' || e.key === 'o') {
           e.preventDefault();
@@ -179,7 +193,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectableStatuses, selectedIndex, openInspector, openComposer, client, capabilities.quoteAuthoring, announce]);
+  }, [selectableStatuses, kbdSelectedId, openInspector, openComposer, client, capabilities.quoteAuthoring, announce]);
 
   const visibleQueued = useMemo(
     () =>
@@ -313,13 +327,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
             if (entry.type === 'boosts-carousel') {
               return <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />;
             }
-            const statusIdx = selectableStatuses.findIndex((s) => s.id === entry.status.id);
+            const actualId = (entry.status.reblog ?? entry.status).id;
+            const isHighlighted =
+              entry.status.id === kbdSelectedId ||
+              (inspector?.kind === 'thread' && inspector.statusId === actualId);
             return (
               <StatusCard
                 key={entry.key}
                 status={entry.status}
-                selected={statusIdx === selectedIndex}
-                onSelect={() => setSelectedIndex(statusIdx)}
+                selected={isHighlighted}
+                onSelect={() => setKbdSelectedId(null)}
                 onStatusChange={handleUpdate}
               />
             );
