@@ -307,11 +307,18 @@ export class RestMastodonClient implements IMastodonClient {
 
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
-      try {
-        const err = (await res.json()) as { error?: string; error_description?: string };
-        if (err.error) detail = err.error;
-      } catch {
-        // ignore parse failure
+      if (res.status === 429) {
+        const reset = res.headers.get('X-RateLimit-Reset') || res.headers.get('Retry-After');
+        detail = reset
+          ? `Rate limited by ${this.instance} (HTTP 429). Please wait before retrying.`
+          : `Rate limited by ${this.instance} (HTTP 429).`;
+      } else {
+        try {
+          const err = (await res.json()) as { error?: string; error_description?: string };
+          if (err.error) detail = err.error;
+        } catch {
+          // ignore parse failure
+        }
       }
       const error = new Error(detail) as Error & { status?: number };
       error.status = res.status;

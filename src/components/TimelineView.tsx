@@ -33,6 +33,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
 
+  const serverExcludeReblogs = capabilities.timelineExclusions && prefs.hideBoosts;
+  const serverExcludeReplies = capabilities.timelineExclusions && prefs.hideReplies;
+
   const load = useCallback(
     async (maxId?: string) => {
       if (!client) return;
@@ -45,8 +48,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           listId,
           tag,
           limit: 30,
-          exclude_reblogs: capabilities.timelineExclusions && prefs.hideBoosts ? true : undefined,
-          exclude_replies: capabilities.timelineExclusions && prefs.hideReplies ? true : undefined,
+          exclude_reblogs: serverExcludeReblogs ? true : undefined,
+          exclude_replies: serverExcludeReplies ? true : undefined,
           only_media: prefs.onlyMedia ? true : undefined,
         });
         setStatuses((prev) => (maxId ? [...prev, ...res] : res));
@@ -58,7 +61,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         setLoadingMore(false);
       }
     },
-    [client, kind, listId, tag, capabilities.timelineExclusions, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia],
+    [client, kind, listId, tag, serverExcludeReblogs, serverExcludeReplies, prefs.onlyMedia],
   );
 
   useEffect(() => {

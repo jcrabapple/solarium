@@ -199,16 +199,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [sessions, activeSessionId],
   );
 
+  const sessionKey = activeSession?.id ?? null;
+  const sessionMode = activeSession?.mode ?? null;
+  const sessionInstance = activeSession?.instance ?? null;
+  const sessionToken = activeSession?.accessToken ?? null;
+
   const client = useMemo<IMastodonClient | null>(() => {
-    if (!activeSession) return null;
-    if (activeSession.mode === 'demo') {
+    if (!sessionKey || !sessionMode || !sessionInstance) return null;
+    if (sessionMode === 'demo') {
       if (!demoClientRef.current) {
         demoClientRef.current = new DemoMastodonClient();
       }
       return demoClientRef.current;
     }
-    return new RestMastodonClient(activeSession.instance, activeSession.accessToken);
-  }, [activeSession]);
+    return new RestMastodonClient(sessionInstance, sessionToken);
+  }, [sessionKey, sessionMode, sessionInstance, sessionToken]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
 
@@ -231,15 +236,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [sessions]);
 
   useEffect(() => {
-    if (activeSession?.id) {
-      localStorage.setItem(ACTIVE_SESSION_KEY, activeSession.id);
+    if (sessionKey) {
+      localStorage.setItem(ACTIVE_SESSION_KEY, sessionKey);
     } else {
       localStorage.removeItem(ACTIVE_SESSION_KEY);
     }
-  }, [activeSession]);
+  }, [sessionKey]);
 
   const refreshSidebarData = useCallback(async () => {
-    if (!client) {
+    if (!client || !sessionKey) {
       setInstanceInfo(null);
       setCurrentAccount(null);
       setLists([]);
@@ -263,10 +268,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCollections(userCols);
         setUnreadNotifCount(groupedNotifs?.notification_groups.length ?? 0);
 
-        if (acc && activeSession) {
+        if (acc) {
           setSessions((prev) =>
             prev.map((s) =>
-              s.id === activeSession.id ? { ...s, account: acc, instanceInfo: info } : s,
+              s.id === sessionKey ? { ...s, account: acc, instanceInfo: info } : s,
             ),
           );
         }
@@ -279,7 +284,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to connect to server');
     }
-  }, [client, activeSession?.id, announce]);
+  }, [client, sessionKey, announce]);
 
   useEffect(() => {
     void refreshSidebarData();
