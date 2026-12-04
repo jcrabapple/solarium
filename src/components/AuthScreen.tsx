@@ -175,8 +175,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
 
           <h1>A calm, stylish home for the Fediverse.</h1>
           <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.98rem' }}>
-            Inspired by Elk and Phanpy: a focused single-column timeline flanked by intelligent left and right rails —
-            so your threads, profiles, boosts carousel, and controls work in harmony without losing your place.
+            Inspired by{' '}
+            <a href="https://github.com/elk-zone/elk" target="_blank" rel="noopener noreferrer">
+              Elk
+            </a>{' '}
+            and{' '}
+            <a href="https://github.com/cheeaun/phanpy" target="_blank" rel="noopener noreferrer">
+              Phanpy
+            </a>
+            : a focused single-column timeline flanked by intelligent left and right rails — so your threads,
+            profiles, boosts carousel, and controls work in harmony without losing your place.
           </p>
 
           <div className="feature-pills">

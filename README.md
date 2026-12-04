@@ -1,6 +1,6 @@
 # Solis — Modern, Stylish & Accessible Mastodon 5.0 Web Client
 
-**Solis** is an open-source (MIT) Mastodon web client inspired by **Elk** and **Phanpy**. It pairs a calm, readable **single-column timeline** with purposeful left and right flanking rails — giving desktop users full command of their Fediverse experience without cluttered multi-column decks or lost scroll positions.
+**Solis** is an open-source (MIT) Mastodon web client inspired by [**Elk**](https://github.com/elk-zone/elk) and [**Phanpy**](https://github.com/cheeaun/phanpy). It pairs a calm, readable **single-column timeline** with purposeful left and right flanking rails — giving desktop users full command of their Fediverse experience without cluttered multi-column decks or lost scroll positions.
 
 ## Highlights
 
