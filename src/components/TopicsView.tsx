@@ -493,30 +493,31 @@ export const TopicsView: React.FC = () => {
         </div>
       ) : (
         <div role="feed" aria-label="Topics timeline">
-          {entries.map((entry) =>
-            entry.type === 'boosts-carousel' ? (
-              <BoostsCarousel key={entry.key} items={entry.items} />
+          {entries.map((entry) => {
+            const handleUpdate = (updated: Status) => {
+              const actual = updated.reblog ?? updated;
+              setStatuses((prev) =>
+                prev.map((s) =>
+                  s.id === updated.id
+                    ? updated
+                    : s.id === actual.id
+                      ? actual
+                      : s.reblog?.id === actual.id
+                        ? { ...s, reblog: actual }
+                        : s,
+                ),
+              );
+            };
+            return entry.type === 'boosts-carousel' ? (
+              <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />
             ) : (
               <StatusCard
                 key={entry.key}
                 status={entry.status}
-                onStatusChange={(updated) => {
-                  const actual = updated.reblog ?? updated;
-                  setStatuses((prev) =>
-                    prev.map((s) =>
-                      s.id === updated.id
-                        ? updated
-                        : s.id === actual.id
-                          ? actual
-                          : s.reblog?.id === actual.id
-                            ? { ...s, reblog: actual }
-                            : s,
-                    ),
-                  );
-                }}
+                onStatusChange={handleUpdate}
               />
-            ),
-          )}
+            );
+          })}
         </div>
       )}
 

@@ -296,8 +296,22 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       ) : (
         <div role="feed" aria-label={title}>
           {entries.map((entry) => {
+            const handleUpdate = (updated: Status) => {
+              const actual = updated.reblog ?? updated;
+              setStatuses((prev) =>
+                prev.map((s) =>
+                  s.id === updated.id
+                    ? updated
+                    : s.id === actual.id
+                      ? actual
+                      : s.reblog?.id === actual.id
+                        ? { ...s, reblog: actual }
+                        : s,
+                ),
+              );
+            };
             if (entry.type === 'boosts-carousel') {
-              return <BoostsCarousel key={entry.key} items={entry.items} />;
+              return <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />;
             }
             const statusIdx = selectableStatuses.findIndex((s) => s.id === entry.status.id);
             return (
@@ -306,20 +320,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
                 status={entry.status}
                 selected={statusIdx === selectedIndex}
                 onSelect={() => setSelectedIndex(statusIdx)}
-                onStatusChange={(updated) => {
-                  const actual = updated.reblog ?? updated;
-                  setStatuses((prev) =>
-                    prev.map((s) =>
-                      s.id === updated.id
-                        ? updated
-                        : s.id === actual.id
-                          ? actual
-                          : s.reblog?.id === actual.id
-                            ? { ...s, reblog: actual }
-                            : s,
-                    ),
-                  );
-                }}
+                onStatusChange={handleUpdate}
               />
             );
           })}
