@@ -800,6 +800,7 @@ export class DemoMastodonClient implements IMastodonClient {
     ['devon', { id: 'devon', following: false, showing_reblogs: true, notifying: false, followed_by: false, blocking: false, blocked_by: false, muting: false, muting_notifications: false, requested: false, domain_blocking: false, endorsed: false, note: '' }],
   ]);
   private notificationsCleared = false;
+  private notifMarkerId: string | null = null;
   private uploadedMedia = new Map<string, MediaAttachment>();
 
   async getInstance(): Promise<InstanceV2> {
@@ -1225,6 +1226,14 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async clearNotifications(): Promise<void> {
     this.notificationsCleared = true;
+  }
+
+  async getNotificationMarker(): Promise<string | null> {
+    return this.notifMarkerId;
+  }
+
+  async setNotificationMarker(lastReadId: string): Promise<void> {
+    this.notifMarkerId = lastReadId;
   }
 
   async getLists(): Promise<List[]> {

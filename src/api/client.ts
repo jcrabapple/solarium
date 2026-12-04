@@ -80,6 +80,8 @@ export interface IMastodonClient {
   getNotificationPolicy(): Promise<NotificationPolicy>;
   updateNotificationPolicy(patch: Partial<NotificationPolicy>): Promise<NotificationPolicy>;
   clearNotifications(): Promise<void>;
+  getNotificationMarker(): Promise<string | null>;
+  setNotificationMarker(lastReadId: string): Promise<void>;
 
   getLists(): Promise<List[]>;
   getCollections(accountId?: string): Promise<Collection[]>;
@@ -567,6 +569,30 @@ export class RestMastodonClient implements IMastodonClient {
 
   async clearNotifications(): Promise<void> {
     await this.request('/api/v1/notifications/clear', { method: 'POST' });
+  }
+
+  async getNotificationMarker(): Promise<string | null> {
+    if (!this.isAuthenticated) return null;
+    try {
+      const res = await this.request<{ notifications?: { last_read_id?: string } }>(
+        '/api/v1/markers?timeline[]=notifications',
+      );
+      return res?.notifications?.last_read_id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setNotificationMarker(lastReadId: string): Promise<void> {
+    if (!this.isAuthenticated || !lastReadId) return;
+    try {
+      await this.request('/api/v1/markers', {
+        method: 'POST',
+        body: JSON.stringify({ notifications: { last_read_id: lastReadId } }),
+      });
+    } catch {
+      // marker endpoint optional on some forks
+    }
   }
 
   async getLists(): Promise<List[]> {

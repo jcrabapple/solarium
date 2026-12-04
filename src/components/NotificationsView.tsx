@@ -24,7 +24,7 @@ import { formatRelativeTime, htmlToPlainText } from '../utils/html';
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, openInspector, announce } = useApp();
+  const { client, capabilities, openInspector, markNotificationsRead, announce } = useApp();
   const [tab, setTab] = useState<NotifTab>('all');
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
@@ -45,12 +45,16 @@ export const NotificationsView: React.FC = () => {
       setGrouped(g);
       setRequests(reqs);
       setPolicy(pol);
+
+      // Mark notifications as read as soon as user visits Notifications
+      const newestId = g.notification_groups[0]?.most_recent_notification_id;
+      markNotificationsRead(newestId);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to load notifications');
     } finally {
       setLoading(false);
     }
-  }, [client, tab, capabilities.notificationRequests, announce]);
+  }, [client, tab, capabilities.notificationRequests, markNotificationsRead, announce]);
 
   useEffect(() => {
     void load();

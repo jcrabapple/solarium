@@ -68,12 +68,16 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('button', { name: /Close search drawer/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close search drawer/i }));
 
-    // Navigate to Notifications v2
+    // Navigate to Notifications v2 and verify unread badge clears
+    expect(screen.getAllByLabelText(/6 notifications/i).length).toBeGreaterThan(0);
     const notifsNav = screen.getAllByRole('button', { name: /Notifications/i })[0];
     await user.click(notifsNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
     });
     expect(screen.getByText(/Grouped Notifications v2/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/6 notifications/i)).not.toBeInTheDocument();
+    });
   });
 });

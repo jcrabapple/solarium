@@ -96,6 +96,7 @@ interface AppContextValue {
   lists: List[];
   collections: Collection[];
   unreadNotifCount: number;
+  markNotificationsRead: (latestId?: string) => void;
   prefs: UserPreferences;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
 
@@ -151,6 +152,31 @@ function loadStoredJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function countUnreadGroups(
+  groups: Array<{ most_recent_notification_id: string }>,
+  lastReadId: string | null,
+): number {
+  if (!groups.length) return 0;
+  if (!lastReadId) return groups.length;
+  const lastIsNumeric = /^\d+$/.test(lastReadId);
+  let unread = 0;
+  for (const g of groups) {
+    const id = g.most_recent_notification_id;
+    if (id === lastReadId) break;
+    if (lastIsNumeric && /^\d+$/.test(id)) {
+      if (BigInt(id) > BigInt(lastReadId)) unread += 1;
+      else break;
+    } else {
+      unread += 1;
+    }
+  }
+  return unread;
+}
+
+function notifReadStorageKey(sessionKey: string): string {
+  return `solis:notif-read:${sessionKey}`;
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -257,16 +283,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInstanceInfo(info);
 
       if (client.isAuthenticated) {
-        const [acc, userLists, userCols, groupedNotifs] = await Promise.all([
+        const [acc, userLists, userCols, groupedNotifs, serverMarker] = await Promise.all([
           client.verifyCredentials(true).catch(() => null),
           client.getLists().catch(() => []),
           client.getCollections().catch(() => []),
-          client.getGroupedNotifications({ limit: 10 }).catch(() => null),
+          client.getGroupedNotifications({ limit: 20 }).catch(() => null),
+          client.getNotificationMarker().catch(() => null),
         ]);
         setCurrentAccount(acc);
         setLists(userLists);
         setCollections(userCols);
-        setUnreadNotifCount(groupedNotifs?.notification_groups.length ?? 0);
+
+        const localMarker = localStorage.getItem(notifReadStorageKey(sessionKey));
+        let effectiveMarker = serverMarker || localMarker;
+        if (serverMarker && localMarker && /^\d+$/.test(serverMarker) && /^\d+$/.test(localMarker)) {
+          effectiveMarker = BigInt(localMarker) > BigInt(serverMarker) ? localMarker : serverMarker;
+        } else if (localMarker && !serverMarker) {
+          effectiveMarker = localMarker;
+        }
+        const groups = groupedNotifs?.notification_groups ?? [];
+        setUnreadNotifCount(countUnreadGroups(groups, effectiveMarker));
 
         if (acc) {
           setSessions((prev) =>
@@ -412,10 +448,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPrefs((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const markNotificationsRead = useCallback(
+    (latestId?: string) => {
+      setUnreadNotifCount(0);
+      if (sessionKey && latestId) {
+        localStorage.setItem(notifReadStorageKey(sessionKey), latestId);
+        void client?.setNotificationMarker(latestId);
+      }
+    },
+    [client, sessionKey],
+  );
+
   const navigate = useCallback((next: RouteState) => {
     setRoute(next);
     setMobileMenuOpen(false);
     setMobileSearchOpen(false);
+    if (next.view === 'notifications') {
+      setUnreadNotifCount(0);
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -467,6 +517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lists,
     collections,
     unreadNotifCount,
+    markNotificationsRead,
     prefs,
     updatePrefs,
     route,

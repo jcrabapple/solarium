@@ -47,6 +47,28 @@ export const ComposerModal: React.FC = () => {
   const [pollMultiple, setPollMultiple] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
+
+  // Track mobile visualViewport so composer stays cleanly above the on-screen keyboard
+  useEffect(() => {
+    if (!composer.open) {
+      setViewportBox(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const sync = () => {
+      setViewportBox({ top: vv.offsetTop, height: vv.height });
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+    };
+  }, [composer.open]);
 
   useEffect(() => {
     if (!composer.open) return;
@@ -119,15 +141,24 @@ export const ComposerModal: React.FC = () => {
     }
   };
 
+  const backdropStyle: React.CSSProperties | undefined = viewportBox
+    ? {
+        top: `${viewportBox.top}px`,
+        height: `${viewportBox.height}px`,
+        bottom: 'auto',
+      }
+    : undefined;
+
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop composer-backdrop"
+      style={backdropStyle}
       role="dialog"
       aria-modal="true"
       aria-labelledby="composer-title"
       onClick={closeComposer}
     >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card composer-card" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {composer.quoteStatus
