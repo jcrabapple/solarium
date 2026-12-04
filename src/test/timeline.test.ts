@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, Status } from '../api/types';
-import { buildTimelineEntries, getStatusFilterWarning } from '../utils/timeline';
+import { buildTimelineEntries, buildTimelineEntriesFromPages, getStatusFilterWarning } from '../utils/timeline';
 
 const dummyAccount: Account = {
   id: 'u1',
@@ -191,5 +191,56 @@ describe('buildTimelineEntries', () => {
 
     expect(entries).toHaveLength(1);
     expect(getStatusFilterWarning(warned)).toBe('Spoiler Alert');
+  });
+
+  it('keeps Page 1 Boosts Carousel pinned in place and appends Page 2 strictly below it on load more', () => {
+    // Page 1 has >75% boosts so its Boosts Carousel sits at the very bottom of Page 1
+    const page1 = [
+      makeStatus('p1-post-1'),
+      makeStatus('p1-b1', { reblog: makeStatus('orig-1') }),
+      makeStatus('p1-b2', { reblog: makeStatus('orig-2') }),
+      makeStatus('p1-b3', { reblog: makeStatus('orig-3') }),
+      makeStatus('p1-b4', { reblog: makeStatus('orig-4') }),
+    ];
+
+    const page2 = [
+      makeStatus('p2-post-1'),
+      makeStatus('p2-post-2'),
+      makeStatus('p2-post-3'),
+      makeStatus('p2-b1', { reblog: makeStatus('orig-1') }), // duplicate boost of orig-1 already in Page 1
+      makeStatus('p2-b2', { reblog: makeStatus('orig-5') }),
+      makeStatus('p2-b3', { reblog: makeStatus('orig-6') }),
+    ];
+
+    const opts = {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    };
+
+    const beforeLoadMore = buildTimelineEntriesFromPages([page1], opts);
+    expect(beforeLoadMore).toHaveLength(2);
+    expect(beforeLoadMore[0].type).toBe('status');
+    expect(beforeLoadMore[1].type).toBe('boosts-carousel');
+
+    const afterLoadMore = buildTimelineEntriesFromPages([page1, page2], opts);
+
+    // Exact Page 1 entries (including its bottom Boosts Carousel & key!) stay completely unchanged at indices 0..1
+    expect(afterLoadMore[0]).toEqual(beforeLoadMore[0]);
+    expect(afterLoadMore[1]).toEqual(beforeLoadMore[1]);
+
+    // Page 2 posts appear strictly AFTER Page 1's Boosts Carousel
+    expect(afterLoadMore[2].type).toBe('status');
+    if (afterLoadMore[2].type === 'status') {
+      expect(afterLoadMore[2].status.id).toBe('p2-post-1');
+    }
+
+    // Duplicate boost of orig-1 from Page 2 is deduplicated against Page 1
+    const page2Carousel = afterLoadMore.slice(2).find((e) => e.type === 'boosts-carousel');
+    expect(page2Carousel).toBeDefined();
+    if (page2Carousel?.type === 'boosts-carousel') {
+      expect(page2Carousel.items.map((s) => s.reblog?.id)).toEqual(['orig-5', 'orig-6']);
+    }
   });
 });

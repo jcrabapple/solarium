@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import type { Status } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { buildTimelineEntries, matchesTimelineFilters } from '../utils/timeline';
+import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/timeline';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 
@@ -28,7 +28,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     announce,
   } = useApp();
 
-  const [statuses, setStatuses] = useState<Status[]>([]);
+  const [pages, setPages] = useState<Status[][]>([]);
   const [nextMaxId, setNextMaxId] = useState<string | null>(null);
   const [queuedNew, setQueuedNew] = useState<Status[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +38,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
 
+  const statuses = useMemo(() => pages.flat(), [pages]);
   const statusesRef = useRef<Status[]>([]);
   statusesRef.current = statuses;
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -72,10 +73,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           only_media: prefs.onlyMedia ? true : undefined,
         });
         setNextMaxId(page.nextMaxId);
-        setStatuses((prev) => {
-          if (!maxId) return page.items;
-          const seen = new Set(prev.map((s) => s.id));
-          return [...prev, ...page.items.filter((s) => !seen.has(s.id))];
+        setPages((prev) => {
+          if (!maxId) return page.items.length > 0 ? [page.items] : [];
+          const seen = new Set(prev.flat().map((s) => s.id));
+          const fresh = page.items.filter((s) => !seen.has(s.id));
+          return fresh.length > 0 ? [...prev, fresh] : prev;
         });
         if (!maxId) {
           setQueuedNew([]);
@@ -143,14 +145,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         setQueuedNew((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]));
       } else if (ev.type === 'status.update') {
         const edited = ev.payload as Status;
-        setStatuses((prev) =>
-          prev.map((s) =>
-            s.id === edited.id ? edited : s.reblog?.id === edited.id ? { ...s, reblog: edited } : s,
+        setPages((prev) =>
+          prev.map((page) =>
+            page.map((s) =>
+              s.id === edited.id ? edited : s.reblog?.id === edited.id ? { ...s, reblog: edited } : s,
+            ),
           ),
         );
       } else if (ev.type === 'delete') {
         const deletedId = String(ev.payload);
-        setStatuses((prev) => prev.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId));
+        setPages((prev) =>
+          prev
+            .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
+            .filter((page) => page.length > 0),
+        );
         setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
       }
     };
@@ -166,13 +174,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
   const entries = useMemo(
     () =>
-      buildTimelineEntries(statuses, {
+      buildTimelineEntriesFromPages(pages, {
         groupBoosts: prefs.groupBoosts && kind !== 'bookmarks' && kind !== 'favourites',
         hideBoosts: prefs.hideBoosts,
         hideReplies: prefs.hideReplies,
         onlyMedia: prefs.onlyMedia,
       }),
-    [statuses, prefs.groupBoosts, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia, kind],
+    [pages, prefs.groupBoosts, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia, kind],
   );
 
   const selectableStatuses = useMemo(
@@ -231,9 +239,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         } else if (e.key === 'f' && client?.isAuthenticated) {
           e.preventDefault();
           void client.favouriteStatus(actual.id, !actual.favourited).then((updated) => {
-            setStatuses((prev) =>
-              prev.map((s) =>
-                s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
+            setPages((prev) =>
+              prev.map((page) =>
+                page.map((s) =>
+                  s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
+                ),
               ),
             );
             announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
@@ -242,9 +252,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           e.preventDefault();
           void client.reblogStatus(actual.id, !actual.reblogged).then((updated) => {
             const unwrapped = updated.reblog ?? updated;
-            setStatuses((prev) =>
-              prev.map((s) =>
-                s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
+            setPages((prev) =>
+              prev.map((page) =>
+                page.map((s) =>
+                  s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
+                ),
               ),
             );
             announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
@@ -279,10 +291,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     }
     const toPrepend = [...visibleQueued];
     const onlyBoosts = toPrepend.every((s) => Boolean(s.reblog));
-    setStatuses((prev) => {
-      const existing = new Set(prev.map((s) => s.id));
+    setPages((prev) => {
+      const existing = new Set(prev.flat().map((s) => s.id));
       const fresh = toPrepend.filter((s) => !existing.has(s.id));
-      return [...fresh, ...prev];
+      if (fresh.length === 0) return prev;
+      if (prev.length === 0) return [fresh];
+      return [[...fresh, ...prev[0]], ...prev.slice(1)];
     });
     setQueuedNew([]);
     if (onlyBoosts && prefs.groupBoosts) {
@@ -386,24 +400,34 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           {entries.map((entry) => {
             const handleUpdate = (updated: Status) => {
               const actual = updated.reblog ?? updated;
-              setStatuses((prev) =>
-                prev.map((s) =>
-                  s.id === updated.id
-                    ? updated
-                    : s.id === actual.id
-                      ? actual
-                      : s.reblog?.id === actual.id
-                        ? { ...s, reblog: actual }
-                        : s,
+              setPages((prev) =>
+                prev.map((page) =>
+                  page.map((s) =>
+                    s.id === updated.id
+                      ? updated
+                      : s.id === actual.id
+                        ? actual
+                        : s.reblog?.id === actual.id
+                          ? { ...s, reblog: actual }
+                          : s,
+                  ),
                 ),
               );
             };
             const handleDelete = (deletedId: string) => {
-              setStatuses((prev) => prev.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId));
+              setPages((prev) =>
+                prev
+                  .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
+                  .filter((page) => page.length > 0),
+              );
             };
             const handleHideAccount = (accountId: string) => {
-              setStatuses((prev) =>
-                prev.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+              setPages((prev) =>
+                prev
+                  .map((page) =>
+                    page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+                  )
+                  .filter((page) => page.length > 0),
               );
             };
             if (entry.type === 'boosts-carousel') {

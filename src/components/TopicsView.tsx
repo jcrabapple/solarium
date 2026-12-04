@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { buildTimelineEntries } from '../utils/timeline';
+import { buildTimelineEntriesFromPages } from '../utils/timeline';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -47,10 +47,11 @@ export const TopicsView: React.FC = () => {
   const [addingTag, setAddingTag] = useState(false);
   const [trendingSuggestions, setTrendingSuggestions] = useState<Tag[]>([]);
 
-  const [statuses, setStatuses] = useState<Status[]>([]);
+  const [pages, setPages] = useState<Status[][]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const statuses = useMemo(() => pages.flat(), [pages]);
   const loadSeqRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
   const filterModalRef = useRef<HTMLElement>(null);
@@ -100,7 +101,7 @@ export const TopicsView: React.FC = () => {
     async (maxId?: string) => {
       if (!client || !tagsLoaded) return;
       if (enabledTags.length === 0) {
-        setStatuses([]);
+        setPages([]);
         setLoading(false);
         return;
       }
@@ -116,10 +117,11 @@ export const TopicsView: React.FC = () => {
         });
         if (loadSeqRef.current !== seq) return;
         hasLoadedOnceRef.current = true;
-        setStatuses((prev) => {
-          if (!maxId) return res;
-          const seen = new Set(prev.map((s) => s.id));
-          return [...prev, ...res.filter((s) => !seen.has(s.id))];
+        setPages((prev) => {
+          if (!maxId) return res.length > 0 ? [res] : [];
+          const seen = new Set(prev.flat().map((s) => s.id));
+          const fresh = res.filter((s) => !seen.has(s.id));
+          return fresh.length > 0 ? [...prev, fresh] : prev;
         });
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
@@ -196,13 +198,13 @@ export const TopicsView: React.FC = () => {
 
   const entries = useMemo(
     () =>
-      buildTimelineEntries(statuses, {
+      buildTimelineEntriesFromPages(pages, {
         groupBoosts: prefs.groupBoosts,
         hideBoosts: prefs.hideBoosts,
         hideReplies: prefs.hideReplies,
         onlyMedia: prefs.onlyMedia,
       }),
-    [statuses, prefs.groupBoosts, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia],
+    [pages, prefs.groupBoosts, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia],
   );
 
   const toggleTag = (tagLower: string) => {
@@ -553,15 +555,17 @@ export const TopicsView: React.FC = () => {
           {entries.map((entry) => {
             const handleUpdate = (updated: Status) => {
               const actual = updated.reblog ?? updated;
-              setStatuses((prev) =>
-                prev.map((s) =>
-                  s.id === updated.id
-                    ? updated
-                    : s.id === actual.id
-                      ? actual
-                      : s.reblog?.id === actual.id
-                        ? { ...s, reblog: actual }
-                        : s,
+              setPages((prev) =>
+                prev.map((page) =>
+                  page.map((s) =>
+                    s.id === updated.id
+                      ? updated
+                      : s.id === actual.id
+                        ? actual
+                        : s.reblog?.id === actual.id
+                          ? { ...s, reblog: actual }
+                          : s,
+                  ),
                 ),
               );
             };
@@ -579,11 +583,19 @@ export const TopicsView: React.FC = () => {
                 topicTags={topicTagsById.get((entry.status.reblog ?? entry.status).id)}
                 onStatusChange={handleUpdate}
                 onStatusDelete={(id) =>
-                  setStatuses((prev) => prev.filter((s) => s.id !== id && s.reblog?.id !== id))
+                  setPages((prev) =>
+                    prev
+                      .map((page) => page.filter((s) => s.id !== id && s.reblog?.id !== id))
+                      .filter((page) => page.length > 0),
+                  )
                 }
                 onAccountHidden={(accountId) =>
-                  setStatuses((prev) =>
-                    prev.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+                  setPages((prev) =>
+                    prev
+                      .map((page) =>
+                        page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+                      )
+                      .filter((page) => page.length > 0),
                   )
                 }
               />
