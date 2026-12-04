@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react';
-import { Bell, Compass, FolderHeart, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
+import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import { AppProvider, useApp } from './state/AppContext';
 import { AuthScreen } from './components/AuthScreen';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
 import { NotificationsView } from './components/NotificationsView';
-import { CollectionsView } from './components/CollectionsView';
+import { TopicsView } from './components/TopicsView';
 import { ProfileView } from './components/ProfileView';
 import { ExploreView } from './components/ExploreView';
 import { SettingsView } from './components/SettingsView';
@@ -121,8 +121,8 @@ const SolisWorkspace: React.FC = () => {
         return <TimelineView kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
-      case 'collections':
-        return <CollectionsView />;
+      case 'topics':
+        return <TopicsView />;
       case 'explore':
         return <ExploreView />;
       case 'profile':
@@ -231,11 +231,11 @@ const SolisWorkspace: React.FC = () => {
         {authed && (
           <button
             type="button"
-            aria-current={route.view === 'collections' ? 'page' : undefined}
-            onClick={() => navigate({ view: 'collections' })}
+            aria-current={route.view === 'topics' ? 'page' : undefined}
+            onClick={() => navigate({ view: 'topics' })}
           >
-            <FolderHeart size={20} aria-hidden="true" />
-            <span>Collections</span>
+            <Hash size={20} aria-hidden="true" />
+            <span>Topics</span>
           </button>
         )}
         {authed ? (

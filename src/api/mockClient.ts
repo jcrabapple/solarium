@@ -801,6 +801,13 @@ export class DemoMastodonClient implements IMastodonClient {
   ]);
   private notificationsCleared = false;
   private notifMarkerId: string | null = null;
+  private followedTags: Tag[] = [
+    { name: 'Mastodon5', url: '#tag-mastodon5', following: true },
+    { name: 'Design', url: '#tag-design', following: true },
+    { name: 'Accessibility', url: '#tag-accessibility', following: true },
+    { name: 'Photography', url: '#tag-photography', following: true },
+    { name: 'IndieWeb', url: '#tag-indieweb', following: true },
+  ];
   private uploadedMedia = new Map<string, MediaAttachment>();
 
   async getInstance(): Promise<InstanceV2> {
@@ -1238,6 +1245,40 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getLists(): Promise<List[]> {
     return structuredClone(this.data.lists);
+  }
+
+  async getFollowedTags(): Promise<Tag[]> {
+    return structuredClone(this.followedTags);
+  }
+
+  async followTag(name: string, follow: boolean): Promise<Tag> {
+    const clean = name.trim().replace(/^#/, '');
+    const lower = clean.toLowerCase();
+    if (follow) {
+      const existing = this.followedTags.find((t) => t.name.toLowerCase() === lower);
+      if (existing) {
+        existing.following = true;
+        return structuredClone(existing);
+      }
+      const added: Tag = { name: clean, url: `#tag-${lower}`, following: true };
+      this.followedTags.unshift(added);
+      return structuredClone(added);
+    }
+    this.followedTags = this.followedTags.filter((t) => t.name.toLowerCase() !== lower);
+    return { name: clean, url: `#tag-${lower}`, following: false };
+  }
+
+  async getTopicsTimeline(tags: string[], opts?: TimelineQueryOptions): Promise<Status[]> {
+    const allowed = new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean));
+    if (allowed.size === 0) return [];
+    let items = this.data.statuses.filter((s) => {
+      const actual = s.reblog ?? s;
+      return actual.tags.some((t) => allowed.has(t.name.toLowerCase()));
+    });
+    if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
+    if (opts?.exclude_replies) items = items.filter((s) => !(s.reblog ?? s).in_reply_to_id);
+    if (opts?.only_media) items = items.filter((s) => (s.reblog ?? s).media_attachments.length > 0);
+    return items.map((s) => structuredClone(s));
   }
 
   async getCollections(accountId?: string): Promise<Collection[]> {

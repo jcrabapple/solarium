@@ -5,6 +5,7 @@ import {
   Compass,
   FolderHeart,
   Globe,
+  Hash,
   Home,
   List as ListIcon,
   LogOut,
@@ -62,7 +63,7 @@ export const LeftRail: React.FC = () => {
     { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
     ...(authed
       ? [
-          { id: 'collections', label: 'Collections', icon: FolderHeart, route: { view: 'collections' } as const },
+          { id: 'topics', label: 'Topics', icon: Hash, route: { view: 'topics' } as const },
           { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark, route: { view: 'bookmarks' } as const },
           { id: 'favourites', label: 'Favourites', icon: Star, route: { view: 'favourites' } as const },
         ]

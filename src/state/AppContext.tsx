@@ -46,7 +46,7 @@ export type RouteState =
   | { view: 'favourites' }
   | { view: 'lists' }
   | { view: 'list'; listId: string; title?: string }
-  | { view: 'collections' }
+  | { view: 'topics' }
   | { view: 'tag'; tag: string }
   | { view: 'profile'; accountId: string }
   | { view: 'settings' };

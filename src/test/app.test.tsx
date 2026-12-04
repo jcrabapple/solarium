@@ -51,13 +51,38 @@ describe('Solis Mastodon 5.0 Client UI', () => {
       expect(screen.getByText(/Hello from Solis on Mastodon 5.0!/i)).toBeInTheDocument();
     });
 
-    // Navigate to Collections (Mastodon 4.6 / 5.0)
-    const collectionsNav = screen.getAllByRole('button', { name: /^Collections$/i })[0];
-    await user.click(collectionsNav);
+    // Navigate to Topics on main nav, filter hashtags, and save default
+    const topicsNav = screen.getAllByRole('button', { name: /^Topics$/i })[0];
+    await user.click(topicsNav);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Collections' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Topics' })).toBeInTheDocument();
     });
-    expect(screen.getByRole('heading', { name: /Accessible Design & Type/i })).toBeInTheDocument();
+    expect(screen.getByText(/All 5 followed hashtags/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Filters/i }));
+    const designChip = screen.getByRole('checkbox', { name: /#Design/i });
+    expect(designChip).toHaveAttribute('aria-checked', 'true');
+    await user.click(designChip);
+    expect(designChip).toHaveAttribute('aria-checked', 'false');
+    await user.click(screen.getByRole('button', { name: /Save as Default/i }));
+    expect(screen.getByText(/4 of 5 followed hashtags/i)).toBeInTheDocument();
+
+    // Navigate to Explore -> Collections tab
+    const exploreNav = screen.getAllByRole('button', { name: /^Explore$/i })[0];
+    await user.click(exploreNav);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Explore' })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('tab', { name: /^Collections$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Accessible Design & Type/i })).toBeInTheDocument();
+    });
+
+    // Return to Topics and confirm saved default filter persisted
+    await user.click(screen.getAllByRole('button', { name: /^Topics$/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/4 of 5 followed hashtags/i)).toBeInTheDocument();
+    });
 
     // Open mobile navigation & search drawers cleanly
     await user.click(screen.getByRole('button', { name: /Open navigation menu and timeline filters/i }));

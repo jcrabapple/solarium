@@ -3,10 +3,11 @@ import { ExternalLink, Hash } from 'lucide-react';
 import type { Status, Tag, TrendLink } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { StatusCard } from './StatusCard';
+import { CollectionsView } from './CollectionsView';
 
 export const ExploreView: React.FC = () => {
   const { client, navigate } = useApp();
-  const [tab, setTab] = useState<'posts' | 'tags' | 'links'>('posts');
+  const [tab, setTab] = useState<'posts' | 'tags' | 'links' | 'collections'>('posts');
   const [posts, setPosts] = useState<Status[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
@@ -47,9 +48,14 @@ export const ExploreView: React.FC = () => {
         <button type="button" role="tab" aria-selected={tab === 'links'} className="tab-btn" onClick={() => setTab('links')}>
           News &amp; Links
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'collections'} className="tab-btn" onClick={() => setTab('collections')}>
+          Collections
+        </button>
       </div>
 
-      {loading ? (
+      {tab === 'collections' ? (
+        <CollectionsView embedded />
+      ) : loading ? (
         <div className="empty-state" role="status">
           Loading Explore…
         </div>

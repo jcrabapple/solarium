@@ -44,8 +44,12 @@ export interface IMastodonClient {
 
   getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts?: TimelineQueryOptions & { listId?: string; tag?: string },
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] },
   ): Promise<Status[]>;
+
+  getFollowedTags(): Promise<Tag[]>;
+  followTag(name: string, follow: boolean): Promise<Tag>;
+  getTopicsTimeline(tags: string[], opts?: TimelineQueryOptions): Promise<Status[]>;
 
   getStatus(id: string): Promise<Status>;
   getStatusContext(id: string): Promise<StatusContext>;
@@ -380,7 +384,7 @@ export class RestMastodonClient implements IMastodonClient {
 
   async getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts: TimelineQueryOptions & { listId?: string; tag?: string } = {},
+    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
   ): Promise<Status[]> {
     const query = buildQuery({
       max_id: opts.max_id,
@@ -391,6 +395,7 @@ export class RestMastodonClient implements IMastodonClient {
       only_media: opts.only_media || undefined,
       exclude_reblogs: opts.exclude_reblogs || undefined,
       exclude_replies: opts.exclude_replies || undefined,
+      any: opts.anyTags && opts.anyTags.length > 0 ? opts.anyTags : undefined,
     });
 
     switch (kind) {
@@ -602,6 +607,58 @@ export class RestMastodonClient implements IMastodonClient {
     } catch {
       return [];
     }
+  }
+
+  async getFollowedTags(): Promise<Tag[]> {
+    if (!this.isAuthenticated) return [];
+    try {
+      return await this.request<Tag[]>('/api/v1/followed_tags?limit=200');
+    } catch {
+      return [];
+    }
+  }
+
+  async followTag(name: string, follow: boolean): Promise<Tag> {
+    const clean = name.trim().replace(/^#/, '');
+    return this.request<Tag>(
+      `/api/v1/tags/${encodeURIComponent(clean)}/${follow ? 'follow' : 'unfollow'}`,
+      { method: 'POST' },
+    );
+  }
+
+  async getTopicsTimeline(tags: string[], opts: TimelineQueryOptions = {}): Promise<Status[]> {
+    const clean = Array.from(
+      new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
+    );
+    if (clean.length === 0) return [];
+
+    // Mastodon's /api/v1/timelines/tag/:tag supports up to 4 additional tags in `any[]` (5 total per call)
+    const chunks: string[][] = [];
+    for (let i = 0; i < clean.length; i += 5) {
+      chunks.push(clean.slice(i, i + 5));
+    }
+
+    const batches = await Promise.all(
+      chunks.map((chunk) =>
+        this.getTimeline('tag', {
+          ...opts,
+          tag: chunk[0],
+          anyTags: chunk.slice(1),
+          limit: opts.limit ?? 30,
+        }).catch(() => [] as Status[]),
+      ),
+    );
+
+    const byId = new Map<string, Status>();
+    for (const list of batches) {
+      for (const st of list) {
+        if (!byId.has(st.id)) byId.set(st.id, st);
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    );
   }
 
   async getCollections(accountId?: string): Promise<Collection[]> {

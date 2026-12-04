@@ -3,7 +3,11 @@ import { FolderHeart, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useApp } from '../state/AppContext';
 
-export const CollectionsView: React.FC = () => {
+interface CollectionsViewProps {
+  embedded?: boolean;
+}
+
+export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
   const { client, capabilities, openInspector, refreshSidebarData, announce } = useApp();
   const [items, setItems] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,24 +52,51 @@ export const CollectionsView: React.FC = () => {
 
   return (
     <div>
-      <header className="center-header">
-        <div>
-          <h1 className="center-header-title">Collections</h1>
+      {embedded ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '14px 20px 4px',
+            flexWrap: 'wrap',
+          }}
+        >
           <div className="center-header-subtitle">
-            Mastodon 4.6 / 5.0 Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+            Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
           </div>
+          {capabilities.collections && client?.isAuthenticated && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setCreating((v) => !v)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              New Collection
+            </button>
+          )}
         </div>
-        {capabilities.collections && client?.isAuthenticated && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => setCreating((v) => !v)}
-          >
-            <Plus size={14} aria-hidden="true" />
-            New Collection
-          </button>
-        )}
-      </header>
+      ) : (
+        <header className="center-header">
+          <div>
+            <h1 className="center-header-title">Collections</h1>
+            <div className="center-header-subtitle">
+              Mastodon 4.6 / 5.0 Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+            </div>
+          </div>
+          {capabilities.collections && client?.isAuthenticated && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setCreating((v) => !v)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              New Collection
+            </button>
+          )}
+        </header>
+      )}
 
       {!capabilities.collections && (
         <div className="state-banner">

@@ -1009,6 +1009,55 @@ button {
   border: 1px solid var(--border-subtle);
 }
 
+/* Topics Filters Panel & Chips */
+.topics-filter-panel {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.topics-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.topic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.topic-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.topic-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.topics-active-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
 /* Auth / Welcome Screen */
 .auth-page {
   min-height: 100vh;
@@ -1325,6 +1374,10 @@ button {
   }
   .collection-card {
     margin: 12px 14px;
+  }
+  .topics-filter-panel,
+  .topics-active-bar {
+    padding: 12px 14px;
   }
   .notif-row {
     padding: 13px 14px;
