@@ -1,8 +1,9 @@
 import React, { useRef } from 'react';
 import { ChevronLeft, ChevronRight, Repeat2 } from 'lucide-react';
 import type { Status } from '../api/types';
-import { formatRelativeTime, htmlToPlainText } from '../utils/html';
+import { formatRelativeTime } from '../utils/html';
 import { useApp } from '../state/AppContext';
+import { RichText } from './RichText';
 
 interface BoostsCarouselProps {
   items: Status[];
@@ -50,9 +51,15 @@ export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items }) => {
       <div ref={trackRef} className="boosts-track" role="list">
         {items.map((item) => {
           const orig = item.reblog ?? item;
-          const excerpt = htmlToPlainText(orig.content);
+          const firstImg = orig.media_attachments.find((m) => m.type === 'image' && (m.preview_url || m.url));
           return (
-            <article key={item.id} className="boosts-slide" role="listitem">
+            <article
+              key={item.id}
+              className="boosts-slide"
+              role="listitem"
+              onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
+              style={{ cursor: 'pointer' }}
+            >
               <div style={{ fontSize: '0.75rem', color: 'var(--boost-color)', fontWeight: 600 }}>
                 Boosted by {item.account.display_name || item.account.username}
               </div>
@@ -72,24 +79,46 @@ export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items }) => {
                   </div>
                 </div>
               </div>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '0.86rem',
-                  color: 'var(--text-secondary)',
-                  display: '-webkit-box',
-                  WebkitLineClamp: 4,
-                  WebkitBoxOrient: 'vertical',
-                  overflow: 'hidden',
-                }}
-              >
-                {orig.spoiler_text ? `CW: ${orig.spoiler_text}` : excerpt}
-              </p>
+              {orig.spoiler_text ? (
+                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  CW: {orig.spoiler_text}
+                </p>
+              ) : (
+                <div
+                  style={{
+                    fontSize: '0.86rem',
+                    color: 'var(--text-secondary)',
+                    display: '-webkit-box',
+                    WebkitLineClamp: firstImg ? 3 : 5,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <RichText html={orig.content} emojis={orig.emojis} />
+                </div>
+              )}
+              {firstImg && (
+                <img
+                  src={firstImg.preview_url || firstImg.url}
+                  alt={firstImg.description || ''}
+                  loading="lazy"
+                  style={{
+                    width: '100%',
+                    height: 92,
+                    objectFit: 'cover',
+                    borderRadius: 8,
+                    marginTop: 2,
+                  }}
+                />
+              )}
               <button
                 type="button"
                 className="btn btn-sm"
                 style={{ marginTop: 'auto', alignSelf: 'flex-start' }}
-                onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openInspector({ kind: 'thread', statusId: orig.id });
+                }}
               >
                 Inspect post
               </button>

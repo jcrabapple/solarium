@@ -28,7 +28,8 @@ export function getStatusFilterWarning(status: Status): string | null {
  * Transforms raw Mastodon statuses into calm timeline entries:
  * - Drops server-hidden filtered posts
  * - Applies local timeline view filters
- * - Groups runs of 2+ consecutive boosts into a Phanpy-inspired Boosts Carousel
+ * - Batches boosts across a window of original posts into rich Phanpy-inspired
+ *   Boosts Carousels (avoiding fragmented 2-boost carousels separated by 1 post)
  */
 export function buildTimelineEntries(
   statuses: Status[],
@@ -51,29 +52,52 @@ export function buildTimelineEntries(
     }));
   }
 
+  const MAX_BOOSTS_PER_CAROUSEL = 10;
+  const MIN_POSTS_BETWEEN_CAROUSELS = 5;
+  const MIN_BOOSTS_FOR_WINDOW_FLUSH = 3;
+
   const entries: TimelineEntry[] = [];
-  let boostBuffer: Status[] = [];
+  let boostBucket: Status[] = [];
+  const seenBoostedTargetIds = new Set<string>();
+  let postsSinceFirstBoost = 0;
 
   const flushBoosts = () => {
-    if (boostBuffer.length === 0) return;
-    if (boostBuffer.length === 1) {
-      entries.push({ type: 'status', key: boostBuffer[0].id, status: boostBuffer[0] });
+    if (boostBucket.length === 0) return;
+    if (boostBucket.length === 1) {
+      entries.push({ type: 'status', key: boostBucket[0].id, status: boostBucket[0] });
     } else {
       entries.push({
         type: 'boosts-carousel',
-        key: `boosts-${boostBuffer[0].id}-${boostBuffer.length}`,
-        items: [...boostBuffer],
+        key: `boosts-${boostBucket[0].id}-${boostBucket.length}`,
+        items: [...boostBucket],
       });
     }
-    boostBuffer = [];
+    boostBucket = [];
+    seenBoostedTargetIds.clear();
+    postsSinceFirstBoost = 0;
   };
 
   for (const st of filtered) {
     if (st.reblog) {
-      boostBuffer.push(st);
+      const targetId = st.reblog.id;
+      if (!seenBoostedTargetIds.has(targetId)) {
+        seenBoostedTargetIds.add(targetId);
+        boostBucket.push(st);
+      }
+      if (boostBucket.length >= MAX_BOOSTS_PER_CAROUSEL) {
+        flushBoosts();
+      }
     } else {
-      flushBoosts();
       entries.push({ type: 'status', key: st.id, status: st });
+      if (boostBucket.length > 0) {
+        postsSinceFirstBoost += 1;
+        if (
+          postsSinceFirstBoost >= MIN_POSTS_BETWEEN_CAROUSELS &&
+          boostBucket.length >= MIN_BOOSTS_FOR_WINDOW_FLUSH
+        ) {
+          flushBoosts();
+        }
+      }
     }
   }
   flushBoosts();

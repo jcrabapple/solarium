@@ -53,12 +53,13 @@ function makeStatus(id: string, overrides: Partial<Status> = {}): Status {
 }
 
 describe('buildTimelineEntries', () => {
-  it('groups consecutive boosts into a Phanpy-style Boosts Carousel', () => {
-    const original = makeStatus('orig');
+  it('combines nearby boosts across intervening posts into a single rich Boosts Carousel', () => {
     const statuses = [
+      makeStatus('boost-1', { reblog: makeStatus('orig-1') }),
+      makeStatus('boost-2', { reblog: makeStatus('orig-2') }),
       makeStatus('post-1'),
-      makeStatus('boost-1', { reblog: original }),
-      makeStatus('boost-2', { reblog: original }),
+      makeStatus('boost-3', { reblog: makeStatus('orig-3') }),
+      makeStatus('boost-4', { reblog: makeStatus('orig-4') }),
       makeStatus('post-2'),
     ];
 
@@ -69,13 +70,37 @@ describe('buildTimelineEntries', () => {
       onlyMedia: false,
     });
 
+    // Should merge all 4 boosts into ONE carousel instead of two 2-boost carousels
     expect(entries).toHaveLength(3);
     expect(entries[0].type).toBe('status');
-    expect(entries[1].type).toBe('boosts-carousel');
-    if (entries[1].type === 'boosts-carousel') {
-      expect(entries[1].items).toHaveLength(2);
+    expect(entries[1].type).toBe('status');
+    expect(entries[2].type).toBe('boosts-carousel');
+    if (entries[2].type === 'boosts-carousel') {
+      expect(entries[2].items).toHaveLength(4);
     }
-    expect(entries[2].type).toBe('status');
+  });
+
+  it('deduplicates repeated boosts of the same post inside a carousel', () => {
+    const shared = makeStatus('orig-shared');
+    const other = makeStatus('orig-other');
+    const statuses = [
+      makeStatus('b1', { reblog: shared }),
+      makeStatus('b2', { reblog: shared }),
+      makeStatus('b3', { reblog: other }),
+    ];
+
+    const entries = buildTimelineEntries(statuses, {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0].type).toBe('boosts-carousel');
+    if (entries[0].type === 'boosts-carousel') {
+      expect(entries[0].items).toHaveLength(2);
+    }
   });
 
   it('drops server-hidden filtered posts and flags warn filters', () => {
