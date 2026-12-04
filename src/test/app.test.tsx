@@ -60,11 +60,13 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByText(/All 5 followed hashtags/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Filters/i }));
-    const designChip = screen.getByRole('checkbox', { name: /#Design/i });
+    const filtersDialog = screen.getByRole('dialog', { name: /Topics Filters/i });
+    const designChip = within(filtersDialog).getByRole('checkbox', { name: /#Design/i });
     expect(designChip).toHaveAttribute('aria-checked', 'true');
     await user.click(designChip);
     expect(designChip).toHaveAttribute('aria-checked', 'false');
-    await user.click(screen.getByRole('button', { name: /Save as Default/i }));
+    await user.click(within(filtersDialog).getByRole('button', { name: /Save as Default/i }));
+    await user.click(within(filtersDialog).getByRole('button', { name: /^Done$/i }));
     expect(screen.getByText(/4 of 5 followed hashtags/i)).toBeInTheDocument();
 
     // Navigate to Explore -> Collections tab

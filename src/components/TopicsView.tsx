@@ -8,6 +8,7 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
 import { useApp } from '../state/AppContext';
@@ -126,6 +127,18 @@ export const TopicsView: React.FC = () => {
     void loadStatuses();
   }, [loadStatuses, timelineVersion]);
 
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setFiltersOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [filtersOpen]);
+
   const entries = useMemo(
     () =>
       buildTimelineEntries(statuses, {
@@ -236,20 +249,42 @@ export const TopicsView: React.FC = () => {
         </div>
       </header>
 
-      {/* Expandable Hashtag Filters Panel */}
+      {/* Accessible Modal / Sheet for Hashtag Filters (always visible regardless of scroll position) */}
       {filtersOpen && (
-        <section
-          id="topics-filter-panel"
-          className="topics-filter-panel"
-          aria-label="Topics hashtag filters"
+        <div
+          className="modal-backdrop composer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="topics-filters-title"
+          onClick={() => setFiltersOpen(false)}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <div>
-              <strong style={{ fontSize: '0.9rem' }}>Followed Hashtags</strong>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Toggle hashtags to show or hide them in your Topics timeline.
+          <section
+            id="topics-filter-panel"
+            className="modal-card composer-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <h2 id="topics-filters-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem' }}>
+                  Topics Filters
+                </h2>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  {followedTags.length === 0
+                    ? 'Follow hashtags below to build your Topics feed.'
+                    : `${enabledTags.length} of ${followedTags.length} followed hashtags enabled`}
+                </div>
               </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                aria-label="Close topics filters"
+                onClick={() => setFiltersOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
             </div>
+
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-sm" onClick={selectAll} disabled={followedTags.length === 0}>
                 All
@@ -278,65 +313,80 @@ export const TopicsView: React.FC = () => {
                 </button>
               )}
             </div>
-          </div>
 
-          {followedTags.length > 0 && (
-            <div className="topics-chip-grid" role="group" aria-label="Toggle followed hashtags">
-              {followedTags.map((tag) => {
-                const lower = tag.name.toLowerCase();
-                const checked = enabledTags.includes(lower);
-                return (
-                  <button
-                    key={tag.name}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    className={`topic-chip ${checked ? 'is-active' : ''}`}
-                    onClick={() => toggleTag(lower)}
-                  >
-                    {checked ? (
-                      <Check size={13} aria-hidden="true" />
-                    ) : (
-                      <Hash size={13} aria-hidden="true" />
-                    )}
-                    <span>#{tag.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {client?.isAuthenticated && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleFollowNewTag(newTagInput);
-              }}
-              style={{ display: 'flex', gap: 8, marginTop: 4 }}
-            >
-              <label htmlFor="follow-topic-input" className="sr-only">
-                Follow a new hashtag
-              </label>
-              <input
-                id="follow-topic-input"
-                type="text"
-                className="input"
-                placeholder="Follow a #hashtag to add it to Topics…"
-                value={newTagInput}
-                onChange={(e) => setNewTagInput(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="btn btn-sm"
-                style={{ flexShrink: 0 }}
-                disabled={!newTagInput.trim() || addingTag}
+            {followedTags.length > 0 ? (
+              <div
+                className="topics-chip-grid"
+                role="group"
+                aria-label="Toggle followed hashtags"
+                style={{ maxHeight: '42vh', overflowY: 'auto', padding: '2px 0' }}
               >
-                <Plus size={14} aria-hidden="true" />
-                Follow
+                {followedTags.map((tag) => {
+                  const lower = tag.name.toLowerCase();
+                  const checked = enabledTags.includes(lower);
+                  return (
+                    <button
+                      key={tag.name}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={checked}
+                      className={`topic-chip ${checked ? 'is-active' : ''}`}
+                      onClick={() => toggleTag(lower)}
+                    >
+                      {checked ? (
+                        <Check size={13} aria-hidden="true" />
+                      ) : (
+                        <Hash size={13} aria-hidden="true" />
+                      )}
+                      <span>#{tag.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', padding: '6px 0' }}>
+                You aren’t following any hashtags on this account yet. Add one below to start!
+              </div>
+            )}
+
+            {client?.isAuthenticated && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleFollowNewTag(newTagInput);
+                }}
+                style={{ display: 'flex', gap: 8 }}
+              >
+                <label htmlFor="follow-topic-input" className="sr-only">
+                  Follow a new hashtag
+                </label>
+                <input
+                  id="follow-topic-input"
+                  type="text"
+                  className="input"
+                  placeholder="Follow a #hashtag to add it to Topics…"
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-sm"
+                  style={{ flexShrink: 0 }}
+                  disabled={!newTagInput.trim() || addingTag}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Follow
+                </button>
+              </form>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
+                Done
               </button>
-            </form>
-          )}
-        </section>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* Subtle active filter strip when panel is closed & custom subset is active */}

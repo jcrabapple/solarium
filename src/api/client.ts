@@ -614,7 +614,11 @@ export class RestMastodonClient implements IMastodonClient {
     try {
       return await this.request<Tag[]>('/api/v1/followed_tags?limit=200');
     } catch {
-      return [];
+      try {
+        return await this.request<Tag[]>('/api/v1/followed_tags');
+      } catch {
+        return [];
+      }
     }
   }
 
