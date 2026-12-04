@@ -143,6 +143,17 @@ button {
   font-weight: 500;
 }
 
+.new-posts-bar {
+  position: sticky;
+  top: 66px;
+  z-index: 19;
+  padding: 10px 20px;
+  text-align: center;
+  background: var(--bg-header);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 /* Brand & Left Rail */
 .brand-row {
   display: flex;
@@ -1254,6 +1265,10 @@ button {
   .center-header {
     top: calc(52px + env(safe-area-inset-top, 0px));
     padding: 11px 14px;
+  }
+  .new-posts-bar {
+    top: calc(114px + env(safe-area-inset-top, 0px));
+    padding: 8px 14px;
   }
   .center-header-title {
     font-size: 1.18rem;

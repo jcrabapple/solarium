@@ -70,14 +70,14 @@ describe('buildTimelineEntries', () => {
       onlyMedia: false,
     });
 
-    // Should merge all 4 boosts into ONE carousel instead of two 2-boost carousels
+    // Should merge all 4 boosts into ONE carousel anchored at the position of the first boost
     expect(entries).toHaveLength(3);
-    expect(entries[0].type).toBe('status');
-    expect(entries[1].type).toBe('status');
-    expect(entries[2].type).toBe('boosts-carousel');
-    if (entries[2].type === 'boosts-carousel') {
-      expect(entries[2].items).toHaveLength(4);
+    expect(entries[0].type).toBe('boosts-carousel');
+    if (entries[0].type === 'boosts-carousel') {
+      expect(entries[0].items).toHaveLength(4);
     }
+    expect(entries[1].type).toBe('status');
+    expect(entries[2].type).toBe('status');
   });
 
   it('deduplicates repeated boosts of the same post inside a carousel', () => {

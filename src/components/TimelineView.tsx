@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
 import type { Status } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { buildTimelineEntries } from '../utils/timeline';
+import { buildTimelineEntries, matchesTimelineFilters } from '../utils/timeline';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 
@@ -32,6 +32,19 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
+
+  const statusesRef = useRef<Status[]>([]);
+  statusesRef.current = statuses;
+  const filterOptsRef = useRef({
+    hideBoosts: prefs.hideBoosts,
+    hideReplies: prefs.hideReplies,
+    onlyMedia: prefs.onlyMedia,
+  });
+  filterOptsRef.current = {
+    hideBoosts: prefs.hideBoosts,
+    hideReplies: prefs.hideReplies,
+    onlyMedia: prefs.onlyMedia,
+  };
 
   const serverExcludeReblogs = capabilities.timelineExclusions && prefs.hideBoosts;
   const serverExcludeReplies = capabilities.timelineExclusions && prefs.hideReplies;
@@ -76,10 +89,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     return client.connectStream(stream, (ev) => {
       if (ev.type === 'update') {
         const incoming = ev.payload as Status;
+        if (!matchesTimelineFilters(incoming, filterOptsRef.current)) return;
+        const alreadyLoaded = statusesRef.current.some(
+          (s) => s.id === incoming.id || (incoming.reblog && (s.id === incoming.reblog.id || s.reblog?.id === incoming.reblog.id)),
+        );
+        if (alreadyLoaded) return;
         setQueuedNew((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]));
+      } else if (ev.type === 'status.update') {
+        const edited = ev.payload as Status;
+        setStatuses((prev) =>
+          prev.map((s) =>
+            s.id === edited.id ? edited : s.reblog?.id === edited.id ? { ...s, reblog: edited } : s,
+          ),
+        );
       } else if (ev.type === 'delete') {
         const deletedId = String(ev.payload);
         setStatuses((prev) => prev.filter((s) => s.id !== deletedId));
+        setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
       }
     });
   }, [client, kind]);
@@ -155,14 +181,33 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectableStatuses, selectedIndex, openInspector, openComposer, client, capabilities.quoteAuthoring, announce]);
 
+  const visibleQueued = useMemo(
+    () =>
+      queuedNew.filter((incoming) => {
+        if (!matchesTimelineFilters(incoming, prefs)) return false;
+        return !statuses.some(
+          (s) =>
+            s.id === incoming.id ||
+            (incoming.reblog && (s.id === incoming.reblog.id || s.reblog?.id === incoming.reblog.id)),
+        );
+      }),
+    [queuedNew, statuses, prefs],
+  );
+
   const flushQueued = () => {
+    if (visibleQueued.length === 0) {
+      setQueuedNew([]);
+      return;
+    }
+    const toPrepend = [...visibleQueued];
     setStatuses((prev) => {
       const existing = new Set(prev.map((s) => s.id));
-      const fresh = queuedNew.filter((s) => !existing.has(s.id));
+      const fresh = toPrepend.filter((s) => !existing.has(s.id));
       return [...fresh, ...prev];
     });
     setQueuedNew([]);
-    announce('Loaded new posts');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    announce(`Loaded ${toPrepend.length} new ${toPrepend.length === 1 ? 'post' : 'posts'}`);
   };
 
   const accountState = currentAccount?.state;
@@ -204,11 +249,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       )}
 
-      {queuedNew.length > 0 && (
-        <div style={{ padding: '10px 20px', borderBottom: '1px solid var(--border-subtle)', textAlign: 'center' }}>
+      {visibleQueued.length > 0 && (
+        <div className="new-posts-bar">
           <button type="button" className="btn btn-primary btn-sm" onClick={flushQueued}>
             <Sparkles size={14} aria-hidden="true" />
-            Show {queuedNew.length} new {queuedNew.length === 1 ? 'post' : 'posts'}
+            Show {visibleQueued.length} new {visibleQueued.length === 1 ? 'post' : 'posts'}
           </button>
         </div>
       )}

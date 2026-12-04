@@ -24,25 +24,30 @@ export function getStatusFilterWarning(status: Status): string | null {
   return warn ? warn.filter.title : null;
 }
 
+export function matchesTimelineFilters(
+  st: Status,
+  opts: Pick<TimelineTransformOptions, 'hideBoosts' | 'hideReplies' | 'onlyMedia'>,
+): boolean {
+  if (isStatusHiddenByFilter(st)) return false;
+  const actual = st.reblog ?? st;
+  if (opts.hideBoosts && st.reblog) return false;
+  if (opts.hideReplies && actual.in_reply_to_id) return false;
+  if (opts.onlyMedia && actual.media_attachments.length === 0) return false;
+  return true;
+}
+
 /**
  * Transforms raw Mastodon statuses into calm timeline entries:
  * - Drops server-hidden filtered posts
  * - Applies local timeline view filters
  * - Batches boosts across a window of original posts into rich Phanpy-inspired
- *   Boosts Carousels (avoiding fragmented 2-boost carousels separated by 1 post)
+ *   Boosts Carousels anchored at the chronological position of the first boost
  */
 export function buildTimelineEntries(
   statuses: Status[],
   opts: TimelineTransformOptions,
 ): TimelineEntry[] {
-  const filtered = statuses.filter((st) => {
-    if (isStatusHiddenByFilter(st)) return false;
-    const actual = st.reblog ?? st;
-    if (opts.hideBoosts && st.reblog) return false;
-    if (opts.hideReplies && actual.in_reply_to_id) return false;
-    if (opts.onlyMedia && actual.media_attachments.length === 0) return false;
-    return true;
-  });
+  const filtered = statuses.filter((st) => matchesTimelineFilters(st, opts));
 
   if (!opts.groupBoosts) {
     return filtered.map((status) => ({
@@ -59,27 +64,33 @@ export function buildTimelineEntries(
   const entries: TimelineEntry[] = [];
   let boostBucket: Status[] = [];
   const seenBoostedTargetIds = new Set<string>();
+  let firstBoostInsertIndex: number | null = null;
   let postsSinceFirstBoost = 0;
 
   const flushBoosts = () => {
     if (boostBucket.length === 0) return;
-    if (boostBucket.length === 1) {
-      entries.push({ type: 'status', key: boostBucket[0].id, status: boostBucket[0] });
-    } else {
-      entries.push({
-        type: 'boosts-carousel',
-        key: `boosts-${boostBucket[0].id}-${boostBucket.length}`,
-        items: [...boostBucket],
-      });
-    }
+    const entry: TimelineEntry =
+      boostBucket.length === 1
+        ? { type: 'status', key: boostBucket[0].id, status: boostBucket[0] }
+        : {
+            type: 'boosts-carousel',
+            key: `boosts-${boostBucket[0].id}-${boostBucket.length}`,
+            items: [...boostBucket],
+          };
+    const insertAt = firstBoostInsertIndex ?? entries.length;
+    entries.splice(insertAt, 0, entry);
     boostBucket = [];
     seenBoostedTargetIds.clear();
+    firstBoostInsertIndex = null;
     postsSinceFirstBoost = 0;
   };
 
   for (const st of filtered) {
     if (st.reblog) {
       const targetId = st.reblog.id;
+      if (firstBoostInsertIndex === null) {
+        firstBoostInsertIndex = entries.length;
+      }
       if (!seenBoostedTargetIds.has(targetId)) {
         seenBoostedTargetIds.add(targetId);
         boostBucket.push(st);
