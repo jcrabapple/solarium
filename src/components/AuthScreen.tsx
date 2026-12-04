@@ -34,7 +34,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
       } else if (kind === 'create') {
         await startOAuthFlow(server, 'create');
       } else {
-        await startOAuthFlow(server, 'login');
+        await startOAuthFlow(server);
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Unable to connect to server.');
