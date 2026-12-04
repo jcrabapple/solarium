@@ -2,7 +2,7 @@ import React from 'react';
 import { Lock, Quote as QuoteIcon, ShieldAlert } from 'lucide-react';
 import type { Quote } from '../api/types';
 import { formatRelativeTime } from '../utils/html';
-import { RichText } from './RichText';
+import { AccountName, RichText } from './RichText';
 import { useApp } from '../state/AppContext';
 
 const STATE_MESSAGES: Record<string, string> = {
@@ -37,19 +37,28 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
   }
 
   const target = quote.quoted_status;
+  const openQuoted = () => openInspector({ kind: 'thread', statusId: target.id });
 
   return (
     <div
       className="quote-card"
-      role="region"
-      aria-label={`Quoted post by ${target.account.display_name || target.account.username}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open quoted post by ${target.account.display_name || target.account.username}`}
       onClick={(e) => {
         e.stopPropagation();
-        openInspector({ kind: 'thread', statusId: target.id });
+        openQuoted();
+      }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          e.stopPropagation();
+          openQuoted();
+        }
       }}
       style={{ cursor: 'pointer' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, minWidth: 0 }}>
         <img
           src={target.account.avatar_static || target.account.avatar}
           alt=""
@@ -57,16 +66,16 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
           style={{ width: 22, height: 22, borderRadius: 6 }}
         />
         <strong style={{ fontSize: '0.86rem' }}>
-          {target.account.display_name || target.account.username}
+          <AccountName name={target.account.display_name || target.account.username} emojis={target.account.emojis} />
         </strong>
-        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>@{target.account.acct}</span>
-        <span style={{ marginLeft: 'auto', fontSize: '0.76rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span className="status-handle" style={{ fontSize: '0.78rem' }}>@{target.account.acct}</span>
+        <span style={{ marginLeft: 'auto', fontSize: '0.76rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           <QuoteIcon size={12} aria-hidden="true" />
           {formatRelativeTime(target.created_at)}
         </span>
       </div>
       <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-        <RichText html={target.content} emojis={target.emojis} />
+        <RichText html={target.content} emojis={target.emojis} mentions={target.mentions} />
       </div>
       {target.media_attachments.length > 0 && (
         <div style={{ marginTop: 6, fontSize: '0.78rem', color: 'var(--text-muted)' }}>

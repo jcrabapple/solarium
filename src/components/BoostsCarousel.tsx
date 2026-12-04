@@ -78,7 +78,14 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
     <article
       className="boosts-slide"
       role="listitem"
+      tabIndex={0}
       onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openInspector({ kind: 'thread', statusId: orig.id });
+        }
+      }}
       style={{ cursor: 'pointer' }}
     >
       {topicTags && topicTags.length > 0 && (
@@ -141,7 +148,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
             overflow: 'hidden',
           }}
         >
-          <RichText html={orig.content} emojis={orig.emojis} />
+          <RichText html={orig.content} emojis={orig.emojis} mentions={orig.mentions} />
         </div>
       )}
 

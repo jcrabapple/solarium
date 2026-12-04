@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AtSign,
+  BarChart2,
   Bell,
   Check,
   FolderHeart,
+  Pencil,
   Quote,
   Repeat2,
   Shield,
@@ -17,11 +19,48 @@ import type {
   NotificationPolicy,
   NotificationPolicyRule,
   NotificationRequest,
+  NotificationType,
 } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { formatRelativeTime, htmlToPlainText } from '../utils/html';
+import { AccountName } from './RichText';
 
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
+
+function describeNotificationVerb(type: NotificationType, collectionName?: string | null): string {
+  switch (type) {
+    case 'favourite':
+      return 'favourited your post';
+    case 'reblog':
+      return 'boosted your post';
+    case 'follow':
+      return 'followed you';
+    case 'follow_request':
+      return 'requested to follow you';
+    case 'quote':
+      return 'quoted your post';
+    case 'quoted_update':
+      return 'edited a post you quoted';
+    case 'poll':
+      return 'a poll you participated in has ended';
+    case 'status':
+      return 'published a new post';
+    case 'update':
+      return 'edited a post you boosted';
+    case 'added_to_collection':
+      return `added you to collection${collectionName ? ` “${collectionName}”` : ''}`;
+    case 'collection_update':
+      return 'updated a collection you follow';
+    case 'mention':
+      return 'mentioned you';
+    case 'moderation_warning':
+      return 'sent a moderation notice';
+    case 'severed_relationships':
+      return 'updated federation relationships';
+    default:
+      return type.replace(/_/g, ' ');
+  }
+}
 
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, openInspector, markNotificationsRead, announce } = useApp();
@@ -30,6 +69,8 @@ export const NotificationsView: React.FC = () => {
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
 
   const load = useCallback(async () => {
     if (!client?.isAuthenticated) return;
@@ -45,8 +86,8 @@ export const NotificationsView: React.FC = () => {
       setGrouped(g);
       setRequests(reqs);
       setPolicy(pol);
+      setHasMore(g.notification_groups.length >= 25);
 
-      // Mark notifications as read as soon as user visits Notifications
       const newestId = g.notification_groups[0]?.most_recent_notification_id;
       markNotificationsRead(newestId);
     } catch (err) {
@@ -59,6 +100,44 @@ export const NotificationsView: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadOlder = async () => {
+    if (!client?.isAuthenticated || !grouped || loadingMore) return;
+    const last = grouped.notification_groups[grouped.notification_groups.length - 1];
+    const maxId = last?.page_max_id || last?.most_recent_notification_id;
+    if (!maxId) return;
+    setLoadingMore(true);
+    try {
+      const types =
+        tab === 'mentions' ? ['mention'] : tab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
+      const more = await client.getGroupedNotifications({ types, max_id: maxId, limit: 30 });
+      setGrouped((prev) => {
+        if (!prev) return more;
+        const accMap = new Map(prev.accounts.map((a) => [a.id, a]));
+        for (const a of more.accounts) accMap.set(a.id, a);
+        const stMap = new Map(prev.statuses.map((s) => [s.id, s]));
+        for (const s of more.statuses) stMap.set(s.id, s);
+        const colMap = new Map((prev.collections ?? []).map((c) => [c.id, c]));
+        for (const c of more.collections ?? []) colMap.set(c.id, c);
+        const seenKeys = new Set(prev.notification_groups.map((g) => g.group_key));
+        const nextGroups = [
+          ...prev.notification_groups,
+          ...more.notification_groups.filter((g) => !seenKeys.has(g.group_key)),
+        ];
+        return {
+          accounts: Array.from(accMap.values()),
+          statuses: Array.from(stMap.values()),
+          collections: Array.from(colMap.values()),
+          notification_groups: nextGroups,
+        };
+      });
+      setHasMore(more.notification_groups.length >= 25);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not load older notifications');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const accountMap = new Map(grouped?.accounts.map((a) => [a.id, a]) ?? []);
   const statusMap = new Map(grouped?.statuses.map((s) => [s.id, s]) ?? []);
@@ -74,6 +153,14 @@ export const NotificationsView: React.FC = () => {
       announce(err instanceof Error ? err.message : 'Could not update policy');
     }
   };
+
+  const tabItems: Array<[NotifTab, string]> = [
+    ['all', 'All'],
+    ['mentions', 'Mentions'],
+    ['quotes', 'Quotes'],
+    ['requests', `Requests (${requests.length})`],
+    ['policy', 'Filter Policy'],
+  ];
 
   return (
     <div>
@@ -99,21 +186,30 @@ export const NotificationsView: React.FC = () => {
         </button>
       </header>
 
-      <div className="tabs-bar" role="tablist" aria-label="Notification filters">
-        {(
-          [
-            ['all', 'All'],
-            ['mentions', 'Mentions'],
-            ['quotes', 'Quotes'],
-            ['requests', `Requests (${requests.length})`],
-            ['policy', 'Filter Policy'],
-          ] as Array<[NotifTab, string]>
-        ).map(([id, label]) => (
+      <div
+        className="tabs-bar"
+        role="tablist"
+        aria-label="Notification filters"
+        onKeyDown={(e) => {
+          const i = tabItems.findIndex(([id]) => id === tab);
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            setTab(tabItems[(i + 1) % tabItems.length][0]);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setTab(tabItems[(i - 1 + tabItems.length) % tabItems.length][0]);
+          }
+        }}
+      >
+        {tabItems.map(([id, label]) => (
           <button
             key={id}
+            id={`notif-tab-${id}`}
             type="button"
             role="tab"
             aria-selected={tab === id}
+            aria-controls={`notif-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
             onClick={() => setTab(id)}
           >
@@ -122,195 +218,226 @@ export const NotificationsView: React.FC = () => {
         ))}
       </div>
 
-      {loading ? (
-        <div className="empty-state" role="status">
-          Loading notifications…
-        </div>
-      ) : tab === 'requests' ? (
-        requests.length === 0 ? (
-          <div className="empty-state">No pending notification requests.</div>
-        ) : (
-          <div>
-            {requests.map((req) => (
-              <div key={req.id} className="notif-row" style={{ alignItems: 'center' }}>
-                <img src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700 }}>{req.account.display_name || req.account.username}</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    @{req.account.acct} • {req.notifications_count} filtered notification{req.notifications_count > 1 ? 's' : ''}
-                  </div>
-                  {req.last_status && (
-                    <div style={{ marginTop: 4, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                      {htmlToPlainText(req.last_status.content).slice(0, 140)}
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={async () => {
-                      await client?.acceptNotificationRequest(req.id);
-                      setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                      announce(`Accepted notifications from @${req.account.username}`);
-                    }}
-                  >
-                    <Check size={14} aria-hidden="true" />
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      await client?.dismissNotificationRequest(req.id);
-                      setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                      announce('Dismissed notification request');
-                    }}
-                  >
-                    <X size={14} aria-hidden="true" />
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            ))}
+      <div id={`notif-panel-${tab}`} role="tabpanel" aria-labelledby={`notif-tab-${tab}`}>
+        {loading ? (
+          <div className="empty-state" role="status">
+            Loading notifications…
           </div>
-        )
-      ) : tab === 'policy' ? (
-        <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-            <Shield size={18} color="var(--accent)" aria-hidden="true" />
-            Notification Filtering Policy (/api/v2/notifications/policy)
-          </div>
-          {policy ? (
-            (
-              [
-                ['for_not_following', 'People you don’t follow'],
-                ['for_not_followers', 'People who don’t follow you'],
-                ['for_new_accounts', 'Accounts created recently'],
-                ['for_private_mentions', 'Unsolicited private mentions'],
-                ['for_limited_accounts', 'Accounts moderated by admins'],
-              ] as Array<[keyof NotificationPolicy, string]>
-            ).map(([key, label]) => (
-              <div key={key} className="profile-field-row">
-                <label htmlFor={`pol-${key}`} style={{ fontWeight: 600 }}>
-                  {label}
-                </label>
-                <select
-                  id={`pol-${key}`}
-                  className="select"
-                  style={{ width: 'auto' }}
-                  value={String(policy[key] ?? 'accept')}
-                  onChange={(e) => void handlePolicyChange(key, e.target.value as NotificationPolicyRule)}
-                >
-                  <option value="accept">Accept</option>
-                  <option value="filter">Send to Requests</option>
-                  <option value="drop">Ignore</option>
-                </select>
-              </div>
-            ))
+        ) : tab === 'requests' ? (
+          requests.length === 0 ? (
+            <div className="empty-state">No pending notification requests.</div>
           ) : (
-            <p style={{ color: 'var(--text-muted)' }}>Server does not expose notification policy controls.</p>
-          )}
-        </div>
-      ) : !grouped || grouped.notification_groups.length === 0 ? (
-        <div className="empty-state">You’re all caught up.</div>
-      ) : (
-        <div>
-          {grouped.notification_groups.map((grp) => {
-            const actors = grp.sample_account_ids
-              .map((id) => accountMap.get(id))
-              .filter((a): a is NonNullable<typeof a> => Boolean(a));
-            const firstActor = actors[0];
-            const status = grp.status_id ? statusMap.get(grp.status_id) : null;
-            const col = grp.collection_id ? collectionMap.get(grp.collection_id) : null;
-            const others = Math.max(0, grp.notifications_count - 1);
-
-            const Icon =
-              grp.type === 'favourite'
-                ? Star
-                : grp.type === 'reblog'
-                  ? Repeat2
-                  : grp.type === 'follow' || grp.type === 'follow_request'
-                    ? UserPlus
-                    : grp.type === 'quote' || grp.type === 'quoted_update'
-                      ? Quote
-                      : grp.type === 'added_to_collection' || grp.type === 'collection_update'
-                        ? FolderHeart
-                        : grp.type === 'mention'
-                          ? AtSign
-                          : Bell;
-
-            const verb =
-              grp.type === 'favourite'
-                ? 'favourited your post'
-                : grp.type === 'reblog'
-                  ? 'boosted your post'
-                  : grp.type === 'follow'
-                    ? 'followed you'
-                    : grp.type === 'quote'
-                      ? 'quoted your post'
-                      : grp.type === 'added_to_collection'
-                        ? `added you to collection${col ? ` “${col.name}”` : ''}`
-                        : grp.type === 'collection_update'
-                          ? 'updated a collection you follow'
-                          : grp.type === 'mention'
-                            ? 'mentioned you'
-                            : grp.type;
-
-            return (
-              <div
-                key={grp.group_key}
-                className="notif-row"
-                style={{ cursor: status || col || firstActor ? 'pointer' : 'default' }}
-                onClick={() => {
-                  if (status) openInspector({ kind: 'thread', statusId: status.id });
-                  else if (col) openInspector({ kind: 'collection', collectionId: col.id });
-                  else if (firstActor) openInspector({ kind: 'profile', accountId: firstActor.id });
-                }}
-              >
-                <div style={{ paddingTop: 2, color: 'var(--accent)' }}>
-                  <Icon size={18} aria-hidden="true" />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="notif-avatars">
-                    {actors.slice(0, 4).map((a) => (
-                      <img
-                        key={a.id}
-                        src={a.avatar_static || a.avatar}
-                        alt=""
-                        className="avatar avatar-sm"
-                        style={{ width: 28, height: 28 }}
-                      />
-                    ))}
-                    <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      {formatRelativeTime(grp.latest_page_notification_at)}
-                    </span>
+            <div>
+              {requests.map((req) => (
+                <div key={req.id} className="notif-row" style={{ alignItems: 'center' }}>
+                  <img src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700 }}>
+                      <AccountName name={req.account.display_name || req.account.username} emojis={req.account.emojis} />
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      @{req.account.acct} • {req.notifications_count} filtered notification{req.notifications_count > 1 ? 's' : ''}
+                    </div>
+                    {req.last_status && (
+                      <div style={{ marginTop: 4, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                        {htmlToPlainText(req.last_status.content).slice(0, 140)}
+                      </div>
+                    )}
                   </div>
-                  <div style={{ fontSize: '0.92rem' }}>
-                    <strong>{firstActor?.display_name || firstActor?.username || 'Someone'}</strong>
-                    {others > 0 && ` and ${others} other${others > 1 ? 's' : ''}`} {verb}
-                  </div>
-                  {status && (
-                    <div
-                      style={{
-                        marginTop: 6,
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        fontSize: '0.84rem',
-                        color: 'var(--text-secondary)',
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={async () => {
+                        await client?.acceptNotificationRequest(req.id);
+                        setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                        announce(`Accepted notifications from @${req.account.username}`);
                       }}
                     >
-                      {htmlToPlainText(status.content).slice(0, 180)}
-                    </div>
-                  )}
+                      <Check size={14} aria-hidden="true" />
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await client?.dismissNotificationRequest(req.id);
+                        setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                        announce('Dismissed notification request');
+                      }}
+                    >
+                      <X size={14} aria-hidden="true" />
+                      Dismiss
+                    </button>
+                  </div>
                 </div>
+              ))}
+            </div>
+          )
+        ) : tab === 'policy' ? (
+          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+              <Shield size={18} color="var(--accent-text)" aria-hidden="true" />
+              Notification Filtering Policy (/api/v2/notifications/policy)
+            </div>
+            {policy ? (
+              (
+                [
+                  ['for_not_following', 'People you don’t follow'],
+                  ['for_not_followers', 'People who don’t follow you'],
+                  ['for_new_accounts', 'Accounts created recently'],
+                  ['for_private_mentions', 'Unsolicited private mentions'],
+                  ['for_limited_accounts', 'Accounts moderated by admins'],
+                ] as Array<[keyof NotificationPolicy, string]>
+              ).map(([key, label]) => (
+                <div key={key} className="profile-field-row">
+                  <label htmlFor={`pol-${key}`} style={{ fontWeight: 600 }}>
+                    {label}
+                  </label>
+                  <select
+                    id={`pol-${key}`}
+                    className="select"
+                    style={{ width: 'auto' }}
+                    value={String(policy[key] ?? 'accept')}
+                    onChange={(e) => void handlePolicyChange(key, e.target.value as NotificationPolicyRule)}
+                  >
+                    <option value="accept">Accept</option>
+                    <option value="filter">Send to Requests</option>
+                    <option value="drop">Ignore</option>
+                  </select>
+                </div>
+              ))
+            ) : (
+              <p style={{ color: 'var(--text-muted)' }}>Server does not expose notification policy controls.</p>
+            )}
+          </div>
+        ) : !grouped || grouped.notification_groups.length === 0 ? (
+          <div className="empty-state">You’re all caught up.</div>
+        ) : (
+          <div>
+            {grouped.notification_groups.map((grp) => {
+              const actors = grp.sample_account_ids
+                .map((id) => accountMap.get(id))
+                .filter((a): a is NonNullable<typeof a> => Boolean(a));
+              const firstActor = actors[0];
+              const status = grp.status_id ? statusMap.get(grp.status_id) : null;
+              const col = grp.collection_id ? collectionMap.get(grp.collection_id) : null;
+              const others = Math.max(0, grp.notifications_count - 1);
+
+              const Icon =
+                grp.type === 'favourite'
+                  ? Star
+                  : grp.type === 'reblog'
+                    ? Repeat2
+                    : grp.type === 'follow' || grp.type === 'follow_request'
+                      ? UserPlus
+                      : grp.type === 'quote' || grp.type === 'quoted_update'
+                        ? Quote
+                        : grp.type === 'added_to_collection' || grp.type === 'collection_update'
+                          ? FolderHeart
+                          : grp.type === 'poll'
+                            ? BarChart2
+                            : grp.type === 'update'
+                              ? Pencil
+                              : grp.type === 'mention'
+                                ? AtSign
+                                : Bell;
+
+              const verb = describeNotificationVerb(grp.type, col?.name);
+              const clickable = Boolean(status || col || firstActor);
+
+              const openTarget = () => {
+                if (status) openInspector({ kind: 'thread', statusId: status.id });
+                else if (col) openInspector({ kind: 'collection', collectionId: col.id });
+                else if (firstActor) openInspector({ kind: 'profile', accountId: firstActor.id });
+              };
+
+              return (
+                <div
+                  key={grp.group_key}
+                  className="notif-row"
+                  role={clickable ? 'button' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  style={{ cursor: clickable ? 'pointer' : 'default' }}
+                  onClick={clickable ? openTarget : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            openTarget();
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  <div style={{ paddingTop: 2, color: 'var(--accent-text)' }}>
+                    <Icon size={18} aria-hidden="true" />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="notif-avatars">
+                      {actors.slice(0, 4).map((a) => (
+                        <img
+                          key={a.id}
+                          src={a.avatar_static || a.avatar}
+                          alt=""
+                          className="avatar avatar-sm"
+                          style={{ width: 28, height: 28 }}
+                        />
+                      ))}
+                      <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {formatRelativeTime(grp.latest_page_notification_at)}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.92rem' }}>
+                      {grp.type === 'poll' ? (
+                        <span>{verb.charAt(0).toUpperCase() + verb.slice(1)}</span>
+                      ) : (
+                        <>
+                          <strong>
+                            {firstActor ? (
+                              <AccountName
+                                name={firstActor.display_name || firstActor.username}
+                                emojis={firstActor.emojis}
+                              />
+                            ) : (
+                              'Someone'
+                            )}
+                          </strong>
+                          {others > 0 && ` and ${others} other${others > 1 ? 's' : ''}`} {verb}
+                        </>
+                      )}
+                    </div>
+                    {status && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '8px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: '0.84rem',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {htmlToPlainText(status.content).slice(0, 180)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {hasMore && (
+              <div style={{ padding: 20, textAlign: 'center' }}>
+                <button type="button" className="btn" disabled={loadingMore} onClick={() => void loadOlder()}>
+                  {loadingMore ? 'Loading older notifications…' : 'Load older notifications'}
+                </button>
               </div>
-            );
-          })}
-        </div>
-      )}
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

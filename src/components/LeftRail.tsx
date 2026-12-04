@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Bell,
   Bookmark,
@@ -13,6 +13,7 @@ import {
   LogOut,
   PenSquare,
   Plus,
+  Search,
   Settings,
   SlidersHorizontal,
   Star,
@@ -21,6 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { AccountName } from './RichText';
 
 export const LeftRail: React.FC = () => {
   const {
@@ -42,7 +45,11 @@ export const LeftRail: React.FC = () => {
     setAuthModalOpen,
     mobileMenuOpen,
     setMobileMenuOpen,
+    setMobileSearchOpen,
   } = useApp();
+
+  const railRef = useRef<HTMLElement>(null);
+  useDialogFocusTrap(mobileMenuOpen, railRef);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [lensOpen, setLensOpen] = useState(false);
@@ -86,8 +93,10 @@ export const LeftRail: React.FC = () => {
         />
       )}
       <aside
+        ref={railRef}
         className={`left-rail ${mobileMenuOpen ? 'is-mobile-open' : ''}`}
         aria-label="Primary navigation and timeline controls"
+        tabIndex={mobileMenuOpen ? -1 : undefined}
       >
         <div className="brand-row">
           <button
@@ -105,6 +114,15 @@ export const LeftRail: React.FC = () => {
             <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>
               API v{capabilities.apiVersion}
             </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon tablet-search-btn"
+              aria-label="Search & Discover"
+              title="Search & Discover (/)"
+              onClick={() => setMobileSearchOpen(true)}
+            >
+              <Search size={17} aria-hidden="true" />
+            </button>
             {mobileMenuOpen && (
               <button
                 type="button"
@@ -134,9 +152,12 @@ export const LeftRail: React.FC = () => {
                   <Icon size={18} aria-hidden="true" />
                   <span>{item.label}</span>
                   {item.badge && item.badge > 0 ? (
-                    <span className="nav-badge" aria-label={`${item.badge} notifications`}>
-                      {item.badge > 99 ? '99+' : item.badge}
-                    </span>
+                    <>
+                      <span className="sr-only"> ({item.badge} unread)</span>
+                      <span className="nav-badge" aria-hidden="true">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    </>
                   ) : null}
                 </button>
               </li>
@@ -299,7 +320,12 @@ export const LeftRail: React.FC = () => {
                 className="avatar avatar-sm"
               />
               <div className="account-meta">
-                <div className="account-name">{currentAccount.display_name || currentAccount.username}</div>
+                <div className="account-name">
+                  <AccountName
+                    name={currentAccount.display_name || currentAccount.username}
+                    emojis={currentAccount.emojis}
+                  />
+                </div>
                 <div className="account-acct">@{currentAccount.acct}</div>
               </div>
             </button>

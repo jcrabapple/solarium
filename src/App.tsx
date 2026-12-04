@@ -11,6 +11,7 @@ import { ProfileView } from './components/ProfileView';
 import { ExploreView } from './components/ExploreView';
 import { SettingsView } from './components/SettingsView';
 import { ComposerModal } from './components/ComposerModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { MediaLightbox } from './components/MediaLightbox';
 import { ShortcutsModal } from './components/ShortcutsModal';
 
@@ -25,7 +26,6 @@ const SolisWorkspace: React.FC = () => {
     closeInspector,
     composer,
     openComposer,
-    closeComposer,
     lightbox,
     closeLightbox,
     shortcutsOpen,
@@ -47,7 +47,8 @@ const SolisWorkspace: React.FC = () => {
         if (lightbox) {
           closeLightbox();
         } else if (composer.open) {
-          closeComposer();
+          // Handled inside ComposerModal so unsaved draft confirmation runs
+          return;
         } else if (shortcutsOpen) {
           setShortcutsOpen(false);
         } else if (authModalOpen) {
@@ -84,7 +85,6 @@ const SolisWorkspace: React.FC = () => {
     closeLightbox,
     composer.open,
     openComposer,
-    closeComposer,
     shortcutsOpen,
     setShortcutsOpen,
     authModalOpen,
@@ -213,9 +213,12 @@ const SolisWorkspace: React.FC = () => {
           >
             <Bell size={20} aria-hidden="true" />
             {unreadNotifCount > 0 && (
-              <span className="mobile-nav-dot" aria-label={`${unreadNotifCount} notifications`}>
-                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-              </span>
+              <>
+                <span className="sr-only"> ({unreadNotifCount} unread)</span>
+                <span className="mobile-nav-dot" aria-hidden="true">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              </>
             )}
             <span>Notifs</span>
           </button>
@@ -279,9 +282,11 @@ const SolisWorkspace: React.FC = () => {
 };
 
 export const App: React.FC = () => (
-  <AppProvider>
-    <SolisWorkspace />
-  </AppProvider>
+  <ErrorBoundary>
+    <AppProvider>
+      <SolisWorkspace />
+    </AppProvider>
+  </ErrorBoundary>
 );
 
 export default App;

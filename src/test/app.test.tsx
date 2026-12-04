@@ -122,16 +122,32 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('button', { name: /Close search drawer/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close search drawer/i }));
 
-    // Navigate to Notifications v2 and verify unread badge clears
-    expect(screen.getAllByLabelText(/6 notifications/i).length).toBeGreaterThan(0);
+    // Navigate to Notifications v2 and verify unread badge clears + clean path URL updates
+    expect(screen.getAllByText(/6 unread/i).length).toBeGreaterThan(0);
     const notifsNav = screen.getAllByRole('button', { name: /Notifications/i })[0];
     await user.click(notifsNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
     });
+    expect(window.location.pathname).toBe('/notifications');
     expect(screen.getByText(/Grouped Notifications v2/i)).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByLabelText(/6 notifications/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/6 unread/i)).not.toBeInTheDocument();
     });
+
+    // Verify post overflow menu on own post (Edit/Delete) and another user's post (Mute/Block)
+    await user.click(screen.getAllByRole('button', { name: /^Home$/i })[0]);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
+    });
+    const moreBtns = await screen.findAllByRole('button', { name: /More post actions/i });
+    await user.click(moreBtns[0]);
+    expect(screen.getByRole('menuitem', { name: /Copy link/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Edit post/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Delete post/i })).toBeInTheDocument();
+
+    await user.click(moreBtns[1]);
+    expect(screen.getByRole('menuitem', { name: /Mute @elena/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Block @elena/i })).toBeInTheDocument();
   });
 });

@@ -5,18 +5,21 @@ import type {
   CollectionWithAccounts,
   CreateStatusParams,
   CredentialAccount,
+  EditStatusParams,
   GroupedNotificationsResults,
   InstanceV2,
   List,
   MediaAttachment,
   NotificationPolicy,
   NotificationRequest,
+  PaginatedResult,
   Poll,
   Relationship,
   SearchResult,
   Status,
   StatusContext,
   StatusEdit,
+  StatusSource,
   Tag,
   TimelineQueryOptions,
   TrendLink,
@@ -873,10 +876,79 @@ export class DemoMastodonClient implements IMastodonClient {
     return items.map((s) => structuredClone(s));
   }
 
+  async getTimelinePage(
+    kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string },
+  ): Promise<PaginatedResult<Status>> {
+    const items = await this.getTimeline(kind, opts);
+    return { items, nextMaxId: null };
+  }
+
   async getStatus(id: string): Promise<Status> {
     const found = this.data.allById.get(id);
     if (!found) throw new Error('Status not found');
     return structuredClone(found);
+  }
+
+  async getStatusSource(id: string): Promise<StatusSource> {
+    const found = this.data.allById.get(id);
+    if (!found) throw new Error('Status not found');
+    const plain = found.content
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>\s*<p>/gi, '\n\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim();
+    return { id: found.id, text: plain, spoiler_text: found.spoiler_text };
+  }
+
+  async editStatus(id: string, params: EditStatusParams): Promise<Status> {
+    const target = this.data.allById.get(id);
+    if (!target) throw new Error('Status not found');
+    const prevSnapshot: StatusEdit = {
+      content: target.content,
+      spoiler_text: target.spoiler_text,
+      sensitive: target.sensitive,
+      created_at: target.edited_at ?? target.created_at,
+      account: target.account,
+      media_attachments: target.media_attachments,
+      emojis: target.emojis,
+    };
+    const escaped = params.status
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/(#[\w]+)/g, '<a href="#tag-$1" class="mention hashtag">$1</a>')
+      .replace(/\n/g, '<br />');
+    const now = new Date().toISOString();
+    const updated = this.mutateStatus(id, (s) => {
+      s.content = `<p>${escaped}</p>`;
+      s.spoiler_text = params.spoiler_text ?? '';
+      s.sensitive = Boolean(params.sensitive);
+      s.edited_at = now;
+      if (params.media_attributes) {
+        for (const attr of params.media_attributes) {
+          const media = s.media_attachments.find((m) => m.id === attr.id);
+          if (media && attr.description !== undefined) media.description = attr.description;
+        }
+      }
+    });
+    const history = this.data.histories.get(id) ?? [prevSnapshot];
+    history.push({
+      content: updated.content,
+      spoiler_text: updated.spoiler_text,
+      sensitive: updated.sensitive,
+      created_at: now,
+      account: updated.account,
+      media_attachments: updated.media_attachments,
+      emojis: updated.emojis,
+    });
+    this.data.histories.set(id, history);
+    return updated;
   }
 
   async getStatusContext(id: string): Promise<StatusContext> {
@@ -1283,6 +1355,14 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getLists(): Promise<List[]> {
     return structuredClone(this.data.lists);
+  }
+
+  async getTag(name: string): Promise<Tag | null> {
+    const clean = name.trim().replace(/^#/, '');
+    const lower = clean.toLowerCase();
+    const existing = this.followedTags.find((t) => t.name.toLowerCase() === lower);
+    if (existing) return structuredClone(existing);
+    return { name: clean, url: `#tag-${lower}`, following: false };
   }
 
   async getFollowedTags(): Promise<Tag[]> {

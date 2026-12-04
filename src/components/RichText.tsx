@@ -24,14 +24,22 @@ export const AccountName: React.FC<{ name: string; emojis?: CustomEmoji[] }> = (
   return <span className="account-name-rich" dangerouslySetInnerHTML={{ __html: html }} />;
 };
 
+interface MentionRef {
+  id: string;
+  username: string;
+  url: string;
+  acct: string;
+}
+
 interface RichTextProps {
   html: string;
   emojis?: CustomEmoji[];
+  mentions?: MentionRef[];
   className?: string;
 }
 
-export const RichText: React.FC<RichTextProps> = ({ html, emojis = [], className = '' }) => {
-  const { navigate, openInspector } = useApp();
+export const RichText: React.FC<RichTextProps> = ({ html, emojis = [], mentions = [], className = '' }) => {
+  const { client, navigate, openInspector } = useApp();
   const safeHtml = useMemo(() => sanitizeRichHtml(html, emojis), [html, emojis]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -54,6 +62,46 @@ export const RichText: React.FC<RichTextProps> = ({ html, emojis = [], className
       const id = href.replace('#account-', '');
       if (id) openInspector({ kind: 'profile', accountId: id });
       return;
+    }
+
+    const isMention =
+      anchor.classList.contains('mention') ||
+      anchor.classList.contains('u-url') ||
+      Boolean(anchor.closest('.h-card'));
+
+    if (isMention && !isHashtag) {
+      const normalizedHref = href.replace(/\/+$/, '');
+      const textHandle = (anchor.textContent ?? '').trim().replace(/^@/, '').toLowerCase();
+      const matched = mentions.find(
+        (m) =>
+          m.url.replace(/\/+$/, '') === normalizedHref ||
+          m.username.toLowerCase() === textHandle ||
+          m.acct.toLowerCase() === textHandle,
+      );
+      if (matched) {
+        e.preventDefault();
+        e.stopPropagation();
+        openInspector({ kind: 'profile', accountId: matched.id });
+        return;
+      }
+
+      if (client && (href.startsWith('http://') || href.startsWith('https://'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        void client
+          .search(href, { type: 'accounts', limit: 1 })
+          .then((res) => {
+            if (res.accounts[0]) {
+              openInspector({ kind: 'profile', accountId: res.accounts[0].id });
+            } else {
+              window.open(href, '_blank', 'noopener,noreferrer');
+            }
+          })
+          .catch(() => {
+            window.open(href, '_blank', 'noopener,noreferrer');
+          });
+        return;
+      }
     }
 
     if (href.startsWith('http://') || href.startsWith('https://')) {

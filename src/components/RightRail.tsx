@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Contrast,
   Expand,
   Hash,
   Keyboard,
@@ -13,16 +14,27 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import type { SearchResult, Tag, TrendLink } from '../api/types';
-import { useApp } from '../state/AppContext';
+import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
+import { useApp, type ThemeMode } from '../state/AppContext';
+import { countMastodonCharacters } from '../utils/html';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { ContextualInspector } from './ContextualInspector';
 import { MentionTextarea } from './MentionTextarea';
+import { AccountName } from './RichText';
+
+const VISIBILITY_LABELS: Record<Visibility, string> = {
+  public: 'Public',
+  unlisted: 'Unlisted',
+  private: 'Followers',
+  direct: 'Direct',
+};
 
 export const RightRail: React.FC = () => {
   const {
     client,
     instanceInfo,
     capabilities,
+    currentAccount,
     prefs,
     updatePrefs,
     inspector,
@@ -37,6 +49,7 @@ export const RightRail: React.FC = () => {
     setMobileSearchOpen,
   } = useApp();
 
+  const railRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
@@ -56,7 +69,12 @@ export const RightRail: React.FC = () => {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.key === '/') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        if (window.innerWidth <= 1180) {
+          setMobileSearchOpen(true);
+          window.setTimeout(() => searchInputRef.current?.focus(), 40);
+        } else {
+          searchInputRef.current?.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -87,15 +105,21 @@ export const RightRail: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [client, query]);
 
+  const defaultVisibility: Visibility = currentAccount?.source?.privacy ?? 'public';
+  const defaultQuotePolicy: QuoteApprovalPolicy =
+    defaultVisibility === 'private' || defaultVisibility === 'direct'
+      ? 'nobody'
+      : (currentAccount?.source?.quote_policy ?? 'public');
+
   const handleQuickPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!client?.isAuthenticated || !quickText.trim()) return;
+    if (!client?.isAuthenticated || !quickText.trim() || remaining < 0) return;
     setQuickSending(true);
     try {
       await client.createStatus({
         status: quickText.trim(),
-        visibility: 'public',
-        quote_approval_policy: 'public',
+        visibility: defaultVisibility,
+        quote_approval_policy: defaultQuotePolicy,
       });
       setQuickText('');
       bumpTimeline();
@@ -107,8 +131,29 @@ export const RightRail: React.FC = () => {
     }
   };
 
-  const remaining = capabilities.maxCharacters - quickText.length;
+  const remaining =
+    capabilities.maxCharacters - countMastodonCharacters(quickText, capabilities.charactersReservedPerUrl);
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
+  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth <= 1180;
+
+  useDialogFocusTrap(isDrawerOpen && isCompactViewport, railRef);
+
+  const cycleTheme = () => {
+    const next: ThemeMode =
+      prefs.theme === 'dark'
+        ? 'light'
+        : prefs.theme === 'light'
+          ? 'high-contrast'
+          : 'dark';
+    updatePrefs({ theme: next });
+  };
+
+  const nextThemeLabel =
+    prefs.theme === 'dark'
+      ? 'Light'
+      : prefs.theme === 'light'
+        ? 'High Contrast'
+        : 'Dark';
 
   return (
     <>
@@ -123,8 +168,10 @@ export const RightRail: React.FC = () => {
         />
       )}
       <aside
+        ref={railRef}
         className={`right-rail ${isDrawerOpen ? 'is-drawer-open' : ''}`}
         aria-label={inspector ? 'Contextual inspector' : 'Companion dashboard'}
+        tabIndex={isDrawerOpen && isCompactViewport ? -1 : undefined}
       >
         {inspector ? (
           <ContextualInspector />
@@ -189,7 +236,7 @@ export const RightRail: React.FC = () => {
                       <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 26, height: 26 }} />
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {acc.display_name || acc.username}
+                          <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
                         </div>
                         <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
                       </div>
@@ -237,7 +284,7 @@ export const RightRail: React.FC = () => {
                 <button
                   type="button"
                   className="btn-ghost"
-                  style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent)' }}
+                  style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
                   onClick={() => openComposer({ initialText: quickText })}
                 >
                   <Expand size={12} aria-hidden="true" />
@@ -254,14 +301,13 @@ export const RightRail: React.FC = () => {
                   style={{ minHeight: 74 }}
                   placeholder="Share something thoughtful… (@ to mention)"
                   value={quickText}
-                  maxLength={capabilities.maxCharacters}
                   onChange={setQuickText}
                 />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.76rem', color: remaining < 40 ? 'var(--danger-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                    {remaining} left
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                    {VISIBILITY_LABELS[defaultVisibility]} • {remaining} left
                   </span>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!quickText.trim() || quickSending}>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={!quickText.trim() || remaining < 0 || quickSending}>
                     <Send size={13} aria-hidden="true" />
                     {quickSending ? 'Posting…' : 'Publish'}
                   </button>
@@ -316,7 +362,10 @@ export const RightRail: React.FC = () => {
                       type="button"
                       className="nav-item-btn"
                       style={{ padding: '6px 8px', fontSize: '0.85rem' }}
-                      onClick={() => navigate({ view: 'tag', tag: t.name })}
+                      onClick={() => {
+                        setMobileSearchOpen(false);
+                        navigate({ view: 'tag', tag: t.name });
+                      }}
                     >
                       <Hash size={14} aria-hidden="true" />
                       <span style={{ fontWeight: 600 }}>{t.name}</span>
@@ -353,10 +402,17 @@ export const RightRail: React.FC = () => {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => updatePrefs({ theme: prefs.theme === 'light' ? 'dark' : 'light' })}
+              onClick={cycleTheme}
+              title={`Switch theme to ${nextThemeLabel}`}
             >
-              {prefs.theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
-              {prefs.theme === 'light' ? 'Dark' : 'Light'}
+              {prefs.theme === 'dark' ? (
+                <Sun size={14} aria-hidden="true" />
+              ) : prefs.theme === 'light' ? (
+                <Contrast size={14} aria-hidden="true" />
+              ) : (
+                <Moon size={14} aria-hidden="true" />
+              )}
+              {nextThemeLabel}
             </button>
             <button
               type="button"

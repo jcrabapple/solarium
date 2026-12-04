@@ -1,21 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
   CornerDownRight,
+  ExternalLink,
   Globe,
   Hash,
   History,
+  Link2,
   Lock,
   Mail,
   MessageCircle,
+  MoreHorizontal,
+  Pencil,
   Quote,
   Repeat2,
+  ShieldBan,
   Star,
+  Trash2,
   Unlock,
+  VolumeX,
 } from 'lucide-react';
 import type { CustomEmoji, Status } from '../api/types';
-import { formatCompactNumber, formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
+import { formatCompactNumber, formatFullDate, formatRelativeTime, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -32,6 +39,8 @@ interface StatusCardProps {
   hideTimelineReplyCue?: boolean;
   topicTags?: string[];
   onStatusChange?: (updated: Status) => void;
+  onStatusDelete?: (statusId: string) => void;
+  onAccountHidden?: (accountId: string) => void;
   onSelect?: () => void;
 }
 
@@ -44,9 +53,21 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   hideTimelineReplyCue = false,
   topicTags,
   onStatusChange,
+  onStatusDelete,
+  onAccountHidden,
   onSelect,
 }) => {
-  const { client, capabilities, prefs, navigate, openInspector, openComposer, announce } = useApp();
+  const {
+    client,
+    capabilities,
+    currentAccount,
+    prefs,
+    navigate,
+    openInspector,
+    openComposer,
+    bumpTimeline,
+    announce,
+  } = useApp();
 
   const boostedBy = status.reblog ? status.account : null;
   const actual = status.reblog ?? status;
@@ -56,13 +77,35 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   const filterTitle = getStatusFilterWarning(status);
   const [filterRevealed, setFilterRevealed] = useState(!filterTitle);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
 
-  // Keep synced when prop status ID changes
-  React.useEffect(() => {
+  useEffect(() => {
     setLocalStatus(status.reblog ?? status);
     setCwOpen(prefs.autoExpandCW || !(status.reblog ?? status).spoiler_text);
     setFilterRevealed(!getStatusFilterWarning(status));
   }, [status, prefs.autoExpandCW]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!menuWrapRef.current?.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [menuOpen]);
 
   const syncUpdate = (updated: Status) => {
     const unwrapped = updated.reblog ?? updated;
@@ -71,6 +114,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   };
 
   const canInteract = Boolean(client?.isAuthenticated);
+  const isOwnPost = Boolean(canInteract && currentAccount && currentAccount.id === localStatus.account.id);
   const canQuote =
     canInteract &&
     capabilities.quoteAuthoring &&
@@ -124,6 +168,61 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     }
   };
 
+  const handleCopyLink = async () => {
+    setMenuOpen(false);
+    const link = localStatus.url || localStatus.uri;
+    try {
+      await navigator.clipboard.writeText(link);
+      announce('Copied post link');
+    } catch {
+      announce('Could not copy link');
+    }
+  };
+
+  const handleEdit = () => {
+    setMenuOpen(false);
+    openComposer({ editStatus: localStatus });
+  };
+
+  const handleDelete = async () => {
+    setMenuOpen(false);
+    if (!client?.isAuthenticated) return;
+    if (!window.confirm('Delete this post permanently?')) return;
+    try {
+      await client.deleteStatus(localStatus.id);
+      onStatusDelete?.(localStatus.id);
+      bumpTimeline();
+      announce('Post deleted');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not delete post');
+    }
+  };
+
+  const handleMuteAuthor = async () => {
+    setMenuOpen(false);
+    if (!client?.isAuthenticated) return;
+    try {
+      await client.muteAccount(localStatus.account.id, true);
+      onAccountHidden?.(localStatus.account.id);
+      announce(`Muted @${localStatus.account.acct}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not mute account');
+    }
+  };
+
+  const handleBlockAuthor = async () => {
+    setMenuOpen(false);
+    if (!client?.isAuthenticated) return;
+    if (!window.confirm(`Block @${localStatus.account.acct}? You won’t see their posts or notifications.`)) return;
+    try {
+      await client.blockAccount(localStatus.account.id, true);
+      onAccountHidden?.(localStatus.account.id);
+      announce(`Blocked @${localStatus.account.acct}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not block account');
+    }
+  };
+
   const VisibilityIcon =
     localStatus.visibility === 'private'
       ? Lock
@@ -133,15 +232,21 @@ export const StatusCard: React.FC<StatusCardProps> = ({
           ? Unlock
           : Globe;
 
-  const ariaSummary = `${localStatus.account.display_name || localStatus.account.username}: ${htmlToPlainText(localStatus.content).slice(0, 120)}`;
+  const openThread = () => {
+    onSelect?.();
+    openInspector({ kind: 'thread', statusId: localStatus.id });
+  };
 
   return (
     <article
       className={`status-card ${compact ? 'is-compact' : ''} ${selected ? 'is-selected' : ''}`}
-      aria-label={ariaSummary}
-      onClick={() => {
-        onSelect?.();
-        openInspector({ kind: 'thread', statusId: localStatus.id });
+      tabIndex={0}
+      onClick={openThread}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openThread();
+        }
       }}
       style={{ cursor: 'pointer' }}
     >
@@ -256,7 +361,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 {isOp && <span className="op-badge">OP</span>}
                 <span className="status-handle">@{localStatus.account.acct}</span>
 
-                <span className="status-time" title={formatFullDate(localStatus.created_at)}>
+                <span className="status-time" title={formatFullDate(localStatus.created_at)} onClick={(e) => e.stopPropagation()}>
                   <VisibilityIcon size={12} aria-label={`Visibility: ${localStatus.visibility}`} />
                   {localStatus.edited_at && (
                     <button
@@ -265,10 +370,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       title="View edit history"
                       aria-label="View post edit history"
                       style={{ padding: '1px 4px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.74rem' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openInspector({ kind: 'history', statusId: localStatus.id });
-                      }}
+                      onClick={() => openInspector({ kind: 'history', statusId: localStatus.id })}
                     >
                       <History size={12} aria-hidden="true" />
                       Edited
@@ -279,7 +381,6 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       href={localStatus.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
                       style={{ color: 'inherit' }}
                       title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
                     >
@@ -292,6 +393,67 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       {formatRelativeTime(localStatus.created_at)}
                     </time>
                   )}
+
+                  <div className="status-menu-wrap" ref={menuWrapRef}>
+                    <button
+                      type="button"
+                      className="status-menu-btn"
+                      aria-label="More post actions"
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      onClick={() => setMenuOpen((v) => !v)}
+                    >
+                      <MoreHorizontal size={15} aria-hidden="true" />
+                    </button>
+                    {menuOpen && (
+                      <div className="status-menu-popover" role="menu" aria-label="Post options">
+                        <button type="button" role="menuitem" className="status-menu-item" onClick={() => void handleCopyLink()}>
+                          <Link2 size={14} aria-hidden="true" />
+                          <span>Copy link</span>
+                        </button>
+                        {localStatus.url && (
+                          <a
+                            href={localStatus.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            role="menuitem"
+                            className="status-menu-item"
+                            style={{ textDecoration: 'none' }}
+                            onClick={() => setMenuOpen(false)}
+                          >
+                            <ExternalLink size={14} aria-hidden="true" />
+                            <span>Open original</span>
+                          </a>
+                        )}
+                        {isOwnPost && (
+                          <>
+                            <div className="status-menu-sep" role="separator" />
+                            <button type="button" role="menuitem" className="status-menu-item" onClick={handleEdit}>
+                              <Pencil size={14} aria-hidden="true" />
+                              <span>Edit post</span>
+                            </button>
+                            <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleDelete()}>
+                              <Trash2 size={14} aria-hidden="true" />
+                              <span>Delete post</span>
+                            </button>
+                          </>
+                        )}
+                        {canInteract && !isOwnPost && (
+                          <>
+                            <div className="status-menu-sep" role="separator" />
+                            <button type="button" role="menuitem" className="status-menu-item" onClick={() => void handleMuteAuthor()}>
+                              <VolumeX size={14} aria-hidden="true" />
+                              <span>Mute @{localStatus.account.username}</span>
+                            </button>
+                            <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleBlockAuthor()}>
+                              <ShieldBan size={14} aria-hidden="true" />
+                              <span>Block @{localStatus.account.username}</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </span>
               </div>
             </div>
@@ -317,7 +479,11 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
             {cwOpen && (
               <>
-                <RichText html={localStatus.content} emojis={localStatus.emojis} />
+                <RichText
+                  html={localStatus.content}
+                  emojis={localStatus.emojis}
+                  mentions={localStatus.mentions}
+                />
 
                 <MediaGrid
                   attachments={localStatus.media_attachments}
@@ -346,7 +512,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                     )}
                     <div className="preview-card-body">
                       <div className="preview-card-provider">
-                        {localStatus.card.provider_name || new URL(localStatus.card.url).hostname}
+                        {localStatus.card.provider_name || safeHostname(localStatus.card.url)}
                       </div>
                       <div className="preview-card-title">{localStatus.card.title}</div>
                       {localStatus.card.description && (

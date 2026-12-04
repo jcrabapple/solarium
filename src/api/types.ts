@@ -421,6 +421,27 @@ export interface CreateStatusParams {
   };
 }
 
+export interface EditStatusParams {
+  status: string;
+  spoiler_text?: string;
+  sensitive?: boolean;
+  media_ids?: string[];
+  media_attributes?: Array<{ id: string; description?: string }>;
+  quote_approval_policy?: QuoteApprovalPolicy;
+  poll?: CreateStatusParams['poll'];
+}
+
+export interface StatusSource {
+  id: string;
+  text: string;
+  spoiler_text: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  nextMaxId: string | null;
+}
+
 export interface TimelineQueryOptions {
   max_id?: string;
   since_id?: string;
@@ -457,6 +478,7 @@ export interface MastodonCapabilities {
   timelineExclusions: boolean;
   relayControls: boolean;
   maxCharacters: number;
+  charactersReservedPerUrl: number;
   maxMediaAttachments: number;
   maxCollections: number;
   maxItemsPerCollection: number;

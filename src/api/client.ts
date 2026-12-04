@@ -4,6 +4,7 @@ import type {
   CollectionWithAccounts,
   CreateStatusParams,
   CredentialAccount,
+  EditStatusParams,
   GroupedNotificationsResults,
   InstanceV2,
   List,
@@ -11,12 +12,14 @@ import type {
   Notification,
   NotificationPolicy,
   NotificationRequest,
+  PaginatedResult,
   Poll,
   Relationship,
   SearchResult,
   Status,
   StatusContext,
   StatusEdit,
+  StatusSource,
   Tag,
   TimelineQueryOptions,
   TrendLink,
@@ -46,15 +49,22 @@ export interface IMastodonClient {
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
     opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] },
   ): Promise<Status[]>;
+  getTimelinePage(
+    kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] },
+  ): Promise<PaginatedResult<Status>>;
 
+  getTag(name: string): Promise<Tag | null>;
   getFollowedTags(): Promise<Tag[]>;
   followTag(name: string, follow: boolean): Promise<Tag>;
   getTopicsTimeline(tags: string[], opts?: TimelineQueryOptions): Promise<Status[]>;
 
   getStatus(id: string): Promise<Status>;
+  getStatusSource(id: string): Promise<StatusSource>;
   getStatusContext(id: string): Promise<StatusContext>;
   getStatusHistory(id: string): Promise<StatusEdit[]>;
   createStatus(params: CreateStatusParams): Promise<Status>;
+  editStatus(id: string, params: EditStatusParams): Promise<Status>;
   deleteStatus(id: string): Promise<void>;
   favouriteStatus(id: string, active: boolean): Promise<Status>;
   reblogStatus(id: string, active: boolean): Promise<Status>;
@@ -163,7 +173,7 @@ export async function beginMastodonOAuth(
     throw new Error('Please enter a valid Mastodon server domain (e.g. mastodon.social).');
   }
 
-  const redirectUri = `${window.location.origin}${window.location.pathname}`;
+  const redirectUri = `${window.location.origin}/`;
   const appRes = await fetch(`https://${instance}/api/v1/apps`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -244,6 +254,25 @@ export async function completeMastodonOAuth(
   return { instance: pending.instance, accessToken: data.access_token };
 }
 
+export function parseNextMaxId(linkHeader: string | null): string | null {
+  if (!linkHeader) return null;
+  const parts = linkHeader.split(',');
+  for (const part of parts) {
+    if (!/;\s*rel=["']?next["']?/i.test(part)) continue;
+    const urlMatch = part.match(/<([^>]+)>/);
+    if (!urlMatch) continue;
+    try {
+      const url = new URL(urlMatch[1]);
+      const maxId = url.searchParams.get('max_id');
+      if (maxId) return maxId;
+    } catch {
+      const m = urlMatch[1].match(/[?&]max_id=([^&]+)/);
+      if (m) return decodeURIComponent(m[1]);
+    }
+  }
+  return null;
+}
+
 function buildQuery(params: Record<string, string | number | boolean | string[] | undefined>): string {
   const qs = new URLSearchParams();
   for (const [key, val] of Object.entries(params)) {
@@ -301,7 +330,10 @@ export class RestMastodonClient implements IMastodonClient {
     return Boolean(this.token);
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+  private async requestWithMeta<T>(
+    path: string,
+    init?: RequestInit,
+  ): Promise<{ data: T; status: number; link: string | null }> {
     const headers = new Headers(init?.headers);
     if (this.token) {
       headers.set('Authorization', `Bearer ${this.token}`);
@@ -335,10 +367,16 @@ export class RestMastodonClient implements IMastodonClient {
       throw error;
     }
 
-    if (res.status === 204) return undefined as T;
+    const link = res.headers.get('Link');
+    if (res.status === 204) return { data: undefined as T, status: res.status, link };
     const text = await res.text();
-    if (!text) return undefined as T;
-    return JSON.parse(text) as T;
+    if (!text) return { data: undefined as T, status: res.status, link };
+    return { data: JSON.parse(text) as T, status: res.status, link };
+  }
+
+  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    const { data } = await this.requestWithMeta<T>(path, init);
+    return data;
   }
 
   async getInstance(): Promise<InstanceV2> {
@@ -386,10 +424,10 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
-  async getTimeline(
+  private buildTimelinePath(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
     opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
-  ): Promise<Status[]> {
+  ): string {
     const query = buildQuery({
       max_id: opts.max_id,
       since_id: opts.since_id,
@@ -404,23 +442,47 @@ export class RestMastodonClient implements IMastodonClient {
 
     switch (kind) {
       case 'home':
-        return this.request<Status[]>(`/api/v1/timelines/home${query}`);
+        return `/api/v1/timelines/home${query}`;
       case 'local':
       case 'federated':
-        return this.request<Status[]>(`/api/v1/timelines/public${query}`);
+        return `/api/v1/timelines/public${query}`;
       case 'bookmarks':
-        return this.request<Status[]>(`/api/v1/bookmarks${query}`);
+        return `/api/v1/bookmarks${query}`;
       case 'favourites':
-        return this.request<Status[]>(`/api/v1/favourites${query}`);
+        return `/api/v1/favourites${query}`;
       case 'list':
-        return this.request<Status[]>(`/api/v1/timelines/list/${encodeURIComponent(opts.listId ?? '')}${query}`);
+        return `/api/v1/timelines/list/${encodeURIComponent(opts.listId ?? '')}${query}`;
       case 'tag':
-        return this.request<Status[]>(`/api/v1/timelines/tag/${encodeURIComponent(opts.tag ?? '')}${query}`);
+        return `/api/v1/timelines/tag/${encodeURIComponent(opts.tag ?? '')}${query}`;
     }
+  }
+
+  async getTimelinePage(
+    kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
+    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
+  ): Promise<PaginatedResult<Status>> {
+    const path = this.buildTimelinePath(kind, opts);
+    const { data, link } = await this.requestWithMeta<Status[]>(path);
+    const linkNext = parseNextMaxId(link);
+    const isLinkOnlyPagination = kind === 'bookmarks' || kind === 'favourites';
+    const nextMaxId = linkNext ?? (isLinkOnlyPagination ? null : (data[data.length - 1]?.id ?? null));
+    return { items: data, nextMaxId };
+  }
+
+  async getTimeline(
+    kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
+    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
+  ): Promise<Status[]> {
+    const { items } = await this.getTimelinePage(kind, opts);
+    return items;
   }
 
   getStatus(id: string): Promise<Status> {
     return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}`);
+  }
+
+  getStatusSource(id: string): Promise<StatusSource> {
+    return this.request<StatusSource>(`/api/v1/statuses/${encodeURIComponent(id)}/source`);
   }
 
   getStatusContext(id: string): Promise<StatusContext> {
@@ -434,6 +496,13 @@ export class RestMastodonClient implements IMastodonClient {
   createStatus(params: CreateStatusParams): Promise<Status> {
     return this.request<Status>('/api/v1/statuses', {
       method: 'POST',
+      body: JSON.stringify(params),
+    });
+  }
+
+  editStatus(id: string, params: EditStatusParams): Promise<Status> {
+    return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}`, {
+      method: 'PUT',
       body: JSON.stringify(params),
     });
   }
@@ -476,10 +545,30 @@ export class RestMastodonClient implements IMastodonClient {
     const form = new FormData();
     form.append('file', file);
     if (description) form.append('description', description);
-    return this.request<MediaAttachment>('/api/v2/media', {
+    const { data, status } = await this.requestWithMeta<MediaAttachment>('/api/v2/media', {
       method: 'POST',
       body: form,
     });
+    // Mastodon returns 202 Accepted (url: null) while transcoding video/GIFV/large images
+    if (status === 202 || !data.url) {
+      let latest = data;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await new Promise((resolve) => window.setTimeout(resolve, Math.min(2000, 400 + attempt * 250)));
+        try {
+          const poll = await this.requestWithMeta<MediaAttachment>(
+            `/api/v1/media/${encodeURIComponent(data.id)}`,
+          );
+          latest = poll.data;
+          if (poll.status === 200 && latest.url) {
+            return latest;
+          }
+        } catch {
+          break;
+        }
+      }
+      return latest;
+    }
+    return data;
   }
 
   async updateMedia(id: string, description: string): Promise<MediaAttachment> {
@@ -659,6 +748,16 @@ export class RestMastodonClient implements IMastodonClient {
       return await this.request<List[]>('/api/v1/lists');
     } catch {
       return [];
+    }
+  }
+
+  async getTag(name: string): Promise<Tag | null> {
+    const clean = name.trim().replace(/^#/, '');
+    if (!clean) return null;
+    try {
+      return await this.request<Tag>(`/api/v1/tags/${encodeURIComponent(clean)}`);
+    } catch {
+      return null;
     }
   }
 

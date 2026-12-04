@@ -5,21 +5,49 @@ function escapeAttr(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function replaceEmojisInPlainText(text: string, emojiMap: Map<string, CustomEmoji>, pattern: RegExp): string {
+  return text.replace(pattern, (match, code: string) => {
+    const emoji = emojiMap.get(code);
+    if (!emoji) return match;
+    return `<img src="${escapeAttr(emoji.url)}" alt=":${escapeAttr(emoji.shortcode)}:" title=":${escapeAttr(emoji.shortcode)}:" class="custom-emoji" loading="lazy" />`;
+  });
+}
+
+/**
+ * Safely replaces `:shortcode:` custom emojis only inside text content,
+ * never inside HTML tags or attributes (such as `href` or `title`).
+ */
 export function replaceCustomEmojis(html: string, emojis: CustomEmoji[] = []): string {
-  if (!emojis.length) return html;
-  let result = html;
-  for (const emoji of emojis) {
-    const escapedCode = emoji.shortcode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`:${escapedCode}:`, 'g');
-    const img = `<img src="${escapeAttr(emoji.url)}" alt=":${escapeAttr(emoji.shortcode)}:" title=":${escapeAttr(emoji.shortcode)}:" class="custom-emoji" loading="lazy" />`;
-    result = result.replace(regex, img);
+  if (!emojis.length || !html.includes(':')) return html;
+
+  const emojiMap = new Map<string, CustomEmoji>();
+  for (const e of emojis) {
+    if (e.shortcode && e.url) emojiMap.set(e.shortcode, e);
   }
-  return result;
+  if (emojiMap.size === 0) return html;
+
+  const codeAlternation = Array.from(emojiMap.keys())
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
+  const pattern = new RegExp(`:(${codeAlternation}):`, 'g');
+
+  // Split around HTML tags so attributes (`<a href="https://example.com/:code:">`) are untouched
+  const parts = html.split(/(<[^>]+>)/g);
+  for (let i = 0; i < parts.length; i += 2) {
+    if (parts[i] && parts[i].includes(':')) {
+      parts[i] = replaceEmojisInPlainText(parts[i], emojiMap, pattern);
+    }
+  }
+  return parts.join('');
 }
 
 export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): string {
-  const withEmojis = replaceCustomEmojis(html, emojis);
-  const clean = DOMPurify.sanitize(withEmojis, {
+  const clean = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       'p',
       'br',
@@ -43,7 +71,7 @@ export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): stri
     ALLOWED_ATTR: ['href', 'class', 'rel', 'target', 'title', 'src', 'alt', 'loading'],
     ALLOW_DATA_ATTR: false,
   });
-  return clean;
+  return replaceCustomEmojis(clean, emojis);
 }
 
 export function htmlToPlainText(html: string): string {
@@ -59,6 +87,34 @@ export function htmlToPlainText(html: string): string {
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Counts characters using Mastodon's server rules:
+ * - Every `http(s)://` URL counts as `reservedPerUrl` characters (default 23).
+ * - Remote mentions `@user@domain.tld` count only `@user` toward the limit.
+ */
+export function countMastodonCharacters(text: string, reservedPerUrl = 23): number {
+  if (!text) return 0;
+  const placeholder = 'x'.repeat(Math.max(1, reservedPerUrl));
+  const withNormalizedUrls = text.replace(/https?:\/\/[^\s<>()]+/gi, (match) => {
+    const trailing = match.match(/[.,!?;:)\]]+$/)?.[0] ?? '';
+    return placeholder + trailing;
+  });
+  const withNormalizedMentions = withNormalizedUrls.replace(
+    /(^|[\s([{"'])(@[a-zA-Z0-9_.-]+)@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+/g,
+    '$1$2',
+  );
+  return Array.from(withNormalizedMentions).length;
+}
+
+export function safeHostname(rawUrl: string | null | undefined): string {
+  if (!rawUrl) return '';
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return rawUrl.replace(/^https?:\/\//i, '').split('/')[0] || '';
+  }
 }
 
 export function formatRelativeTime(iso: string): string {

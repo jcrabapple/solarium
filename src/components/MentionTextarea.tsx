@@ -93,6 +93,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [remoteMatches, setRemoteMatches] = useState<Account[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
 
   // In-memory per-session search cache so backspacing or repeated lookups are instant
   const searchCacheRef = useRef<Map<string, Account[]>>(new Map());
@@ -206,6 +207,45 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
 
   const showMenu = Boolean(activeMention && suggestions.length > 0);
 
+  // Anchor popover with `position: fixed` so modal-card or rail overflow never clips suggestions
+  useLayoutEffect(() => {
+    if (!showMenu) {
+      setPopoverStyle(undefined);
+      return;
+    }
+    const updatePosition = () => {
+      const el = elRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vpHeight = vv ? vv.height : window.innerHeight;
+      const vpTop = vv ? vv.offsetTop : 0;
+      const spaceBelow = vpTop + vpHeight - rect.bottom - 10;
+      const spaceAbove = rect.top - vpTop - 10;
+      const openAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(120, Math.min(240, openAbove ? spaceAbove : spaceBelow));
+
+      setPopoverStyle({
+        left: `${Math.max(8, rect.left)}px`,
+        width: `${Math.min(rect.width, window.innerWidth - 16)}px`,
+        maxHeight: `${maxHeight}px`,
+        ...(openAbove
+          ? { bottom: `${Math.max(8, window.innerHeight - rect.top + 4)}px`, top: 'auto' }
+          : { top: `${rect.bottom + 4}px`, bottom: 'auto' }),
+      });
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+    };
+  }, [showMenu, elRef, suggestions.length]);
+
   return (
     <div className="mention-field">
       <textarea
@@ -257,7 +297,13 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
       />
 
       {showMenu && (
-        <ul id={listboxId} role="listbox" className="mention-popover" aria-label="Mention suggestions">
+        <ul
+          id={listboxId}
+          role="listbox"
+          className="mention-popover"
+          style={popoverStyle}
+          aria-label="Mention suggestions"
+        >
           {suggestions.map((cand, idx) => {
             const relLabel =
               cand.following && cand.followedBy

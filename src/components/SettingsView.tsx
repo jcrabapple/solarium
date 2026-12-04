@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Accessibility, Palette, Save, ShieldCheck } from 'lucide-react';
 import type { QuoteApprovalPolicy } from '../api/types';
 import { useApp, type AccentName, type FontScale, type ThemeMode } from '../state/AppContext';
@@ -12,6 +12,18 @@ export const SettingsView: React.FC = () => {
   const [spoilerField, setSpoilerField] = useState(currentAccount?.source?.spoiler_field ?? '');
   const [allowRelays, setAllowRelays] = useState(currentAccount?.source?.allow_relays ?? true);
   const [saving, setSaving] = useState(false);
+
+  // Re-sync when credentials finish loading or the active account changes
+  useEffect(() => {
+    setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
+    setSpoilerField(currentAccount?.source?.spoiler_field ?? '');
+    setAllowRelays(currentAccount?.source?.allow_relays ?? true);
+  }, [
+    currentAccount?.id,
+    currentAccount?.source?.quote_policy,
+    currentAccount?.source?.spoiler_field,
+    currentAccount?.source?.allow_relays,
+  ]);
 
   const handleSaveServerPrefs = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -8,6 +8,7 @@ import {
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
 import { DemoMastodonClient } from '../api/mockClient';
+import { pathToRoute, routeToPath } from '../utils/routing';
 import type {
   Account,
   AuthSession,
@@ -62,7 +63,13 @@ export interface ComposerState {
   open: boolean;
   replyTo?: Status | null;
   quoteStatus?: Status | null;
+  editStatus?: Status | null;
   initialText?: string;
+}
+
+export interface StreamEvent {
+  type: 'update' | 'notification' | 'delete' | 'status.update';
+  payload: unknown;
 }
 
 export interface MentionCandidate {
@@ -123,6 +130,7 @@ interface AppContextValue {
   timelineVersion: number;
   bumpTimeline: () => void;
   refreshSidebarData: () => Promise<void>;
+  subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
 
   lightbox: LightboxState | null;
   openLightbox: (media: MediaAttachment[], index: number) => void;
@@ -197,7 +205,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ...loadStoredJson<Partial<UserPreferences>>(PREFS_KEY, {}),
   }));
 
-  const [route, setRoute] = useState<RouteState>({ view: 'home' });
+  const [route, setRoute] = useState<RouteState>(() => {
+    const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, []);
+    const storedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY);
+    const active = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
+    const authed = active ? active.mode !== 'public' : true;
+    return pathToRoute(window.location.pathname, authed);
+  });
   const [inspectorStack, setInspectorStack] = useState<InspectorTarget[]>([]);
   const [composer, setComposer] = useState<ComposerState>({ open: false });
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
@@ -218,6 +232,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const demoClientRef = useRef<DemoMastodonClient | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
+  const routeRef = useRef<RouteState>(route);
+  routeRef.current = route;
+  const inspectorStackRef = useRef<InspectorTarget[]>(inspectorStack);
+  inspectorStackRef.current = inspectorStack;
+  const ignoringPopRef = useRef(false);
 
   const announce = useCallback((message: string, showToast = true) => {
     setLiveMessage('');
@@ -252,19 +272,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
 
-  // Apply theme, accent, font scale, reduced motion to document root
+  // Apply theme, accent, font scale, reduced motion to document root + listen to OS theme changes
   useEffect(() => {
     const root = document.documentElement;
-    let resolvedTheme = prefs.theme;
-    if (resolvedTheme === 'system') {
-      resolvedTheme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-    }
-    root.dataset.theme = resolvedTheme;
-    root.dataset.accent = prefs.accent;
-    root.dataset.fontScale = prefs.fontScale;
-    root.dataset.reduceMotion = prefs.reduceMotion ? 'true' : 'false';
+    const mql = window.matchMedia('(prefers-color-scheme: light)');
+    const apply = () => {
+      let resolvedTheme = prefs.theme;
+      if (resolvedTheme === 'system') {
+        resolvedTheme = mql.matches ? 'light' : 'dark';
+      }
+      root.dataset.theme = resolvedTheme;
+      root.dataset.accent = prefs.accent;
+      root.dataset.fontScale = prefs.fontScale;
+      root.dataset.reduceMotion = prefs.reduceMotion ? 'true' : 'false';
+    };
+    apply();
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    if (prefs.theme === 'system') {
+      mql.addEventListener('change', apply);
+      return () => mql.removeEventListener('change', apply);
+    }
   }, [prefs]);
+
+  // Keep a single authenticated `user` WebSocket stream for live notifications & Home updates
+  useEffect(() => {
+    if (!client?.connectStream || !client.isAuthenticated) return;
+    return client.connectStream('user', (ev) => {
+      if (ev.type === 'notification') {
+        if (routeRef.current.view !== 'notifications') {
+          setUnreadNotifCount((c) => c + 1);
+        }
+      }
+      for (const listener of userStreamListenersRef.current) {
+        listener(ev);
+      }
+    });
+  }, [client]);
+
+  const subscribeUserStream = useCallback((listener: (ev: StreamEvent) => void) => {
+    userStreamListenersRef.current.add(listener);
+    return () => {
+      userStreamListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Sync clean path URLs & browser Back/Forward (including mobile swipe-back on overlays)
+  useEffect(() => {
+    const hasOAuthParams = new URLSearchParams(window.location.search).has('code');
+    if (!hasOAuthParams && !window.history.state?.solis) {
+      const targetPath = routeToPath(routeRef.current);
+      window.history.replaceState(
+        { solis: true, route: routeRef.current, inspectorStack: [], lightbox: false },
+        '',
+        targetPath,
+      );
+    }
+
+    const onPopState = (ev: PopStateEvent) => {
+      if (ignoringPopRef.current) {
+        ignoringPopRef.current = false;
+        return;
+      }
+      const st = ev.state as {
+        solis?: boolean;
+        route?: RouteState;
+        inspectorStack?: InspectorTarget[];
+        lightbox?: boolean;
+      } | null;
+
+      setMobileMenuOpen(false);
+      setMobileSearchOpen(false);
+      if (st?.solis) {
+        if (st.route) setRoute(st.route);
+        setInspectorStack(Array.isArray(st.inspectorStack) ? st.inspectorStack : []);
+        if (!st.lightbox) setLightbox(null);
+      } else {
+        const authed = sessionMode !== 'public';
+        setRoute(pathToRoute(window.location.pathname, authed));
+        setInspectorStack([]);
+        setLightbox(null);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [sessionMode]);
 
   useEffect(() => {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
@@ -387,6 +479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
         setActiveSessionId(id);
         setRoute({ view: 'home' });
+        window.history.replaceState({ solis: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
         setAuthModalOpen(false);
         announce(`Signed in as @${account.acct} on ${instance}`);
       } catch (err) {
@@ -412,6 +505,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessions((prev) => [...prev.filter((s) => s.id !== session.id), session]);
     setActiveSessionId(session.id);
     setRoute({ view: 'home' });
+    window.history.replaceState({ solis: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
     setInspectorStack([]);
     setAuthModalOpen(false);
     announce('Launched interactive Mastodon 5.0 demo workspace');
@@ -437,6 +531,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
       setActiveSessionId(id);
       setRoute({ view: 'local' });
+      window.history.replaceState({ solis: true, route: { view: 'local' }, inspectorStack: [], lightbox: false }, '', '/local');
       setInspectorStack([]);
       setAuthModalOpen(false);
       announce(`Browsing public timeline on ${instance}`);
@@ -456,7 +551,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!target) return;
       setActiveSessionId(sessionId);
       setInspectorStack([]);
-      setRoute(target.mode === 'public' ? { view: 'local' } : { view: 'home' });
+      const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
+      setRoute(nextRoute);
+      window.history.replaceState(
+        { solis: true, route: nextRoute, inspectorStack: [], lightbox: false },
+        '',
+        routeToPath(nextRoute),
+      );
       announce(`Switched to ${target.account ? `@${target.account.acct}` : target.instance}`);
     },
     [sessions, announce],
@@ -496,8 +597,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRoute(next);
     setMobileMenuOpen(false);
     setMobileSearchOpen(false);
+    setLightbox(null);
     if (next.view === 'notifications') {
       setUnreadNotifCount(0);
+    }
+    const nextPath = routeToPath(next);
+    const currentState = window.history.state as { solis?: boolean; solisOverlay?: string } | null;
+    if (window.location.pathname !== nextPath || currentState?.solisOverlay) {
+      window.history.pushState(
+        { solis: true, route: next, inspectorStack: [], lightbox: false },
+        '',
+        nextPath,
+      );
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -508,16 +619,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setInspectorStack((prev) => {
       const top = prev[prev.length - 1];
       if (top && JSON.stringify(top) === JSON.stringify(target)) return prev;
-      return [...prev, target];
+      const next = [...prev, target];
+      window.history.pushState(
+        {
+          solis: true,
+          solisOverlay: 'inspector',
+          route: routeRef.current,
+          inspectorStack: next,
+          lightbox: false,
+        },
+        '',
+        window.location.pathname,
+      );
+      return next;
     });
   }, []);
 
   const backInspector = useCallback(() => {
+    const currentState = window.history.state as { solisOverlay?: string } | null;
+    if (currentState?.solisOverlay === 'inspector' && inspectorStackRef.current.length > 0) {
+      window.history.back();
+      return;
+    }
     setInspectorStack((prev) => prev.slice(0, -1));
   }, []);
 
   const closeInspector = useCallback(() => {
+    const prevDepth = inspectorStackRef.current.length;
     setInspectorStack([]);
+    const currentState = window.history.state as { solisOverlay?: string } | null;
+    if (currentState?.solisOverlay === 'inspector' && prevDepth > 0) {
+      ignoringPopRef.current = true;
+      window.history.go(-prevDepth);
+    }
   }, []);
 
   const openComposer = useCallback((opts?: Omit<ComposerState, 'open'>) => {
@@ -534,10 +668,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openLightbox = useCallback((media: MediaAttachment[], index: number) => {
     setLightbox({ media, index });
+    window.history.pushState(
+      {
+        solis: true,
+        solisOverlay: 'lightbox',
+        route: routeRef.current,
+        inspectorStack: inspectorStackRef.current,
+        lightbox: true,
+      },
+      '',
+      window.location.pathname,
+    );
   }, []);
 
   const closeLightbox = useCallback(() => {
     setLightbox(null);
+    const currentState = window.history.state as { solisOverlay?: string } | null;
+    if (currentState?.solisOverlay === 'lightbox') {
+      ignoringPopRef.current = true;
+      window.history.back();
+    }
   }, []);
 
   const value: AppContextValue = {
@@ -567,6 +717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     timelineVersion,
     bumpTimeline,
     refreshSidebarData,
+    subscribeUserStream,
     lightbox,
     openLightbox,
     closeLightbox,

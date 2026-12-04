@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookmarkCheck,
@@ -13,6 +13,7 @@ import {
 import type { Status, Tag } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { buildTimelineEntries } from '../utils/timeline';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 
@@ -50,6 +51,11 @@ export const TopicsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const hasLoadedOnceRef = useRef(false);
+  const filterModalRef = useRef<HTMLElement>(null);
+
+  useDialogFocusTrap(filtersOpen, filterModalRef);
 
   // Load followed tags once per session
   useEffect(() => {
@@ -98,6 +104,7 @@ export const TopicsView: React.FC = () => {
         setLoading(false);
         return;
       }
+      const seq = ++loadSeqRef.current;
       if (maxId) setLoadingMore(true);
       else setLoading(true);
       setError(null);
@@ -107,16 +114,21 @@ export const TopicsView: React.FC = () => {
           limit: 30,
           only_media: prefs.onlyMedia ? true : undefined,
         });
+        if (loadSeqRef.current !== seq) return;
+        hasLoadedOnceRef.current = true;
         setStatuses((prev) => {
           if (!maxId) return res;
           const seen = new Set(prev.map((s) => s.id));
           return [...prev, ...res.filter((s) => !seen.has(s.id))];
         });
       } catch (err) {
+        if (loadSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : 'Unable to load topics timeline');
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (loadSeqRef.current === seq) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,8 +136,17 @@ export const TopicsView: React.FC = () => {
   );
 
   useEffect(() => {
-    void loadStatuses();
-  }, [loadStatuses, timelineVersion]);
+    if (!tagsLoaded) return;
+    const delay = filtersOpen && hasLoadedOnceRef.current ? 300 : 0;
+    if (delay === 0) {
+      void loadStatuses();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadStatuses();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [loadStatuses, timelineVersion, tagsLoaded, filtersOpen]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -293,8 +314,10 @@ export const TopicsView: React.FC = () => {
           onClick={() => setFiltersOpen(false)}
         >
           <section
+            ref={filterModalRef}
             id="topics-filter-panel"
             className="modal-card composer-card"
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
           >
@@ -555,6 +578,14 @@ export const TopicsView: React.FC = () => {
                 status={entry.status}
                 topicTags={topicTagsById.get((entry.status.reblog ?? entry.status).id)}
                 onStatusChange={handleUpdate}
+                onStatusDelete={(id) =>
+                  setStatuses((prev) => prev.filter((s) => s.id !== id && s.reblog?.id !== id))
+                }
+                onAccountHidden={(accountId) =>
+                  setStatuses((prev) =>
+                    prev.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+                  )
+                }
               />
             );
           })}

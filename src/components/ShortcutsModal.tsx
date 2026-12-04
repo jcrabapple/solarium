@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
   { key: 'j / k', desc: 'Move focus down / up through timeline posts' },
@@ -17,6 +18,10 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
 
 export const ShortcutsModal: React.FC = () => {
   const { shortcutsOpen, setShortcutsOpen } = useApp();
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useDialogFocusTrap(shortcutsOpen, cardRef);
+
   if (!shortcutsOpen) return null;
 
   return (
@@ -27,7 +32,13 @@ export const ShortcutsModal: React.FC = () => {
       aria-labelledby="shortcuts-title"
       onClick={() => setShortcutsOpen(false)}
     >
-      <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={cardRef}
+        className="modal-card"
+        style={{ maxWidth: 480 }}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <h2 id="shortcuts-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             Keyboard Shortcuts

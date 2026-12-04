@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
 import type { Poll } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { AccountName } from './RichText';
 
 interface PollCardProps {
   poll: Poll;
@@ -52,8 +53,8 @@ export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
               <div key={idx} className="poll-result-row">
                 <div className="poll-result-bar" style={{ width: `${pct}%` }} aria-hidden="true" />
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: isOwn ? 700 : 500 }}>
-                  {isOwn && <CheckCircle2 size={15} color="var(--accent)" aria-label="Your vote" />}
-                  {opt.title}
+                  {isOwn && <CheckCircle2 size={15} color="var(--accent-text)" aria-label="Your vote" />}
+                  <AccountName name={opt.title} emojis={poll.emojis} />
                 </span>
                 <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
               </div>
@@ -62,26 +63,34 @@ export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
         </div>
       ) : (
         <form onSubmit={handleVote} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          {poll.options.map((opt, idx) => {
-            const picked = selected.includes(idx);
-            return (
-              <button
-                key={idx}
-                type="button"
-                role={poll.multiple ? 'checkbox' : 'radio'}
-                aria-checked={picked}
-                className={`poll-option-btn ${picked ? 'is-picked' : ''}`}
-                onClick={() => toggleChoice(idx)}
-              >
-                {picked ? (
-                  <CheckCircle2 size={16} color="var(--accent)" aria-hidden="true" />
-                ) : (
-                  <Circle size={16} color="var(--text-muted)" aria-hidden="true" />
-                )}
-                <span>{opt.title}</span>
-              </button>
-            );
-          })}
+          <div
+            role={poll.multiple ? 'group' : 'radiogroup'}
+            aria-label={poll.multiple ? 'Poll options (choose one or more)' : 'Poll options'}
+            style={{ display: 'flex', flexDirection: 'column', gap: 7 }}
+          >
+            {poll.options.map((opt, idx) => {
+              const picked = selected.includes(idx);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  role={poll.multiple ? 'checkbox' : 'radio'}
+                  aria-checked={picked}
+                  className={`poll-option-btn ${picked ? 'is-picked' : ''}`}
+                  onClick={() => toggleChoice(idx)}
+                >
+                  {picked ? (
+                    <CheckCircle2 size={16} color="var(--accent-text)" aria-hidden="true" />
+                  ) : (
+                    <Circle size={16} color="var(--text-muted)" aria-hidden="true" />
+                  )}
+                  <span>
+                    <AccountName name={opt.title} emojis={poll.emojis} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
             <button
               type="submit"

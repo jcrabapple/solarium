@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import type { Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { buildTimelineEntries, matchesTimelineFilters } from '../utils/timeline';
@@ -24,18 +24,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     inspector,
     openInspector,
     openComposer,
+    subscribeUserStream,
     announce,
   } = useApp();
 
   const [statuses, setStatuses] = useState<Status[]>([]);
+  const [nextMaxId, setNextMaxId] = useState<string | null>(null);
   const [queuedNew, setQueuedNew] = useState<Status[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
+  const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
+  const [tagBusy, setTagBusy] = useState(false);
 
   const statusesRef = useRef<Status[]>([]);
   statusesRef.current = statuses;
+  const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const filterOptsRef = useRef({
     hideBoosts: prefs.hideBoosts,
     hideReplies: prefs.hideReplies,
@@ -57,7 +62,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       else setLoading(true);
       setError(null);
       try {
-        const res = await client.getTimeline(kind, {
+        const page = await client.getTimelinePage(kind, {
           max_id: maxId,
           listId,
           tag,
@@ -66,7 +71,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           exclude_replies: serverExcludeReplies ? true : undefined,
           only_media: prefs.onlyMedia ? true : undefined,
         });
-        setStatuses((prev) => (maxId ? [...prev, ...res] : res));
+        setNextMaxId(page.nextMaxId);
+        setStatuses((prev) => {
+          if (!maxId) return page.items;
+          const seen = new Set(prev.map((s) => s.id));
+          return [...prev, ...page.items.filter((s) => !seen.has(s.id))];
+        });
         if (!maxId) {
           setQueuedNew([]);
           setKbdSelectedId(null);
@@ -85,12 +95,44 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     void load();
   }, [load, timelineVersion]);
 
-  // Live streaming for Home / Local / Federated on real servers
+  // Load follow state when viewing a #hashtag timeline
   useEffect(() => {
-    if (!client?.connectStream) return;
-    if (kind !== 'home' && kind !== 'local' && kind !== 'federated') return;
-    const stream = kind === 'home' ? 'user' : kind === 'local' ? 'public:local' : 'public';
-    return client.connectStream(stream, (ev) => {
+    if (kind !== 'tag' || !tag || !client?.isAuthenticated) {
+      setTagFollowing(null);
+      return;
+    }
+    let cancelled = false;
+    void client
+      .getTag(tag)
+      .then((info) => {
+        if (!cancelled) setTagFollowing(Boolean(info?.following));
+      })
+      .catch(() => {
+        if (!cancelled) setTagFollowing(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, kind, tag]);
+
+  const handleToggleFollowTag = async () => {
+    if (!client?.isAuthenticated || !tag || tagBusy) return;
+    const nextState = !tagFollowing;
+    setTagBusy(true);
+    try {
+      const updated = await client.followTag(tag, nextState);
+      setTagFollowing(Boolean(updated.following ?? nextState));
+      announce(nextState ? `Followed #${tag}` : `Unfollowed #${tag}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : `Could not update #${tag}`);
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  // Live streaming for Home (shared user stream) / Local / Federated on real servers
+  useEffect(() => {
+    const handleEvent = (ev: { type: 'update' | 'notification' | 'delete' | 'status.update'; payload: unknown }) => {
       if (ev.type === 'update') {
         const incoming = ev.payload as Status;
         if (!matchesTimelineFilters(incoming, filterOptsRef.current)) return;
@@ -108,11 +150,19 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         );
       } else if (ev.type === 'delete') {
         const deletedId = String(ev.payload);
-        setStatuses((prev) => prev.filter((s) => s.id !== deletedId));
+        setStatuses((prev) => prev.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId));
         setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
       }
-    });
-  }, [client, kind]);
+    };
+
+    if (kind === 'home') {
+      return subscribeUserStream(handleEvent);
+    }
+    if (!client?.connectStream) return;
+    if (kind !== 'local' && kind !== 'federated') return;
+    const stream = kind === 'local' ? 'public:local' : 'public';
+    return client.connectStream(stream, handleEvent);
+  }, [client, kind, subscribeUserStream]);
 
   const entries = useMemo(
     () =>
@@ -151,21 +201,31 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       if (e.key === 'j') {
         e.preventDefault();
         const nextIdx = Math.min(selectableStatuses.length - 1, currentIdx + 1);
-        setKbdSelectedId(selectableStatuses[nextIdx]?.id ?? null);
+        const nextId = selectableStatuses[nextIdx]?.id ?? null;
+        setKbdSelectedId(nextId);
+        if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } else if (e.key === 'k') {
         e.preventDefault();
         const nextIdx = Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
-        setKbdSelectedId(selectableStatuses[nextIdx]?.id ?? null);
+        const nextId = selectableStatuses[nextIdx]?.id ?? null;
+        setKbdSelectedId(nextId);
+        if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
         const st = selectableStatuses[currentIdx];
         const actual = st.reblog ?? st;
+        const canBoost = actual.visibility !== 'direct' && actual.visibility !== 'private';
+        const canQuote =
+          capabilities.quoteAuthoring &&
+          actual.quote_approval?.current_user !== 'denied' &&
+          actual.visibility !== 'private' &&
+          actual.visibility !== 'direct';
         if (e.key === 'Enter' || e.key === 'o') {
           e.preventDefault();
           openInspector({ kind: 'thread', statusId: actual.id });
         } else if (e.key === 'r' && client?.isAuthenticated) {
           e.preventDefault();
           openComposer({ replyTo: actual });
-        } else if (e.key === 'q' && client?.isAuthenticated && capabilities.quoteAuthoring) {
+        } else if (e.key === 'q' && client?.isAuthenticated && canQuote) {
           e.preventDefault();
           openComposer({ quoteStatus: actual });
         } else if (e.key === 'f' && client?.isAuthenticated) {
@@ -178,15 +238,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
             );
             announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
           });
-        } else if (e.key === 'b' && client?.isAuthenticated) {
+        } else if (e.key === 'b' && client?.isAuthenticated && canBoost) {
           e.preventDefault();
           void client.reblogStatus(actual.id, !actual.reblogged).then((updated) => {
+            const unwrapped = updated.reblog ?? updated;
             setStatuses((prev) =>
               prev.map((s) =>
-                s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
+                s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
               ),
             );
-            announce(updated.reblogged ? 'Boosted post' : 'Unboosted post');
+            announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
           });
         }
       }
@@ -244,16 +305,29 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           <h1 className="center-header-title">{title}</h1>
           {subtitle && <div className="center-header-subtitle">{subtitle}</div>}
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => void load()}
-          disabled={loading}
-          aria-label="Refresh timeline"
-        >
-          <RefreshCw size={14} aria-hidden="true" />
-          Refresh
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {kind === 'tag' && tag && client?.isAuthenticated && tagFollowing !== null && (
+            <button
+              type="button"
+              className={`btn btn-sm ${tagFollowing ? '' : 'btn-primary'}`}
+              disabled={tagBusy}
+              onClick={() => void handleToggleFollowTag()}
+            >
+              {tagFollowing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+              {tagFollowing ? 'Following' : 'Follow'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label="Refresh timeline"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </header>
 
       {/* Mastodon 5.0 AccountState warning banner */}
@@ -324,6 +398,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
                 ),
               );
             };
+            const handleDelete = (deletedId: string) => {
+              setStatuses((prev) => prev.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId));
+            };
+            const handleHideAccount = (accountId: string) => {
+              setStatuses((prev) =>
+                prev.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+              );
+            };
             if (entry.type === 'boosts-carousel') {
               return <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />;
             }
@@ -332,25 +414,34 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
               entry.status.id === kbdSelectedId ||
               (inspector?.kind === 'thread' && inspector.statusId === actualId);
             return (
-              <StatusCard
+              <div
                 key={entry.key}
-                status={entry.status}
-                selected={isHighlighted}
-                onSelect={() => setKbdSelectedId(null)}
-                onStatusChange={handleUpdate}
-              />
+                ref={(el) => {
+                  if (el) cardRefs.current.set(entry.status.id, el);
+                  else cardRefs.current.delete(entry.status.id);
+                }}
+              >
+                <StatusCard
+                  status={entry.status}
+                  selected={isHighlighted}
+                  onSelect={() => setKbdSelectedId(null)}
+                  onStatusChange={handleUpdate}
+                  onStatusDelete={handleDelete}
+                  onAccountHidden={handleHideAccount}
+                />
+              </div>
             );
           })}
         </div>
       )}
 
-      {!loading && statuses.length >= 15 && (
+      {!loading && nextMaxId && (
         <div style={{ padding: 20, textAlign: 'center' }}>
           <button
             type="button"
             className="btn"
             disabled={loadingMore}
-            onClick={() => void load(statuses[statuses.length - 1]?.id)}
+            onClick={() => void load(nextMaxId)}
           >
             {loadingMore ? 'Loading older posts…' : 'Load older posts'}
           </button>

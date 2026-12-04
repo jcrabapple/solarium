@@ -1,10 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 export const MediaLightbox: React.FC = () => {
   const { lightbox, closeLightbox } = useApp();
   const [idx, setIdx] = useState(0);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const touchStartXRef = useRef<number | null>(null);
+
+  useDialogFocusTrap(Boolean(lightbox), shellRef);
 
   useEffect(() => {
     if (lightbox) setIdx(lightbox.index);
@@ -27,6 +32,9 @@ export const MediaLightbox: React.FC = () => {
   const item = lightbox.media[idx];
   if (!item) return null;
 
+  const goPrev = () => setIdx((i) => (i - 1 + lightbox.media.length) % lightbox.media.length);
+  const goNext = () => setIdx((i) => (i + 1) % lightbox.media.length);
+
   return (
     <div
       className="modal-backdrop"
@@ -36,32 +44,40 @@ export const MediaLightbox: React.FC = () => {
       onClick={closeLightbox}
     >
       <div
-        style={{
-          maxWidth: '92vw',
-          maxHeight: '92vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 12,
-        }}
+        ref={shellRef}
+        className="lightbox-shell"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          touchStartXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (touchStartXRef.current === null || lightbox.media.length <= 1) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+          const delta = endX - touchStartXRef.current;
+          touchStartXRef.current = null;
+          if (Math.abs(delta) > 45) {
+            if (delta < 0) goNext();
+            else goPrev();
+          }
+        }}
       >
         <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ color: '#fff', fontSize: '0.86rem', fontWeight: 600 }}>
             {idx + 1} / {lightbox.media.length}
           </span>
-          <button type="button" className="btn btn-icon" aria-label="Close media viewer" onClick={closeLightbox}>
+          <button type="button" className="btn btn-icon lightbox-nav-btn" aria-label="Close media viewer" onClick={closeLightbox}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div className="lightbox-stage">
           {lightbox.media.length > 1 && (
             <button
               type="button"
-              className="btn btn-icon"
+              className="btn btn-icon lightbox-nav-btn lightbox-nav-prev"
               aria-label="Previous image"
-              onClick={() => setIdx((i) => (i - 1 + lightbox.media.length) % lightbox.media.length)}
+              onClick={goPrev}
             >
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
@@ -69,14 +85,14 @@ export const MediaLightbox: React.FC = () => {
           <img
             src={item.url}
             alt={item.description || 'Expanded media'}
-            style={{ maxWidth: '80vw', maxHeight: '72vh', borderRadius: 12, objectFit: 'contain' }}
+            className="lightbox-img"
           />
           {lightbox.media.length > 1 && (
             <button
               type="button"
-              className="btn btn-icon"
+              className="btn btn-icon lightbox-nav-btn lightbox-nav-next"
               aria-label="Next image"
-              onClick={() => setIdx((i) => (i + 1) % lightbox.media.length)}
+              onClick={goNext}
             >
               <ChevronRight size={18} aria-hidden="true" />
             </button>

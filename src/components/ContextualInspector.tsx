@@ -19,7 +19,7 @@ import { useApp } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
 import { buildDescendantTree, type ThreadNode } from '../utils/thread';
 import { StatusCard } from './StatusCard';
-import { RichText } from './RichText';
+import { AccountName, RichText } from './RichText';
 
 export const ContextualInspector: React.FC = () => {
   const {
@@ -152,6 +152,8 @@ export const ContextualInspector: React.FC = () => {
     }
   };
 
+  const maxVisualDepth = typeof window !== 'undefined' && window.innerWidth <= 600 ? 3 : 4;
+
   const renderBranch = (nodes: ThreadNode[], visualDepth: number): React.ReactNode =>
     nodes.map((node) => {
       const isCollapsed = collapsedIds.has(node.status.id);
@@ -159,7 +161,7 @@ export const ContextualInspector: React.FC = () => {
       const parentAcc = node.parent?.account;
       const parentIsOp = Boolean(opAccountId && parentAcc?.id === opAccountId);
       const parentName = parentAcc ? parentAcc.display_name || `@${parentAcc.username}` : null;
-      const nextVisualDepth = node.isSelfContinuation ? visualDepth : Math.min(visualDepth + 1, 4);
+      const nextVisualDepth = node.isSelfContinuation ? visualDepth : Math.min(visualDepth + 1, maxVisualDepth);
       const colorLevel = ((visualDepth - 1) % 4) + 1;
 
       return (
@@ -380,7 +382,9 @@ export const ContextualInspector: React.FC = () => {
                   </button>
                 )}
               </div>
-              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{profileAcc.display_name || profileAcc.username}</div>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
+                <AccountName name={profileAcc.display_name || profileAcc.username} emojis={profileAcc.emojis} />
+              </div>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>@{profileAcc.acct}</div>
               <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                 <RichText html={profileAcc.note} emojis={profileAcc.emojis} />
@@ -462,7 +466,9 @@ export const ContextualInspector: React.FC = () => {
                 >
                   <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{acc.display_name || acc.username}</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                      <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                    </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
                   </div>
                 </button>
