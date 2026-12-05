@@ -102,6 +102,12 @@ export interface IMastodonClient {
   setNotificationMarker(lastReadId: string): Promise<void>;
 
   getLists(): Promise<List[]>;
+  createList(data: {
+    title: string;
+    replies_policy?: 'followed' | 'list' | 'none';
+    exclusive?: boolean;
+  }): Promise<List>;
+  deleteList(id: string): Promise<void>;
   getCollections(accountId?: string): Promise<Collection[]>;
   getInCollections(accountId: string): Promise<Collection[]>;
   getCollection(id: string): Promise<CollectionWithAccounts>;
@@ -749,6 +755,21 @@ export class RestMastodonClient implements IMastodonClient {
     } catch {
       return [];
     }
+  }
+
+  createList(data: {
+    title: string;
+    replies_policy?: 'followed' | 'list' | 'none';
+    exclusive?: boolean;
+  }): Promise<List> {
+    return this.request<List>('/api/v1/lists', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteList(id: string): Promise<void> {
+    await this.request(`/api/v1/lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   async getTag(name: string): Promise<Tag | null> {

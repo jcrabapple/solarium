@@ -9,6 +9,7 @@ import { NotificationsView } from './components/NotificationsView';
 import { TopicsView } from './components/TopicsView';
 import { ProfileView } from './components/ProfileView';
 import { ExploreView } from './components/ExploreView';
+import { ListsView } from './components/ListsView';
 import { SettingsView } from './components/SettingsView';
 import { ComposerModal } from './components/ComposerModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -19,6 +20,7 @@ const SolisWorkspace: React.FC = () => {
   const {
     activeSession,
     currentAccount,
+    lists,
     unreadNotifCount,
     route,
     navigate,
@@ -115,8 +117,12 @@ const SolisWorkspace: React.FC = () => {
         return <TimelineView kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
         return <TimelineView kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
-      case 'list':
-        return <TimelineView kind="list" listId={route.listId} title={route.title || 'List'} subtitle="Curated list timeline" />;
+      case 'lists':
+        return <ListsView />;
+      case 'list': {
+        const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
+        return <TimelineView kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
+      }
       case 'tag':
         return <TimelineView kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':

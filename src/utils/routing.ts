@@ -65,7 +65,7 @@ export function pathToRoute(pathname: string, authed: boolean): RouteState {
       return authed ? { view: 'favourites' } : { view: 'local' };
     case 'lists':
       if (second) return { view: 'list', listId: safeDecode(second) };
-      return authed ? { view: 'home' } : { view: 'local' };
+      return authed ? { view: 'lists' } : { view: 'local' };
     case 'tags':
       if (second) return { view: 'tag', tag: safeDecode(second) };
       return { view: 'explore' };

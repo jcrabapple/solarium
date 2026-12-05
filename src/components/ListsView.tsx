@@ -1,0 +1,299 @@
+import React, { useMemo, useState } from 'react';
+import { FolderHeart, List as ListIcon, Plus, Search, Trash2, Users } from 'lucide-react';
+import type { List } from '../api/types';
+import { useApp } from '../state/AppContext';
+
+const REPLIES_LABELS: Record<List['replies_policy'], string> = {
+  list: 'Replies within list',
+  followed: 'Replies to followed',
+  none: 'No replies',
+};
+
+export const ListsView: React.FC = () => {
+  const {
+    client,
+    lists,
+    collections,
+    capabilities,
+    navigate,
+    openInspector,
+    refreshSidebarData,
+    announce,
+  } = useApp();
+
+  const [filter, setFilter] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState('');
+  const [repliesPolicy, setRepliesPolicy] = useState<List['replies_policy']>('list');
+  const [exclusive, setExclusive] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const q = filter.trim().toLowerCase();
+
+  const filteredLists = useMemo(
+    () => (q ? lists.filter((l) => l.title.toLowerCase().includes(q)) : lists),
+    [lists, q],
+  );
+
+  const filteredCollections = useMemo(
+    () =>
+      q
+        ? collections.filter(
+            (c) =>
+              c.name.toLowerCase().includes(q) ||
+              (c.description ?? '').toLowerCase().includes(q),
+          )
+        : collections,
+    [collections, q],
+  );
+
+  const handleCreateList = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client?.isAuthenticated || !title.trim()) return;
+    setSaving(true);
+    try {
+      const created = await client.createList({
+        title: title.trim(),
+        replies_policy: repliesPolicy,
+        exclusive,
+      });
+      setTitle('');
+      setRepliesPolicy('list');
+      setExclusive(false);
+      setCreating(false);
+      await refreshSidebarData();
+      announce(`Created list “${created.title}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to create list');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteList = async (list: List) => {
+    if (!client?.isAuthenticated) return;
+    if (!window.confirm(`Delete list “${list.title}”?`)) return;
+    try {
+      await client.deleteList(list.id);
+      await refreshSidebarData();
+      announce(`Deleted list “${list.title}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to delete list');
+    }
+  };
+
+  const totalCount = lists.length + collections.length;
+
+  return (
+    <div>
+      <header className="center-header">
+        <div>
+          <h1 className="center-header-title">
+            <ListIcon size={20} color="var(--accent-text)" aria-hidden="true" />
+            Spaces &amp; Lists
+          </h1>
+          <div className="center-header-subtitle">
+            {lists.length} {lists.length === 1 ? 'list' : 'lists'}
+            {collections.length > 0
+              ? ` • ${collections.length} ${collections.length === 1 ? 'collection' : 'collections'}`
+              : ''}
+          </div>
+        </div>
+        {client?.isAuthenticated && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setCreating((v) => !v)}
+          >
+            <Plus size={14} aria-hidden="true" />
+            New List
+          </button>
+        )}
+      </header>
+
+      {creating && (
+        <form
+          onSubmit={handleCreateList}
+          className="collection-card"
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Create a new List</h2>
+          <div>
+            <label htmlFor="list-title-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+              List name
+            </label>
+            <input
+              id="list-title-input"
+              type="text"
+              className="input"
+              required
+              placeholder="e.g. Close Friends, Tech News, Photography…"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div>
+              <label htmlFor="list-replies-policy" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Show replies to
+              </label>
+              <select
+                id="list-replies-policy"
+                className="select"
+                style={{ width: 'auto' }}
+                value={repliesPolicy}
+                onChange={(e) => setRepliesPolicy(e.target.value as List['replies_policy'])}
+              >
+                <option value="list">Members of the list</option>
+                <option value="followed">Any followed user</option>
+                <option value="none">No one</option>
+              </select>
+            </div>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', marginTop: 18 }}>
+              <input
+                type="checkbox"
+                checked={exclusive}
+                onChange={(e) => setExclusive(e.target.checked)}
+              />
+              Hide list members from Home timeline (Exclusive)
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || saving}>
+              {saving ? 'Creating…' : 'Create List'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {totalCount >= 5 && (
+        <div style={{ padding: '14px 20px 2px' }}>
+          <div className="search-box">
+            <Search size={15} aria-hidden="true" />
+            <label htmlFor="spaces-filter-input" className="sr-only">
+              Filter lists and collections
+            </label>
+            <input
+              id="spaces-filter-input"
+              type="search"
+              className="input"
+              placeholder="Filter lists and collections…"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
+      <div style={{ padding: '14px 20px 24px', display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <section aria-label="Lists">
+          <h2 className="rail-section-title" style={{ marginBottom: 10 }}>
+            <span>Lists ({filteredLists.length})</span>
+          </h2>
+          {filteredLists.length === 0 ? (
+            <div className="empty-state" style={{ padding: '24px 12px' }}>
+              {lists.length === 0
+                ? 'You don’t have any lists yet. Create one to group favorite accounts into dedicated timelines.'
+                : 'No lists match your filter.'}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {filteredLists.map((list) => (
+                <div key={list.id} className="profile-field-row" style={{ gap: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      flex: 1,
+                      minWidth: 0,
+                      textAlign: 'left',
+                      padding: '2px 0',
+                    }}
+                  >
+                    <ListIcon size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+                        {list.title}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
+                        <span className="cap-chip">{REPLIES_LABELS[list.replies_policy] ?? list.replies_policy}</span>
+                        {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
+                      </div>
+                    </div>
+                  </button>
+                  {client?.isAuthenticated && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`Delete list ${list.title}`}
+                      onClick={() => void handleDeleteList(list)}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {(collections.length > 0 || capabilities.collections) && (
+          <section aria-label="Collections">
+            <h2 className="rail-section-title" style={{ marginBottom: 10 }}>
+              <span>Collections ({filteredCollections.length})</span>
+            </h2>
+            {filteredCollections.length === 0 ? (
+              <div className="empty-state" style={{ padding: '24px 12px' }}>
+                {collections.length === 0
+                  ? 'No collections yet. You can create and manage collections in Explore → Collections.'
+                  : 'No collections match your filter.'}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {filteredCollections.map((col) => (
+                  <div key={col.id} className="profile-field-row" style={{ gap: 10 }}>
+                    <button
+                      type="button"
+                      onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: 'left',
+                        padding: '2px 0',
+                      }}
+                    >
+                      <FolderHeart size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+                          {col.name}
+                        </div>
+                        {col.description && (
+                          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {col.description}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                      <Users size={13} aria-hidden="true" />
+                      {col.items_count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+};

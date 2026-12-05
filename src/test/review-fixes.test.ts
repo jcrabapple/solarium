@@ -50,6 +50,7 @@ describe('Code review utility & API fixes', () => {
 
     expect(pathToRoute('/', true)).toEqual({ view: 'home' });
     expect(pathToRoute('/', false)).toEqual({ view: 'local' });
+    expect(pathToRoute('/lists', true)).toEqual({ view: 'lists' });
     expect(pathToRoute('/tags/Mastodon5', true)).toEqual({ view: 'tag', tag: 'Mastodon5' });
     expect(pathToRoute('/profile/elena', true)).toEqual({ view: 'profile', accountId: 'elena' });
     expect(pathToRoute('/settings', false)).toEqual({ view: 'settings' });

@@ -300,6 +300,28 @@ export const LeftRail: React.FC = () => {
                   </span>
                 </button>
               ))}
+              <button
+                type="button"
+                className="nav-item-btn"
+                style={{
+                  padding: '6px 9px',
+                  fontSize: '0.82rem',
+                  color: 'var(--accent-text)',
+                  fontWeight: 600,
+                  marginTop: 2,
+                  borderTop: '1px solid var(--border-subtle)',
+                  borderRadius: '0 0 var(--radius-xs) var(--radius-xs)',
+                }}
+                aria-current={route.view === 'lists' ? 'page' : undefined}
+                onClick={() => navigate({ view: 'lists' })}
+              >
+                <span>
+                  {lists.length > 6 || collections.length > 4
+                    ? `See all (${lists.length + collections.length})…`
+                    : 'See all Spaces…'}
+                </span>
+                <ChevronRight size={14} style={{ marginLeft: 'auto' }} aria-hidden="true" />
+              </button>
             </div>
           )}
         </section>

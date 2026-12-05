@@ -1357,6 +1357,25 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(this.data.lists);
   }
 
+  async createList(data: {
+    title: string;
+    replies_policy?: 'followed' | 'list' | 'none';
+    exclusive?: boolean;
+  }): Promise<List> {
+    const created: List = {
+      id: `list-${Date.now()}`,
+      title: data.title,
+      replies_policy: data.replies_policy ?? 'list',
+      exclusive: Boolean(data.exclusive),
+    };
+    this.data.lists.unshift(created);
+    return structuredClone(created);
+  }
+
+  async deleteList(id: string): Promise<void> {
+    this.data.lists = this.data.lists.filter((l) => l.id !== id);
+  }
+
   async getTag(name: string): Promise<Tag | null> {
     const clean = name.trim().replace(/^#/, '');
     const lower = clean.toLowerCase();
