@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, FolderHeart, Pin, ShieldBan, UserCheck, UserPlus, VolumeX } from 'lucide-react';
+import { CheckCircle2, FolderHeart, Mail, Pin, ShieldBan, UserCheck, UserPlus, VolumeX } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -12,7 +12,7 @@ interface ProfileViewProps {
 type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
-  const { client, currentAccount, openInspector, announce } = useApp();
+  const { client, currentAccount, openInspector, openComposer, announce } = useApp();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -136,6 +136,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               >
                 {rel.following ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
                 {rel.following ? 'Following' : 'Follow'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                title={`Send private message to @${account.acct}`}
+                aria-label={`Send private message to @${account.username}`}
+                onClick={() => openComposer({ directTo: account, initialVisibility: 'direct' })}
+              >
+                <Mail size={14} aria-hidden="true" />
+                Message
               </button>
               <button
                 type="button"

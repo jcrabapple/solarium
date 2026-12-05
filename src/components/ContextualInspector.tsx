@@ -8,6 +8,7 @@ import {
   FolderHeart,
   History,
   Image as ImageIcon,
+  Mail,
   Maximize2,
   MessageCircle,
   UserCheck,
@@ -24,6 +25,7 @@ import { AccountName, RichText } from './RichText';
 export const ContextualInspector: React.FC = () => {
   const {
     client,
+    currentAccount,
     inspector,
     inspectorHistory,
     backInspector,
@@ -371,15 +373,26 @@ export const ContextualInspector: React.FC = () => {
                   className="avatar"
                   style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
                 />
-                {profileRel && client?.isAuthenticated && (
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${profileRel.following ? '' : 'btn-primary'}`}
-                    onClick={handleToggleFollow}
-                  >
-                    {profileRel.following ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
-                    {profileRel.following ? 'Following' : 'Follow'}
-                  </button>
+                {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${profileRel.following ? '' : 'btn-primary'}`}
+                      onClick={handleToggleFollow}
+                    >
+                      {profileRel.following ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
+                      {profileRel.following ? 'Following' : 'Follow'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon"
+                      title={`Send private message to @${profileAcc.acct}`}
+                      aria-label={`Send private message to @${profileAcc.username}`}
+                      onClick={() => openComposer({ directTo: profileAcc, initialVisibility: 'direct' })}
+                    >
+                      <Mail size={14} aria-hidden="true" />
+                    </button>
+                  </div>
                 )}
               </div>
               <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>

@@ -19,6 +19,7 @@ import type {
   MastodonCapabilities,
   MediaAttachment,
   Status,
+  Visibility,
 } from '../api/types';
 
 export type ThemeMode = 'system' | 'light' | 'dark' | 'high-contrast';
@@ -64,6 +65,8 @@ export interface ComposerState {
   replyTo?: Status | null;
   quoteStatus?: Status | null;
   editStatus?: Status | null;
+  directTo?: Account | null;
+  initialVisibility?: Visibility;
   initialText?: string;
 }
 

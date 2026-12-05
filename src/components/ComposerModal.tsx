@@ -4,6 +4,7 @@ import {
   BarChart2,
   Film,
   Image as ImageIcon,
+  Mail,
   Quote,
   Save,
   Send,
@@ -184,13 +185,21 @@ export const ComposerModal: React.FC = () => {
           if (m.acct.toLowerCase() !== myAcct) addHandle(m.acct);
         }
         mentionPrefix = `${handles.join(' ')} `;
+      } else if (composer.directTo) {
+        mentionPrefix = `@${composer.directTo.acct} `;
       }
       const startText = composer.initialText ?? mentionPrefix;
       const startSpoiler = composer.replyTo?.spoiler_text ?? '';
       setText(startText);
       setSpoilerText(startSpoiler);
       setShowCW(Boolean(startSpoiler));
-      setVisibility(composer.replyTo?.visibility ?? currentAccount?.source?.privacy ?? 'public');
+      setVisibility(
+        composer.initialVisibility ??
+          (composer.directTo ? 'direct' : undefined) ??
+          composer.replyTo?.visibility ??
+          currentAccount?.source?.privacy ??
+          'public',
+      );
       setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
       setMedia([]);
       setShowPoll(false);
@@ -289,7 +298,15 @@ export const ComposerModal: React.FC = () => {
       });
       bumpTimeline();
       closeComposer();
-      announce(composer.quoteStatus ? 'Quote post published' : composer.replyTo ? 'Reply published' : 'Post published');
+      announce(
+        visibility === 'direct'
+          ? 'Private message sent'
+          : composer.quoteStatus
+            ? 'Quote post published'
+            : composer.replyTo
+              ? 'Reply published'
+              : 'Post published',
+      );
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Could not publish post');
     } finally {
@@ -324,16 +341,38 @@ export const ComposerModal: React.FC = () => {
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
               ? 'Edit Post'
-              : composer.quoteStatus
-                ? 'Quote Post'
-                : composer.replyTo
-                  ? `Reply to @${composer.replyTo.account.username}`
-                  : 'New Post'}
+              : composer.directTo
+                ? `Private Message to @${composer.directTo.username}`
+                : composer.quoteStatus
+                  ? 'Quote Post'
+                  : composer.replyTo
+                    ? `Reply to @${composer.replyTo.account.username}`
+                    : 'New Post'}
           </h2>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={attemptClose}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
+
+        {visibility === 'direct' && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 11px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--accent-soft)',
+              color: 'var(--accent-text)',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              marginBottom: 12,
+            }}
+          >
+            <Mail size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span>Private message — visible only to the @accounts mentioned in this post.</span>
+          </div>
+        )}
 
         {composer.replyTo && (
           <div
