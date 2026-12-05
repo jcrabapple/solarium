@@ -13,9 +13,9 @@
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.14);
   --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.28);
 
-  --rail-left-w: 268px;
-  --center-w: 650px;
-  --rail-right-w: 356px;
+  --rail-left-w: 252px;
+  --center-w: 600px;
+  --rail-right-w: 440px;
 
   --text-scale: 1;
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
