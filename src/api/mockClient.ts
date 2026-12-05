@@ -1088,6 +1088,152 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
   }
 
+  private demoRemoteStatuses(): Map<string, Status> {
+    const remotePart2: Status = {
+      id: 'remote-typo-1012',
+      created_at: minutesAgo(8),
+      in_reply_to_id: '101',
+      in_reply_to_account_id: 'elena',
+      sensitive: false,
+      spoiler_text: '',
+      visibility: 'public',
+      language: 'en',
+      uri: 'https://typo.social/users/elena/statuses/1012',
+      url: 'https://typo.social/@elena/1012',
+      replies_count: 1,
+      reblogs_count: 8,
+      favourites_count: 39,
+      edited_at: null,
+      content:
+        '<p>Part 2: The second win is keeping typography consistent across both the timeline and the thread rail — line height around 1.55, generous paragraph spacing, and clear OP badges so long threads stay effortless to scan.</p>',
+      reblog: null,
+      account: { ...ACCOUNTS.elena, acct: 'elena' },
+      media_attachments: [],
+      mentions: [],
+      tags: [{ name: 'Design', url: '#tag-design' }],
+      emojis: [],
+      card: null,
+      poll: null,
+    };
+
+    const remotePart3: Status = {
+      id: 'remote-typo-1013',
+      created_at: minutesAgo(7),
+      in_reply_to_id: 'remote-typo-1012',
+      in_reply_to_account_id: 'elena',
+      sensitive: false,
+      spoiler_text: '',
+      visibility: 'public',
+      language: 'en',
+      uri: 'https://typo.social/users/elena/statuses/1013',
+      url: 'https://typo.social/@elena/1013',
+      replies_count: 0,
+      reblogs_count: 12,
+      favourites_count: 51,
+      edited_at: null,
+      content:
+        '<p>Part 3: And when a multi-post thread gets deep, being able to unroll the author’s posts into a single clean article — without repeated headers or action bars — turns Mastodon into a genuinely pleasant reading surface.</p>',
+      reblog: null,
+      account: { ...ACCOUNTS.elena, acct: 'elena' },
+      media_attachments: [],
+      mentions: [],
+      tags: [{ name: 'Fediverse', url: '#tag-fediverse' }],
+      emojis: [],
+      card: null,
+      poll: null,
+    };
+
+    const remoteMiraReply: Status = {
+      id: 'remote-typo-1014',
+      created_at: minutesAgo(4),
+      in_reply_to_id: '101',
+      in_reply_to_account_id: 'elena',
+      sensitive: false,
+      spoiler_text: '',
+      visibility: 'public',
+      language: 'en',
+      uri: 'https://fieldnotes.press/users/mira/statuses/8801',
+      url: 'https://fieldnotes.press/@mira/8801',
+      replies_count: 0,
+      reblogs_count: 1,
+      favourites_count: 11,
+      edited_at: null,
+      content:
+        '<p><span class="h-card"><a href="#account-elena" class="u-url mention">@<span>elena</span></a></span> Catching missing replies directly from the origin server is such a lifesaver for smaller instances!</p>',
+      reblog: null,
+      account: ACCOUNTS.mira,
+      media_attachments: [],
+      mentions: [{ id: 'elena', username: 'elena', acct: 'elena', url: '#account-elena' }],
+      tags: [],
+      emojis: [],
+      card: null,
+      poll: null,
+    };
+
+    return new Map<string, Status>([
+      [remotePart2.uri, remotePart2],
+      [remotePart3.uri, remotePart3],
+      [remoteMiraReply.uri, remoteMiraReply],
+    ]);
+  }
+
+  async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
+    if (host.toLowerCase() === 'typo.social' && remoteStatusId === '101') {
+      const existingReply1 = this.data.allById.get('st-1-reply-1');
+      const remotes = Array.from(this.demoRemoteStatuses().values());
+      return {
+        ancestors: [],
+        descendants: [
+          ...(existingReply1
+            ? [{ ...structuredClone(existingReply1), id: 'remote-dup-1011', in_reply_to_id: '101' }]
+            : []),
+          ...remotes,
+        ],
+      };
+    }
+    return { ancestors: [], descendants: [] };
+  }
+
+  async resolveStatus(urlOrUri: string): Promise<Status | null> {
+    const clean = urlOrUri.trim().replace(/\/+$/, '').toLowerCase();
+    for (const st of this.data.allById.values()) {
+      if (
+        st.uri.replace(/\/+$/, '').toLowerCase() === clean ||
+        (st.url && st.url.replace(/\/+$/, '').toLowerCase() === clean)
+      ) {
+        return structuredClone(st);
+      }
+    }
+    for (const remote of this.demoRemoteStatuses().values()) {
+      if (
+        remote.uri.replace(/\/+$/, '').toLowerCase() === clean ||
+        (remote.url && remote.url.replace(/\/+$/, '').toLowerCase() === clean)
+      ) {
+        const imported: Status = {
+          ...structuredClone(remote),
+          id: `imported-${remote.id}`,
+          account:
+            Object.values(ACCOUNTS).find((a) => a.username === remote.account.username) ??
+            remote.account,
+        };
+        this.data.allById.set(imported.id, imported);
+        return structuredClone(imported);
+      }
+    }
+    return null;
+  }
+
+  async resolveAccount(acctOrUrl: string): Promise<Account | null> {
+    const clean = acctOrUrl.trim().replace(/^@/, '').replace(/\/+$/, '').toLowerCase();
+    const match = Object.values(ACCOUNTS).find(
+      (a) =>
+        a.acct.toLowerCase() === clean ||
+        a.username.toLowerCase() === clean ||
+        a.url.replace(/\/+$/, '').toLowerCase() === clean,
+    );
+    return match ? structuredClone(match) : null;
+  }
+
   async getStatusHistory(id: string): Promise<StatusEdit[]> {
     const edits = this.data.histories.get(id);
     if (edits) return structuredClone(edits);

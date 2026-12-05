@@ -65,6 +65,9 @@ export interface IMastodonClient {
   getStatus(id: string): Promise<Status>;
   getStatusSource(id: string): Promise<StatusSource>;
   getStatusContext(id: string): Promise<StatusContext>;
+  fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext>;
+  resolveStatus(urlOrUri: string): Promise<Status | null>;
+  resolveAccount(acctOrUrl: string): Promise<Account | null>;
   getStatusHistory(id: string): Promise<StatusEdit[]>;
   createStatus(params: CreateStatusParams): Promise<Status>;
   editStatus(id: string, params: EditStatusParams): Promise<Status>;
@@ -523,6 +526,40 @@ export class RestMastodonClient implements IMastodonClient {
 
   getStatusContext(id: string): Promise<StatusContext> {
     return this.request<StatusContext>(`/api/v1/statuses/${encodeURIComponent(id)}/context`);
+  }
+
+  async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
+    const cleanHost = normalizeInstanceHost(host);
+    const url = `https://${cleanHost}/api/v1/statuses/${encodeURIComponent(remoteStatusId)}/context`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) {
+      throw new Error(`Remote server ${cleanHost} returned HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as Partial<StatusContext>;
+    return {
+      ancestors: Array.isArray(data.ancestors) ? data.ancestors : [],
+      descendants: Array.isArray(data.descendants) ? data.descendants : [],
+    };
+  }
+
+  async resolveStatus(urlOrUri: string): Promise<Status | null> {
+    if (!this.isAuthenticated || !urlOrUri.trim()) return null;
+    try {
+      const res = await this.search(urlOrUri.trim(), { type: 'statuses', limit: 1 });
+      return res.statuses[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async resolveAccount(acctOrUrl: string): Promise<Account | null> {
+    if (!this.isAuthenticated || !acctOrUrl.trim()) return null;
+    try {
+      const res = await this.search(acctOrUrl.trim(), { type: 'accounts', limit: 1 });
+      return res.accounts[0] ?? null;
+    } catch {
+      return null;
+    }
   }
 
   getStatusHistory(id: string): Promise<StatusEdit[]> {

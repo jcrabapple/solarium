@@ -1,17 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart2,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
+  CloudDownload,
+  Copy,
+  ExternalLink,
   FolderHeart,
+  GitBranch,
+  Globe,
   History,
   Image as ImageIcon,
   Mail,
   Maximize2,
   MessageCircle,
+  RefreshCw,
   ShieldBan,
   UserCheck,
   UserPlus,
@@ -20,10 +28,19 @@ import {
 } from 'lucide-react';
 import type { Account, CollectionWithAccounts, Relationship, Status, StatusContext, StatusEdit } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { formatFullDate } from '../utils/html';
-import { buildDescendantTree, type ThreadNode } from '../utils/thread';
+import { formatFullDate, formatRelativeTime, htmlToPlainText, safeHostname } from '../utils/html';
+import {
+  buildDescendantTree,
+  extractUnrolledThread,
+  mergeRemoteContext,
+  parseRemoteStatusRef,
+  type ThreadNode,
+} from '../utils/thread';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { MediaGrid } from './MediaGrid';
+import { PollCard } from './PollCard';
+import { QuoteCard } from './QuoteCard';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 
 export const ContextualInspector: React.FC = () => {
@@ -45,6 +62,16 @@ export const ContextualInspector: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [threadStatus, setThreadStatus] = useState<Status | null>(null);
   const [threadCtx, setThreadCtx] = useState<StatusContext>({ ancestors: [], descendants: [] });
+  const [threadViewMode, setThreadViewMode] = useState<'tree' | 'unroll'>('tree');
+  const [remoteStatusOrigins, setRemoteStatusOrigins] = useState<Map<string, string>>(new Map());
+  const [remoteFetchState, setRemoteFetchState] = useState<{
+    status: 'idle' | 'loading' | 'done' | 'error';
+    addedCount?: number;
+    host?: string;
+    message?: string;
+    originalUrl?: string;
+  }>({ status: 'idle' });
+  const [unrollCwOpen, setUnrollCwOpen] = useState<Set<string>>(new Set());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [flashedId, setFlashedId] = useState<string | null>(null);
 
@@ -73,6 +100,10 @@ export const ContextualInspector: React.FC = () => {
     setLoading(true);
     setCollapsedIds(new Set());
     setFlashedId(null);
+    setThreadViewMode('tree');
+    setRemoteStatusOrigins(new Map());
+    setRemoteFetchState({ status: 'idle' });
+    setUnrollCwOpen(new Set());
 
     void (async () => {
       try {
@@ -142,6 +173,138 @@ export const ContextualInspector: React.FC = () => {
     () => (threadStatus ? buildDescendantTree(threadStatus, threadCtx.descendants) : []),
     [threadStatus, threadCtx.descendants],
   );
+
+  const unrolled = useMemo(
+    () =>
+      threadStatus
+        ? extractUnrolledThread(threadStatus, threadCtx.ancestors, threadCtx.descendants)
+        : null,
+    [threadStatus, threadCtx.ancestors, threadCtx.descendants],
+  );
+
+  const remoteTarget = useMemo(() => {
+    if (!client || !threadStatus) return null;
+    const direct = parseRemoteStatusRef(threadStatus, client.instance);
+    if (direct) return { ref: direct, anchorStatus: threadStatus };
+    const rootAncestor = threadCtx.ancestors[0];
+    if (rootAncestor) {
+      const ancRef = parseRemoteStatusRef(rootAncestor, client.instance);
+      if (ancRef) return { ref: ancRef, anchorStatus: rootAncestor };
+    }
+    return null;
+  }, [client, threadStatus, threadCtx.ancestors]);
+
+  const handleFetchRemoteReplies = useCallback(async () => {
+    if (!client || !threadStatus || !remoteTarget || remoteFetchState.status === 'loading') return;
+    const { ref, anchorStatus } = remoteTarget;
+    setRemoteFetchState({ status: 'loading', host: ref.host, originalUrl: ref.originalUrl });
+    try {
+      const remoteCtx = await client.fetchRemoteContext(ref.host, ref.remoteId);
+      const merged = mergeRemoteContext(
+        anchorStatus,
+        anchorStatus.id === threadStatus.id
+          ? threadCtx
+          : {
+              ancestors: threadCtx.ancestors.filter((a) => a.id !== anchorStatus.id),
+              descendants: [threadStatus, ...threadCtx.descendants],
+            },
+        remoteCtx,
+        ref.host,
+        ref.remoteId,
+      );
+
+      if (anchorStatus.id === threadStatus.id) {
+        setThreadCtx(merged.context);
+      } else {
+        // Re-partition relative to the focused `threadStatus`
+        const existingAncIds = new Set(threadCtx.ancestors.map((a) => a.id));
+        const newAncs = merged.context.ancestors.filter((a) => !existingAncIds.has(a.id));
+        const newDescs = merged.context.descendants.filter((d) => d.id !== threadStatus.id);
+        setThreadCtx({
+          ancestors: [...newAncs, ...threadCtx.ancestors],
+          descendants: newDescs,
+        });
+      }
+
+      if (merged.remoteStatusIds.length > 0) {
+        setRemoteStatusOrigins((prev) => {
+          const next = new Map(prev);
+          for (const id of merged.remoteStatusIds) next.set(id, ref.host);
+          return next;
+        });
+      }
+
+      const addedCount = merged.addedAncestors + merged.addedDescendants;
+      setRemoteFetchState({
+        status: 'done',
+        addedCount,
+        host: ref.host,
+        originalUrl: ref.originalUrl,
+      });
+      announce(
+        addedCount > 0
+          ? `Loaded ${addedCount} missing remote ${addedCount === 1 ? 'reply' : 'replies'} from ${ref.host}`
+          : `Thread is already up to date with ${ref.host}`,
+      );
+    } catch {
+      setRemoteFetchState({
+        status: 'error',
+        host: ref.host,
+        originalUrl: ref.originalUrl,
+        message: `Could not reach ${ref.host} directly (the server may require authorized fetch or block browser CORS).`,
+      });
+      announce(`Could not fetch remote replies from ${ref.host}`);
+    }
+  }, [client, threadStatus, remoteTarget, remoteFetchState.status, threadCtx, announce]);
+
+  const handleResolveRemoteStatus = useCallback(
+    async (remoteStatus: Status): Promise<Status | null> => {
+      if (!client?.isAuthenticated) return null;
+      const lookup = remoteStatus.url || remoteStatus.uri;
+      if (!lookup) return null;
+      const resolved = await client.resolveStatus(lookup);
+      if (!resolved) return null;
+
+      // Replace the synthetic remote status in thread state and remap child reply pointers
+      const oldId = remoteStatus.id;
+      const remap = (list: Status[]) =>
+        list.map((st) => {
+          if (st.id === oldId) return { ...resolved, in_reply_to_id: st.in_reply_to_id };
+          if (st.in_reply_to_id === oldId) return { ...st, in_reply_to_id: resolved.id };
+          return st;
+        });
+
+      setThreadCtx((prev) => ({
+        ancestors: remap(prev.ancestors),
+        descendants: remap(prev.descendants),
+      }));
+      setRemoteStatusOrigins((prev) => {
+        const next = new Map(prev);
+        next.delete(oldId);
+        return next;
+      });
+      return resolved;
+    },
+    [client],
+  );
+
+  const handleCopyUnrolled = useCallback(async () => {
+    if (!unrolled) return;
+    const header = `${unrolled.author.display_name || unrolled.author.username} (@${unrolled.author.acct})`;
+    const body = unrolled.posts
+      .map((p, idx) => {
+        const cw = p.spoiler_text ? `[CW: ${p.spoiler_text}]\n` : '';
+        const text = htmlToPlainText(p.content);
+        return unrolled.posts.length > 1 ? `[${idx + 1}/${unrolled.posts.length}]\n${cw}${text}` : `${cw}${text}`;
+      })
+      .join('\n\n');
+    try {
+      await navigator.clipboard.writeText(`${header}\n\n${body}`);
+      announce('Copied unrolled thread text');
+    } catch {
+      announce('Could not copy thread text');
+    }
+  }, [unrolled, announce]);
 
   // Original thread starter account ID (first ancestor, or focused status if it's the root)
   const opAccountId = threadCtx.ancestors[0]?.account.id ?? threadStatus?.account.id ?? null;
@@ -272,6 +435,8 @@ export const ContextualInspector: React.FC = () => {
             compact
             isOp={isOp}
             hideTimelineReplyCue
+            remoteOrigin={remoteStatusOrigins.get(node.status.id) ?? null}
+            onResolveRemote={handleResolveRemoteStatus}
             replyingTo={
               node.parent && parentName
                 ? {
@@ -363,95 +528,376 @@ export const ContextualInspector: React.FC = () => {
           </div>
         ) : inspector.kind === 'thread' && threadStatus ? (
           <div className="thread-tree">
-            {/* Ancestor chain leading into the focused post */}
-            {threadCtx.ancestors.length > 0 && (
-              <div className="thread-ancestors" aria-label="Parent posts">
-                {threadCtx.ancestors.map((a, idx) => {
-                  const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
-                  return (
-                      <div
-                        key={a.id}
-                        ref={(el) => registerNodeRef(a.id, el)}
-                        className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
-                      >
-                        <StatusCard
-                          status={a}
-                          compact
-                          isOp={a.account.id === opAccountId}
-                          hideTimelineReplyCue
-                          replyingTo={
-                            prevParent
-                              ? {
-                                  label: prevParent.account.display_name || `@${prevParent.account.username}`,
-                                  emojis: prevParent.account.emojis,
-                                  isOp: prevParent.account.id === opAccountId,
-                                  onJump: () => jumpToPost(prevParent.id),
-                                }
-                              : null
-                          }
-                        />
-                      </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Focused Post */}
-            <div
-              ref={(el) => registerNodeRef(threadStatus.id, el)}
-              className={`thread-focus-wrap ${flashedId === threadStatus.id ? 'is-parent-flash' : ''}`}
-            >
-              <StatusCard
-                status={threadStatus}
-                compact
-                isOp={threadStatus.account.id === opAccountId}
-                hideTimelineReplyCue
-                replyingTo={
-                  threadCtx.ancestors.length > 0
-                    ? {
-                        label:
-                          threadCtx.ancestors[threadCtx.ancestors.length - 1].account.display_name ||
-                          `@${threadCtx.ancestors[threadCtx.ancestors.length - 1].account.username}`,
-                        emojis: threadCtx.ancestors[threadCtx.ancestors.length - 1].account.emojis,
-                        isOp:
-                          threadCtx.ancestors[threadCtx.ancestors.length - 1].account.id === opAccountId,
-                        onJump: () =>
-                          jumpToPost(threadCtx.ancestors[threadCtx.ancestors.length - 1].id),
-                      }
-                    : null
-                }
-              />
-            </div>
-
-            {client?.isAuthenticated && (
-              <div className="thread-reply-bar">
+            {/* Thread Mode & Remote Hydration Toolbar */}
+            <div className="thread-inspector-toolbar" role="toolbar" aria-label="Thread tools">
+              <div className="thread-mode-switch" role="group" aria-label="Thread reading mode">
                 <button
                   type="button"
-                  className="thread-reply-trigger"
-                  onClick={() => openComposer({ replyTo: threadStatus })}
+                  className={`thread-mode-btn ${threadViewMode === 'tree' ? 'is-active' : ''}`}
+                  aria-pressed={threadViewMode === 'tree'}
+                  onClick={() => setThreadViewMode('tree')}
                 >
-                  <MessageCircle size={16} aria-hidden="true" />
-                  <span>Reply to @{threadStatus.account.username}…</span>
-                  <span className="thread-reply-hints" aria-hidden="true">
-                    <ImageIcon size={14} />
-                    <BarChart2 size={14} />
+                  <GitBranch size={13} aria-hidden="true" />
+                  <span>Thread</span>
+                </button>
+                <button
+                  type="button"
+                  className={`thread-mode-btn ${threadViewMode === 'unroll' ? 'is-active' : ''}`}
+                  aria-pressed={threadViewMode === 'unroll'}
+                  onClick={() => setThreadViewMode('unroll')}
+                >
+                  <BookOpen size={13} aria-hidden="true" />
+                  <span>
+                    Unroll{unrolled && unrolled.posts.length > 1 ? ` (${unrolled.posts.length})` : ''}
                   </span>
                 </button>
               </div>
+
+              {remoteTarget && (
+                <button
+                  type="button"
+                  className="btn btn-sm thread-remote-btn"
+                  disabled={remoteFetchState.status === 'loading'}
+                  title={`Fetch missing replies directly from ${remoteTarget.ref.host}`}
+                  onClick={() => void handleFetchRemoteReplies()}
+                >
+                  {remoteFetchState.status === 'loading' ? (
+                    <RefreshCw size={13} className="spin-icon" aria-hidden="true" />
+                  ) : (
+                    <CloudDownload size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {remoteFetchState.status === 'loading'
+                      ? 'Fetching…'
+                      : remoteFetchState.status === 'done'
+                        ? 'Refresh remote'
+                        : 'Fetch remote'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {remoteFetchState.status === 'done' && remoteFetchState.host && (
+              <div className="thread-remote-banner is-ok" role="status">
+                <Globe size={13} aria-hidden="true" />
+                <span>
+                  {remoteFetchState.addedCount && remoteFetchState.addedCount > 0
+                    ? `Loaded +${remoteFetchState.addedCount} remote ${remoteFetchState.addedCount === 1 ? 'reply' : 'replies'} from ${remoteFetchState.host}.`
+                    : `Up to date with ${remoteFetchState.host} — no missing replies found.`}
+                </span>
+              </div>
             )}
 
-            {/* Branching Descendant Replies */}
-            {descendantTree.length > 0 ? (
-              <div className="thread-descendants" aria-label="Thread replies">
-                <div className="thread-section-label">
-                  Replies ({threadCtx.descendants.length})
+            {remoteFetchState.status === 'error' && remoteFetchState.host && (
+              <div className="thread-remote-banner is-error" role="alert">
+                <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                <div style={{ flex: 1 }}>
+                  <span>{remoteFetchState.message}</span>
+                  {remoteFetchState.originalUrl && (
+                    <>
+                      {' '}
+                      <a
+                        href={remoteFetchState.originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}
+                      >
+                        Open on {remoteFetchState.host}
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </a>
+                    </>
+                  )}
                 </div>
-                {renderBranch(descendantTree, 1)}
               </div>
+            )}
+
+            {threadViewMode === 'unroll' && unrolled ? (
+              <article className="thread-unroll-article" aria-label="Unrolled thread reader">
+                <header className="thread-unroll-masthead">
+                  <button
+                    type="button"
+                    style={{ padding: 0, flexShrink: 0 }}
+                    aria-label={`View profile of ${unrolled.author.display_name || unrolled.author.username}`}
+                    onClick={() => openInspector({ kind: 'profile', accountId: unrolled.author.id })}
+                  >
+                    <img
+                      src={unrolled.author.avatar_static || unrolled.author.avatar}
+                      alt=""
+                      className="avatar"
+                    />
+                  </button>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>
+                      <AccountName
+                        name={unrolled.author.display_name || unrolled.author.username}
+                        emojis={unrolled.author.emojis}
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      @{unrolled.author.acct}
+                    </div>
+                    <div className="thread-unroll-meta">
+                      <span>
+                        {unrolled.posts.length} {unrolled.posts.length === 1 ? 'post' : 'posts'}
+                      </span>
+                      <span>·</span>
+                      <span>{unrolled.estimatedMinutes} min read</span>
+                      {unrolled.posts[0] && (
+                        <>
+                          <span>·</span>
+                          <time
+                            dateTime={unrolled.posts[0].created_at}
+                            title={formatFullDate(unrolled.posts[0].created_at)}
+                          >
+                            {formatRelativeTime(unrolled.posts[0].created_at)}
+                          </time>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    title="Copy unrolled thread text"
+                    onClick={() => void handleCopyUnrolled()}
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    Copy
+                  </button>
+                </header>
+
+                <div className="thread-unroll-body">
+                  {unrolled.posts.map((post, idx) => {
+                    const cwRevealed = !post.spoiler_text || unrollCwOpen.has(post.id);
+                    const partOrigin = remoteStatusOrigins.get(post.id);
+                    return (
+                      <section key={post.id} className="thread-unroll-segment">
+                        {(unrolled.posts.length > 1 || partOrigin) && (
+                          <div className="thread-unroll-part-bar">
+                            {unrolled.posts.length > 1 && (
+                              <span className="thread-unroll-part-num">
+                                {idx + 1} / {unrolled.posts.length}
+                              </span>
+                            )}
+                            {partOrigin && (
+                              <span className="remote-origin-badge">
+                                <Globe size={11} aria-hidden="true" /> {partOrigin}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="thread-unroll-jump"
+                              onClick={() => {
+                                setThreadViewMode('tree');
+                                window.setTimeout(() => jumpToPost(post.id), 40);
+                              }}
+                            >
+                              Show in thread
+                            </button>
+                          </div>
+                        )}
+
+                        {post.spoiler_text && (
+                          <div className="cw-banner" style={{ marginBottom: 8 }}>
+                            <span className="cw-label">
+                              <AlertTriangle size={14} aria-hidden="true" />
+                              <span>CW: {post.spoiler_text}</span>
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              aria-expanded={cwRevealed}
+                              onClick={() =>
+                                setUnrollCwOpen((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(post.id)) next.delete(post.id);
+                                  else next.add(post.id);
+                                  return next;
+                                })
+                              }
+                            >
+                              {cwRevealed ? 'Hide' : 'Show'}
+                            </button>
+                          </div>
+                        )}
+
+                        {cwRevealed && (
+                          <>
+                            <RichText
+                              html={post.content}
+                              emojis={post.emojis}
+                              mentions={post.mentions}
+                            />
+                            <MediaGrid
+                              attachments={post.media_attachments}
+                              sensitive={post.sensitive && !post.spoiler_text}
+                            />
+                            {post.poll && (
+                              <PollCard
+                                poll={post.poll}
+                                onUpdated={(updatedPoll) => {
+                                  const patch = (st: Status) =>
+                                    st.id === post.id ? { ...st, poll: updatedPoll } : st;
+                                  setThreadStatus((prev) => (prev ? patch(prev) : prev));
+                                  setThreadCtx((prev) => ({
+                                    ancestors: prev.ancestors.map(patch),
+                                    descendants: prev.descendants.map(patch),
+                                  }));
+                                }}
+                              />
+                            )}
+                            <QuoteCard quote={post.quote} />
+                            {post.card && !post.quote && post.media_attachments.length === 0 && (
+                              <a
+                                href={post.card.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="preview-card"
+                              >
+                                {post.card.image && (
+                                  <img src={post.card.image} alt="" className="preview-card-img" loading="lazy" />
+                                )}
+                                <div className="preview-card-body">
+                                  <div className="preview-card-provider">
+                                    {post.card.provider_name || safeHostname(post.card.url)}
+                                  </div>
+                                  <div className="preview-card-title">{post.card.title}</div>
+                                </div>
+                              </a>
+                            )}
+                          </>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+
+                <footer className="thread-unroll-footer">
+                  {client?.isAuthenticated && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        const tail = unrolled.posts[unrolled.posts.length - 1] ?? threadStatus;
+                        if (remoteStatusOrigins.has(tail.id)) {
+                          const resolved = await handleResolveRemoteStatus(tail);
+                          openComposer({ replyTo: resolved ?? threadStatus });
+                          return;
+                        }
+                        openComposer({ replyTo: tail });
+                      }}
+                    >
+                      <MessageCircle size={14} aria-hidden="true" />
+                      Reply to thread
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setThreadViewMode('tree')}
+                  >
+                    <GitBranch size={14} aria-hidden="true" />
+                    {unrolled.otherRepliesCount > 0
+                      ? `View ${unrolled.otherRepliesCount} ${unrolled.otherRepliesCount === 1 ? 'reply' : 'replies'} in Thread`
+                      : 'Back to Thread view'}
+                  </button>
+                </footer>
+              </article>
             ) : (
-              <div style={{ padding: 18, fontSize: '0.84rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                No replies yet. Start the conversation above.
-              </div>
+              <>
+                {/* Ancestor chain leading into the focused post */}
+                {threadCtx.ancestors.length > 0 && (
+                  <div className="thread-ancestors" aria-label="Parent posts">
+                    {threadCtx.ancestors.map((a, idx) => {
+                      const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
+                      return (
+                        <div
+                          key={a.id}
+                          ref={(el) => registerNodeRef(a.id, el)}
+                          className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
+                        >
+                          <StatusCard
+                            status={a}
+                            compact
+                            isOp={a.account.id === opAccountId}
+                            hideTimelineReplyCue
+                            remoteOrigin={remoteStatusOrigins.get(a.id) ?? null}
+                            onResolveRemote={handleResolveRemoteStatus}
+                            replyingTo={
+                              prevParent
+                                ? {
+                                    label: prevParent.account.display_name || `@${prevParent.account.username}`,
+                                    emojis: prevParent.account.emojis,
+                                    isOp: prevParent.account.id === opAccountId,
+                                    onJump: () => jumpToPost(prevParent.id),
+                                  }
+                                : null
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Focused Post */}
+                <div
+                  ref={(el) => registerNodeRef(threadStatus.id, el)}
+                  className={`thread-focus-wrap ${flashedId === threadStatus.id ? 'is-parent-flash' : ''}`}
+                >
+                  <StatusCard
+                    status={threadStatus}
+                    compact
+                    isOp={threadStatus.account.id === opAccountId}
+                    hideTimelineReplyCue
+                    replyingTo={
+                      threadCtx.ancestors.length > 0
+                        ? {
+                            label:
+                              threadCtx.ancestors[threadCtx.ancestors.length - 1].account.display_name ||
+                              `@${threadCtx.ancestors[threadCtx.ancestors.length - 1].account.username}`,
+                            emojis: threadCtx.ancestors[threadCtx.ancestors.length - 1].account.emojis,
+                            isOp:
+                              threadCtx.ancestors[threadCtx.ancestors.length - 1].account.id === opAccountId,
+                            onJump: () =>
+                              jumpToPost(threadCtx.ancestors[threadCtx.ancestors.length - 1].id),
+                          }
+                        : null
+                    }
+                  />
+                </div>
+
+                {client?.isAuthenticated && (
+                  <div className="thread-reply-bar">
+                    <button
+                      type="button"
+                      className="thread-reply-trigger"
+                      onClick={() => openComposer({ replyTo: threadStatus })}
+                    >
+                      <MessageCircle size={16} aria-hidden="true" />
+                      <span>Reply to @{threadStatus.account.username}…</span>
+                      <span className="thread-reply-hints" aria-hidden="true">
+                        <ImageIcon size={14} />
+                        <BarChart2 size={14} />
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Branching Descendant Replies */}
+                {descendantTree.length > 0 ? (
+                  <div className="thread-descendants" aria-label="Thread replies">
+                    <div className="thread-section-label">
+                      Replies ({threadCtx.descendants.length})
+                    </div>
+                    {renderBranch(descendantTree, 1)}
+                  </div>
+                ) : (
+                  <div style={{ padding: 18, fontSize: '0.84rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                    No replies yet. Start the conversation above.
+                  </div>
+                )}
+              </>
             )}
           </div>
         ) : inspector.kind === 'profile' && profileAcc ? (

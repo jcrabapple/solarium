@@ -187,4 +187,42 @@ describe('Solis Quick-Win Features', () => {
 
     createObjectURLSpy.mockRestore();
   });
+
+  it('fetches missing remote replies and unrolls the author thread inside the right-rail Thread Inspector', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    // Open Elena's remote post (typo.social) in Thread Inspector
+    const firstPost = screen.getAllByRole('article')[0];
+    await user.click(firstPost);
+    const inspector = await screen.findByRole('region', { name: /Thread Inspector/i });
+    expect(within(inspector).getByText(/Replies \(2\)/i)).toBeInTheDocument();
+
+    // Fetch missing remote replies directly from typo.social
+    const fetchBtn = within(inspector).getByRole('button', { name: /Fetch remote/i });
+    await user.click(fetchBtn);
+
+    await waitFor(() => {
+      expect(within(inspector).getByText(/Loaded \+3 remote replies from typo\.social/i)).toBeInTheDocument();
+    });
+    expect(within(inspector).getByText(/Replies \(5\)/i)).toBeInTheDocument();
+    expect(within(inspector).getAllByText(/Fetched from typo\.social/i).length).toBeGreaterThanOrEqual(3);
+
+    // Switch to Unroll reader mode and verify Elena's 3-part thread renders cleanly
+    const unrollBtn = within(inspector).getByRole('button', { name: /Unroll \(3\)/i });
+    await user.click(unrollBtn);
+    const reader = await within(inspector).findByRole('article', { name: /Unrolled thread reader/i });
+    expect(within(reader).getByText(/3 posts/i)).toBeInTheDocument();
+    expect(within(reader).getByText(/Part 2: The second win/i)).toBeInTheDocument();
+    expect(within(reader).getByText(/Part 3: And when a multi-post thread/i)).toBeInTheDocument();
+
+    // Return to Thread view via footer button
+    await user.click(within(reader).getByRole('button', { name: /View 3 replies in Thread/i }));
+    expect(await within(inspector).findByText(/Replies \(5\)/i)).toBeInTheDocument();
+  });
 });

@@ -42,6 +42,8 @@ interface StatusCardProps {
   replyingTo?: { label: string; emojis?: CustomEmoji[]; isOp?: boolean; onJump?: () => void } | null;
   hideTimelineReplyCue?: boolean;
   topicTags?: string[];
+  remoteOrigin?: string | null;
+  onResolveRemote?: (status: Status) => Promise<Status | null>;
   onStatusChange?: (updated: Status) => void;
   onStatusDelete?: (statusId: string) => void;
   onAccountHidden?: (accountId: string) => void;
@@ -56,6 +58,8 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   replyingTo = null,
   hideTimelineReplyCue = false,
   topicTags,
+  remoteOrigin = null,
+  onResolveRemote,
   onStatusChange,
   onStatusDelete,
   onAccountHidden,
@@ -120,6 +124,31 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     onStatusChange?.(status.reblog ? { ...status, reblog: unwrapped } : unwrapped);
   };
 
+  const ensureLocalStatus = async (): Promise<Status | null> => {
+    if (!remoteOrigin || !onResolveRemote) return localStatus;
+    const resolved = await onResolveRemote(localStatus);
+    if (!resolved) {
+      announce(`Could not import post from ${remoteOrigin} — try opening the original link`);
+      return null;
+    }
+    setLocalStatus(resolved);
+    return resolved;
+  };
+
+  const openAuthorProfile = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (remoteOrigin && client?.isAuthenticated) {
+      const resolved = await client.resolveAccount(localStatus.account.url || localStatus.account.acct);
+      if (resolved) {
+        openInspector({ kind: 'profile', accountId: resolved.id });
+        return;
+      }
+      announce(`Could not resolve @${localStatus.account.acct} on your server`);
+      return;
+    }
+    openInspector({ kind: 'profile', accountId: localStatus.account.id });
+  };
+
   const canInteract = Boolean(client?.isAuthenticated);
   const isOwnPost = Boolean(canInteract && currentAccount && currentAccount.id === localStatus.account.id);
   const canTranslate = Boolean(client && capabilities.translation && localStatus.content.trim().length > 0);
@@ -146,7 +175,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     if (!client?.isAuthenticated || busyAction) return;
     setBusyAction('fav');
     try {
-      const next = await client.favouriteStatus(localStatus.id, !localStatus.favourited);
+      const target = await ensureLocalStatus();
+      if (!target) return;
+      const next = await client.favouriteStatus(target.id, !target.favourited);
       syncUpdate(next);
       announce(next.favourited ? 'Favourited post' : 'Removed favourite', false);
     } catch (err) {
@@ -161,7 +192,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     if (!client?.isAuthenticated || busyAction) return;
     setBusyAction('boost');
     try {
-      const next = await client.reblogStatus(localStatus.id, !localStatus.reblogged);
+      const target = await ensureLocalStatus();
+      if (!target) return;
+      const next = await client.reblogStatus(target.id, !target.reblogged);
       const actualNext = next.reblog ?? next;
       syncUpdate(actualNext);
       announce(actualNext.reblogged ? 'Boosted post' : 'Unboosted post', false);
@@ -177,7 +210,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     if (!client?.isAuthenticated || busyAction) return;
     setBusyAction('bookmark');
     try {
-      const next = await client.bookmarkStatus(localStatus.id, !localStatus.bookmarked);
+      const target = await ensureLocalStatus();
+      if (!target) return;
+      const next = await client.bookmarkStatus(target.id, !target.bookmarked);
       syncUpdate(next);
       announce(next.bookmarked ? 'Saved to bookmarks' : 'Removed bookmark');
     } catch (err) {
@@ -213,7 +248,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     }
     setTranslating(true);
     try {
-      const res = await client.translateStatus(localStatus.id, preferredLang);
+      const target = await ensureLocalStatus();
+      if (!target) return;
+      const res = await client.translateStatus(target.id, preferredLang);
       setTranslation(res);
       announce(`Translated post from ${res.detected_source_language || 'detected language'}`, false);
     } catch (err) {
@@ -228,7 +265,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     if (!client?.isAuthenticated || busyAction) return;
     setBusyAction('mute-conv');
     try {
-      const next = await client.muteStatus(localStatus.id, !localStatus.muted);
+      const target = await ensureLocalStatus();
+      if (!target) return;
+      const next = await client.muteStatus(target.id, !target.muted);
       syncUpdate(next);
       announce(next.muted ? 'Conversation muted' : 'Conversation unmuted');
     } catch (err) {
@@ -340,8 +379,15 @@ export const StatusCard: React.FC<StatusCardProps> = ({
           ? Unlock
           : Globe;
 
-  const openThread = () => {
+  const openThread = async () => {
     onSelect?.();
+    if (remoteOrigin && onResolveRemote) {
+      const resolved = await ensureLocalStatus();
+      if (resolved) {
+        openInspector({ kind: 'thread', statusId: resolved.id });
+      }
+      return;
+    }
     openInspector({ kind: 'thread', statusId: localStatus.id });
   };
 
@@ -376,6 +422,13 @@ export const StatusCard: React.FC<StatusCardProps> = ({
               <span>{tag}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {remoteOrigin && (
+        <div className="status-context-row" style={{ color: 'var(--accent-text)' }}>
+          <Globe size={13} aria-hidden="true" />
+          <span className="remote-origin-badge">Fetched from {remoteOrigin}</span>
         </div>
       )}
 
@@ -444,10 +497,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
           <div className="status-header">
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openInspector({ kind: 'profile', accountId: localStatus.account.id });
-              }}
+              onClick={(e) => void openAuthorProfile(e)}
               aria-label={`View profile of ${localStatus.account.display_name || localStatus.account.username}`}
               style={{ padding: 0, flexShrink: 0 }}
             >
@@ -463,10 +513,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 <button
                   type="button"
                   className="status-author-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openInspector({ kind: 'profile', accountId: localStatus.account.id });
-                  }}
+                  onClick={(e) => void openAuthorProfile(e)}
                 >
                   <AccountName
                     name={localStatus.account.display_name || localStatus.account.username}
@@ -746,7 +793,10 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 className="action-btn"
                 disabled={!canInteract}
                 aria-label={`Reply (${localStatus.replies_count})`}
-                onClick={() => openComposer({ replyTo: localStatus })}
+                onClick={async () => {
+                  const target = await ensureLocalStatus();
+                  if (target) openComposer({ replyTo: target });
+                }}
               >
                 <MessageCircle size={19} aria-hidden="true" />
                 <span>{formatCompactNumber(localStatus.replies_count)}</span>
@@ -783,7 +833,10 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                   disabled={!canQuote}
                   title={canQuote ? 'Quote this post (Mastodon 4.5+/5.0)' : 'Author disabled quotes on this post'}
                   aria-label="Quote post"
-                  onClick={() => openComposer({ quoteStatus: localStatus })}
+                  onClick={async () => {
+                    const target = await ensureLocalStatus();
+                    if (target) openComposer({ quoteStatus: target });
+                  }}
                 >
                   <Quote size={18} aria-hidden="true" />
                   {typeof localStatus.quotes_count === 'number' && localStatus.quotes_count > 0 && (

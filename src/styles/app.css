@@ -1357,6 +1357,173 @@ button {
   animation: thread-flash 1.4s ease-out;
 }
 
+/* Thread Inspector Toolbar, Remote Hydration & Unroll Reader View */
+.thread-inspector-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex-wrap: wrap;
+}
+
+.thread-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.thread-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.thread-mode-btn:hover {
+  color: var(--text-primary);
+}
+.thread-mode-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-sm);
+}
+
+.thread-remote-btn {
+  padding: 4px 9px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
+@keyframes solis-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin-icon {
+  animation: solis-spin 0.9s linear infinite;
+}
+
+.thread-remote-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.thread-remote-banner.is-ok {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.thread-remote-banner.is-error {
+  background: var(--warn-bg);
+  color: var(--text-primary);
+}
+
+.remote-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.thread-unroll-article {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thread-unroll-masthead {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.thread-unroll-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.thread-unroll-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thread-unroll-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.96rem;
+  line-height: 1.62;
+}
+.thread-unroll-segment + .thread-unroll-segment {
+  padding-top: 14px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.thread-unroll-part-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.thread-unroll-part-num {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-unroll-jump {
+  margin-left: auto;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+}
+.thread-unroll-jump:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.thread-unroll-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* Modals & Lightbox */
 .modal-backdrop {
   position: fixed;
