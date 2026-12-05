@@ -11,8 +11,10 @@ import {
   Mail,
   Maximize2,
   MessageCircle,
+  ShieldBan,
   UserCheck,
   UserPlus,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Account, CollectionWithAccounts, Relationship, Status, StatusContext, StatusEdit } from '../api/types';
@@ -33,6 +35,7 @@ export const ContextualInspector: React.FC = () => {
     openInspector,
     openComposer,
     timelineVersion,
+    bumpTimeline,
     navigate,
     announce,
   } = useApp();
@@ -151,6 +154,36 @@ export const ContextualInspector: React.FC = () => {
       announce(next.following ? `Following @${profileAcc.acct}` : `Unfollowed @${profileAcc.acct}`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Follow action failed');
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
+    try {
+      const next = await client.muteAccount(profileAcc.id, !profileRel.muting);
+      setProfileRel(next);
+      bumpTimeline();
+      announce(next.muting ? `Muted @${profileAcc.acct}` : `Unmuted @${profileAcc.acct}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Mute action failed');
+    }
+  };
+
+  const handleToggleBlock = async () => {
+    if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
+    if (
+      !profileRel.blocking &&
+      !window.confirm(`Block @${profileAcc.acct}? You won’t see their posts or notifications.`)
+    ) {
+      return;
+    }
+    try {
+      const next = await client.blockAccount(profileAcc.id, !profileRel.blocking);
+      setProfileRel(next);
+      bumpTimeline();
+      announce(next.blocking ? `Blocked @${profileAcc.acct}` : `Unblocked @${profileAcc.acct}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Block action failed');
     }
   };
 
@@ -391,6 +424,28 @@ export const ContextualInspector: React.FC = () => {
                       onClick={() => openComposer({ directTo: profileAcc, initialVisibility: 'direct' })}
                     >
                       <Mail size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon"
+                      aria-pressed={profileRel.muting}
+                      style={profileRel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
+                      title={profileRel.muting ? `Unmute @${profileAcc.acct}` : `Mute @${profileAcc.acct}`}
+                      aria-label={profileRel.muting ? `Unmute @${profileAcc.username}` : `Mute @${profileAcc.username}`}
+                      onClick={() => void handleToggleMute()}
+                    >
+                      <VolumeX size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon"
+                      aria-pressed={profileRel.blocking}
+                      style={profileRel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
+                      title={profileRel.blocking ? `Unblock @${profileAcc.acct}` : `Block @${profileAcc.acct}`}
+                      aria-label={profileRel.blocking ? `Unblock @${profileAcc.username}` : `Block @${profileAcc.username}`}
+                      onClick={() => void handleToggleBlock()}
+                    >
+                      <ShieldBan size={14} aria-hidden="true" />
                     </button>
                   </div>
                 )}
