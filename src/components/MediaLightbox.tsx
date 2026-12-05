@@ -37,7 +37,7 @@ export const MediaLightbox: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop lightbox-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
@@ -47,7 +47,6 @@ export const MediaLightbox: React.FC = () => {
         ref={shellRef}
         className="lightbox-shell"
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {
           touchStartXRef.current = e.touches[0]?.clientX ?? null;
         }}
@@ -62,11 +61,16 @@ export const MediaLightbox: React.FC = () => {
           }
         }}
       >
-        <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ color: '#fff', fontSize: '0.86rem', fontWeight: 600 }}>
+        <div className="lightbox-topbar" onClick={(e) => e.stopPropagation()}>
+          <span className="lightbox-counter">
             {idx + 1} / {lightbox.media.length}
           </span>
-          <button type="button" className="btn btn-icon lightbox-nav-btn" aria-label="Close media viewer" onClick={closeLightbox}>
+          <button
+            type="button"
+            className="btn btn-icon lightbox-ctrl-btn lightbox-close-btn"
+            aria-label="Close media viewer"
+            onClick={closeLightbox}
+          >
             <X size={18} aria-hidden="true" />
           </button>
         </div>
@@ -75,9 +79,12 @@ export const MediaLightbox: React.FC = () => {
           {lightbox.media.length > 1 && (
             <button
               type="button"
-              className="btn btn-icon lightbox-nav-btn lightbox-nav-prev"
+              className="btn btn-icon lightbox-ctrl-btn lightbox-nav-prev"
               aria-label="Previous image"
-              onClick={goPrev}
+              onClick={(e) => {
+                e.stopPropagation();
+                goPrev();
+              }}
             >
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
@@ -86,13 +93,17 @@ export const MediaLightbox: React.FC = () => {
             src={item.url}
             alt={item.description || 'Expanded media'}
             className="lightbox-img"
+            onClick={(e) => e.stopPropagation()}
           />
           {lightbox.media.length > 1 && (
             <button
               type="button"
-              className="btn btn-icon lightbox-nav-btn lightbox-nav-next"
+              className="btn btn-icon lightbox-ctrl-btn lightbox-nav-next"
               aria-label="Next image"
-              onClick={goNext}
+              onClick={(e) => {
+                e.stopPropagation();
+                goNext();
+              }}
             >
               <ChevronRight size={18} aria-hidden="true" />
             </button>
@@ -100,17 +111,7 @@ export const MediaLightbox: React.FC = () => {
         </div>
 
         {item.description && (
-          <div
-            style={{
-              maxWidth: 680,
-              padding: '10px 14px',
-              borderRadius: 10,
-              background: 'rgba(15, 17, 22, 0.92)',
-              color: '#f3f1ec',
-              fontSize: '0.88rem',
-              border: '1px solid rgba(255,255,255,0.2)',
-            }}
-          >
+          <div className="lightbox-alt" onClick={(e) => e.stopPropagation()}>
             <strong>ALT:</strong> {item.description}
           </div>
         )}
