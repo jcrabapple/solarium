@@ -187,7 +187,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         <div className="profile-top-row">
           <img src={account.avatar_static || account.avatar} alt="" className="avatar avatar-lg" />
           {!isMe && rel && client?.isAuthenticated && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
                 className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'}`}
@@ -210,7 +210,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 )}
                 {rel.following ? 'Following' : rel.requested ? 'Requested' : 'Follow'}
               </button>
-              <ProfileFollowingActions account={account} rel={rel} onRelChange={setRel} />
               <button
                 type="button"
                 className="btn btn-sm"
@@ -221,9 +220,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 <Mail size={14} aria-hidden="true" />
                 Message
               </button>
+            </div>
+          )}
+        </div>
+
+        <h2 style={{ margin: 0, fontSize: '1.25rem' }}>
+          <AccountName name={account.display_name || account.username} emojis={account.emojis} />
+        </h2>
+        <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 10 }}>@{account.acct}</div>
+
+        {!isMe && rel && client?.isAuthenticated && (
+          <div className="profile-utility-bar" role="toolbar" aria-label={`Relationship controls for @${account.username}`}>
+            {rel.following && (
+              <div className="profile-utility-group">
+                <ProfileFollowingActions account={account} rel={rel} onRelChange={setRel} showLabels />
+              </div>
+            )}
+            <div className="profile-utility-mod">
               <button
                 type="button"
-                className="btn btn-sm btn-icon"
+                className="btn btn-sm btn-icon profile-util-icon"
                 aria-pressed={rel.muting}
                 style={rel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
                 title={rel.muting ? 'Unmute account' : 'Mute account'}
@@ -242,7 +258,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               </button>
               <button
                 type="button"
-                className="btn btn-sm btn-icon"
+                className="btn btn-sm btn-icon profile-util-icon"
                 aria-pressed={rel.blocking}
                 style={rel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
                 title={rel.blocking ? 'Unblock account' : 'Block account'}
@@ -266,13 +282,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 <ShieldBan size={15} aria-hidden="true" />
               </button>
             </div>
-          )}
-        </div>
-
-        <h2 style={{ margin: 0, fontSize: '1.25rem' }}>
-          <AccountName name={account.display_name || account.username} emojis={account.emojis} />
-        </h2>
-        <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 10 }}>@{account.acct}</div>
+          </div>
+        )}
         <RichText html={account.note} emojis={account.emojis} />
 
         <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: '0.88rem', color: 'var(--text-muted)' }}>

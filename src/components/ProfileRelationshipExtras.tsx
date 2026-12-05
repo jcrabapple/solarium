@@ -8,6 +8,7 @@ interface ProfileFollowingActionsProps {
   rel: Relationship;
   onRelChange: (next: Relationship) => void;
   compact?: boolean;
+  showLabels?: boolean;
 }
 
 /**
@@ -18,6 +19,7 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   rel,
   onRelChange,
   compact = false,
+  showLabels = false,
 }) => {
   const { client, lists, navigate, closeInspector, bumpTimeline, announce } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
@@ -129,11 +131,13 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
     }
   };
 
+  const btnClass = showLabels ? 'btn btn-sm profile-util-btn' : 'btn btn-sm btn-icon';
+
   return (
     <>
       <button
         type="button"
-        className="btn btn-sm btn-icon"
+        className={btnClass}
         disabled={busy === 'notify'}
         aria-pressed={rel.notifying}
         style={
@@ -158,11 +162,12 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
         ) : (
           <Bell size={iconSize} aria-hidden="true" />
         )}
+        {showLabels && <span>{rel.notifying ? 'Notifying' : 'Notify'}</span>}
       </button>
 
       <button
         type="button"
-        className="btn btn-sm btn-icon"
+        className={btnClass}
         disabled={busy === 'reblogs'}
         aria-pressed={!rel.showing_reblogs}
         style={
@@ -187,12 +192,13 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
           aria-hidden="true"
           style={!rel.showing_reblogs ? { opacity: 0.7 } : undefined}
         />
+        {showLabels && <span>{rel.showing_reblogs ? 'Boosts' : 'No boosts'}</span>}
       </button>
 
-      <div className="list-picker-wrap" ref={wrapRef}>
+      <div className={`list-picker-wrap ${showLabels ? 'align-left' : ''}`} ref={wrapRef}>
         <button
           type="button"
-          className="btn btn-sm btn-icon"
+          className={btnClass}
           aria-haspopup="dialog"
           aria-expanded={listsOpen}
           title={`Add or remove @${account.acct} from lists`}
@@ -200,6 +206,7 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
           onClick={() => void handleOpenLists()}
         >
           <ListPlus size={iconSize} aria-hidden="true" />
+          {showLabels && <span>Lists</span>}
         </button>
 
         {listsOpen && (

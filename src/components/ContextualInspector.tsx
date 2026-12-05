@@ -460,7 +460,7 @@ export const ContextualInspector: React.FC = () => {
               <img src={profileAcc.header_static || profileAcc.header} alt="" style={{ width: '100%', height: 110, objectFit: 'cover', display: 'block' }} />
             )}
             <div style={{ padding: 14 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: profileAcc.header ? -32 : 0, marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: profileAcc.header ? -32 : 0, marginBottom: 10 }}>
                 <img
                   src={profileAcc.avatar_static || profileAcc.avatar}
                   alt=""
@@ -468,7 +468,7 @@ export const ContextualInspector: React.FC = () => {
                   style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
                 />
                 {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button
                       type="button"
                       className={`btn btn-sm ${isProfileFollowingOrRequested ? '' : 'btn-primary'}`}
@@ -491,24 +491,41 @@ export const ContextualInspector: React.FC = () => {
                       )}
                       {profileRel.following ? 'Following' : profileRel.requested ? 'Requested' : 'Follow'}
                     </button>
-                    <ProfileFollowingActions
-                      account={profileAcc}
-                      rel={profileRel}
-                      onRelChange={setProfileRel}
-                      compact
-                    />
                     <button
                       type="button"
-                      className="btn btn-sm btn-icon"
+                      className="btn btn-sm"
                       title={`Send private message to @${profileAcc.acct}`}
                       aria-label={`Send private message to @${profileAcc.username}`}
                       onClick={() => openComposer({ directTo: profileAcc, initialVisibility: 'direct' })}
                     >
                       <Mail size={14} aria-hidden="true" />
+                      Message
                     </button>
+                  </div>
+                )}
+              </div>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
+                <AccountName name={profileAcc.display_name || profileAcc.username} emojis={profileAcc.emojis} />
+              </div>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>@{profileAcc.acct}</div>
+
+              {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
+                <div className="profile-utility-bar" role="toolbar" aria-label={`Relationship controls for @${profileAcc.username}`}>
+                  {profileRel.following && (
+                    <div className="profile-utility-group">
+                      <ProfileFollowingActions
+                        account={profileAcc}
+                        rel={profileRel}
+                        onRelChange={setProfileRel}
+                        compact
+                        showLabels
+                      />
+                    </div>
+                  )}
+                  <div className="profile-utility-mod">
                     <button
                       type="button"
-                      className="btn btn-sm btn-icon"
+                      className="btn btn-sm btn-icon profile-util-icon"
                       aria-pressed={profileRel.muting}
                       style={profileRel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
                       title={profileRel.muting ? `Unmute @${profileAcc.acct}` : `Mute @${profileAcc.acct}`}
@@ -519,7 +536,7 @@ export const ContextualInspector: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-sm btn-icon"
+                      className="btn btn-sm btn-icon profile-util-icon"
                       aria-pressed={profileRel.blocking}
                       style={profileRel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
                       title={profileRel.blocking ? `Unblock @${profileAcc.acct}` : `Block @${profileAcc.acct}`}
@@ -529,12 +546,8 @@ export const ContextualInspector: React.FC = () => {
                       <ShieldBan size={14} aria-hidden="true" />
                     </button>
                   </div>
-                )}
-              </div>
-              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
-                <AccountName name={profileAcc.display_name || profileAcc.username} emojis={profileAcc.emojis} />
-              </div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>@{profileAcc.acct}</div>
+                </div>
+              )}
               <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                 <RichText html={profileAcc.note} emojis={profileAcc.emojis} />
               </div>
