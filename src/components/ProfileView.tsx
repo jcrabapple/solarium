@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, FolderHeart, Mail, Pin, ShieldBan, UserCheck, UserPlus, VolumeX } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Clock, FolderHeart, Mail, Pin, ShieldBan, UserCheck, UserPlus, VolumeX } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -24,6 +24,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
+  const pollTimersRef = useRef<number[]>([]);
+
+  const clearPollTimers = () => {
+    for (const id of pollTimersRef.current) window.clearTimeout(id);
+    pollTimersRef.current = [];
+  };
+
+  useEffect(() => clearPollTimers, [accountId]);
 
   useEffect(() => {
     if (!client) return;
@@ -106,6 +115,59 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   }
 
   const isMe = currentAccount?.id === account.id;
+  const isFollowingOrRequested = Boolean(rel?.following || rel?.requested);
+
+  const handleToggleFollow = async () => {
+    if (!client?.isAuthenticated || !rel || actionBusy) return;
+    setActionBusy(true);
+    clearPollTimers();
+    const shouldFollow = !isFollowingOrRequested;
+    try {
+      const next = await client.followAccount(account.id, shouldFollow);
+      setRel(next);
+      if (next.following) {
+        setAccount((prev) => (prev ? { ...prev, followers_count: prev.followers_count + 1 } : prev));
+        announce(`Following @${account.acct}`);
+      } else if (next.requested) {
+        announce(
+          account.locked
+            ? `Follow request sent to @${account.acct}`
+            : `Follow requested for @${account.acct}…`,
+        );
+        // Remote unlocked accounts return requested:true until ActivityPub Accept arrives
+        if (!account.locked) {
+          for (const delay of [2000, 5000]) {
+            const tid = window.setTimeout(() => {
+              void client
+                .getRelationships([account.id])
+                .then((rels) => {
+                  const updated = rels[0];
+                  if (!updated) return;
+                  setRel(updated);
+                  if (updated.following) {
+                    clearPollTimers();
+                    setAccount((prev) => (prev ? { ...prev, followers_count: prev.followers_count + 1 } : prev));
+                  }
+                })
+                .catch(() => {});
+            }, delay);
+            pollTimersRef.current.push(tid);
+          }
+        }
+      } else {
+        if (rel.following) {
+          setAccount((prev) =>
+            prev ? { ...prev, followers_count: Math.max(0, prev.followers_count - 1) } : prev,
+          );
+        }
+        announce(rel.requested ? `Cancelled follow request to @${account.acct}` : `Unfollowed @${account.acct}`);
+      }
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Follow action failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   return (
     <div>
@@ -127,15 +189,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
-                className={`btn btn-sm ${rel.following ? '' : 'btn-primary'}`}
-                onClick={async () => {
-                  const next = await client.followAccount(account.id, !rel.following);
-                  setRel(next);
-                  announce(next.following ? `Followed @${account.acct}` : `Unfollowed @${account.acct}`);
-                }}
+                className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'}`}
+                disabled={actionBusy}
+                title={
+                  rel.following
+                    ? `Unfollow @${account.acct}`
+                    : rel.requested
+                      ? `Cancel follow request to @${account.acct}`
+                      : `Follow @${account.acct}`
+                }
+                onClick={() => void handleToggleFollow()}
               >
-                {rel.following ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
-                {rel.following ? 'Following' : 'Follow'}
+                {rel.following ? (
+                  <UserCheck size={14} aria-hidden="true" />
+                ) : rel.requested ? (
+                  <Clock size={14} aria-hidden="true" />
+                ) : (
+                  <UserPlus size={14} aria-hidden="true" />
+                )}
+                {rel.following ? 'Following' : rel.requested ? 'Requested' : 'Follow'}
               </button>
               <button
                 type="button"
@@ -150,12 +222,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               <button
                 type="button"
                 className="btn btn-sm btn-icon"
+                aria-pressed={rel.muting}
+                style={rel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
                 title={rel.muting ? 'Unmute account' : 'Mute account'}
                 aria-label={rel.muting ? 'Unmute account' : 'Mute account'}
                 onClick={async () => {
-                  const next = await client.muteAccount(account.id, !rel.muting);
-                  setRel(next);
-                  announce(next.muting ? 'Account muted' : 'Account unmuted');
+                  try {
+                    const next = await client.muteAccount(account.id, !rel.muting);
+                    setRel(next);
+                    announce(next.muting ? 'Account muted' : 'Account unmuted');
+                  } catch (err) {
+                    announce(err instanceof Error ? err.message : 'Mute action failed');
+                  }
                 }}
               >
                 <VolumeX size={15} aria-hidden="true" />
@@ -163,12 +241,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               <button
                 type="button"
                 className="btn btn-sm btn-icon"
+                aria-pressed={rel.blocking}
+                style={rel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
                 title={rel.blocking ? 'Unblock account' : 'Block account'}
                 aria-label={rel.blocking ? 'Unblock account' : 'Block account'}
                 onClick={async () => {
-                  const next = await client.blockAccount(account.id, !rel.blocking);
-                  setRel(next);
-                  announce(next.blocking ? 'Account blocked' : 'Account unblocked');
+                  if (
+                    !rel.blocking &&
+                    !window.confirm(`Block @${account.acct}? You won’t see their posts or notifications.`)
+                  ) {
+                    return;
+                  }
+                  try {
+                    const next = await client.blockAccount(account.id, !rel.blocking);
+                    setRel(next);
+                    announce(next.blocking ? 'Account blocked' : 'Account unblocked');
+                  } catch (err) {
+                    announce(err instanceof Error ? err.message : 'Block action failed');
+                  }
                 }}
               >
                 <ShieldBan size={15} aria-hidden="true" />

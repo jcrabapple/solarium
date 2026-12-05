@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   FolderHeart,
   History,
   Image as ImageIcon,
@@ -49,12 +50,21 @@ export const ContextualInspector: React.FC = () => {
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
   const [profilePosts, setProfilePosts] = useState<Status[]>([]);
+  const [followBusy, setFollowBusy] = useState(false);
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
 
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
   const flashTimerRef = useRef<number | null>(null);
+  const followPollTimersRef = useRef<number[]>([]);
+
+  const clearFollowPollTimers = useCallback(() => {
+    for (const id of followPollTimersRef.current) window.clearTimeout(id);
+    followPollTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearFollowPollTimers, [inspector, clearFollowPollTimers]);
 
   useEffect(() => {
     if (!client || !inspector) return;
@@ -146,14 +156,64 @@ export const ContextualInspector: React.FC = () => {
           ? 'Edit History'
           : 'Collection';
 
+  const isProfileFollowingOrRequested = Boolean(profileRel?.following || profileRel?.requested);
+
   const handleToggleFollow = async () => {
-    if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
+    if (!client?.isAuthenticated || !profileAcc || !profileRel || followBusy) return;
+    setFollowBusy(true);
+    clearFollowPollTimers();
+    const shouldFollow = !isProfileFollowingOrRequested;
     try {
-      const next = await client.followAccount(profileAcc.id, !profileRel.following);
+      const next = await client.followAccount(profileAcc.id, shouldFollow);
       setProfileRel(next);
-      announce(next.following ? `Following @${profileAcc.acct}` : `Unfollowed @${profileAcc.acct}`);
+      if (next.following) {
+        setProfileAcc((prev) => (prev ? { ...prev, followers_count: prev.followers_count + 1 } : prev));
+        announce(`Following @${profileAcc.acct}`);
+      } else if (next.requested) {
+        announce(
+          profileAcc.locked
+            ? `Follow request sent to @${profileAcc.acct}`
+            : `Follow requested for @${profileAcc.acct}…`,
+        );
+        // Remote unlocked accounts return requested:true until ActivityPub Accept arrives
+        if (!profileAcc.locked) {
+          const targetId = profileAcc.id;
+          for (const delay of [2000, 5000]) {
+            const tid = window.setTimeout(() => {
+              void client
+                .getRelationships([targetId])
+                .then((rels) => {
+                  const updated = rels[0];
+                  if (!updated) return;
+                  setProfileRel(updated);
+                  if (updated.following) {
+                    clearFollowPollTimers();
+                    setProfileAcc((prev) =>
+                      prev && prev.id === targetId ? { ...prev, followers_count: prev.followers_count + 1 } : prev,
+                    );
+                  }
+                })
+                .catch(() => {});
+            }, delay);
+            followPollTimersRef.current.push(tid);
+          }
+        }
+      } else {
+        if (profileRel.following) {
+          setProfileAcc((prev) =>
+            prev ? { ...prev, followers_count: Math.max(0, prev.followers_count - 1) } : prev,
+          );
+        }
+        announce(
+          profileRel.requested
+            ? `Cancelled follow request to @${profileAcc.acct}`
+            : `Unfollowed @${profileAcc.acct}`,
+        );
+      }
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Follow action failed');
+    } finally {
+      setFollowBusy(false);
     }
   };
 
@@ -410,11 +470,25 @@ export const ContextualInspector: React.FC = () => {
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
-                      className={`btn btn-sm ${profileRel.following ? '' : 'btn-primary'}`}
-                      onClick={handleToggleFollow}
+                      className={`btn btn-sm ${isProfileFollowingOrRequested ? '' : 'btn-primary'}`}
+                      disabled={followBusy}
+                      title={
+                        profileRel.following
+                          ? `Unfollow @${profileAcc.acct}`
+                          : profileRel.requested
+                            ? `Cancel follow request to @${profileAcc.acct}`
+                            : `Follow @${profileAcc.acct}`
+                      }
+                      onClick={() => void handleToggleFollow()}
                     >
-                      {profileRel.following ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
-                      {profileRel.following ? 'Following' : 'Follow'}
+                      {profileRel.following ? (
+                        <UserCheck size={14} aria-hidden="true" />
+                      ) : profileRel.requested ? (
+                        <Clock size={14} aria-hidden="true" />
+                      ) : (
+                        <UserPlus size={14} aria-hidden="true" />
+                      )}
+                      {profileRel.following ? 'Following' : profileRel.requested ? 'Requested' : 'Follow'}
                     </button>
                     <button
                       type="button"
