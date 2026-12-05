@@ -37,6 +37,7 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     accountState: apiVersion >= 12,
     timelineExclusions: apiVersion >= 12,
     relayControls: apiVersion >= 12,
+    translation: Boolean(instance?.configuration?.translation?.enabled),
     maxCharacters: instance?.configuration?.statuses?.max_characters ?? 500,
     charactersReservedPerUrl: instance?.configuration?.statuses?.characters_reserved_per_url ?? 23,
     maxMediaAttachments: instance?.configuration?.statuses?.max_media_attachments ?? 4,

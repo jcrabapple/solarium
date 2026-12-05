@@ -6,6 +6,7 @@ import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
 import { NotificationsView } from './components/NotificationsView';
+import { MessagesView } from './components/MessagesView';
 import { TopicsView } from './components/TopicsView';
 import { ProfileView } from './components/ProfileView';
 import { ExploreView } from './components/ExploreView';
@@ -127,6 +128,8 @@ const SolisWorkspace: React.FC = () => {
         return <TimelineView kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
+      case 'messages':
+        return <MessagesView />;
       case 'topics':
         return <TopicsView />;
       case 'explore':

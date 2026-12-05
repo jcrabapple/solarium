@@ -24,6 +24,7 @@ import { formatFullDate } from '../utils/html';
 import { buildDescendantTree, type ThreadNode } from '../utils/thread';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 
 export const ContextualInspector: React.FC = () => {
   const {
@@ -467,7 +468,7 @@ export const ContextualInspector: React.FC = () => {
                   style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
                 />
                 {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <button
                       type="button"
                       className={`btn btn-sm ${isProfileFollowingOrRequested ? '' : 'btn-primary'}`}
@@ -490,6 +491,12 @@ export const ContextualInspector: React.FC = () => {
                       )}
                       {profileRel.following ? 'Following' : profileRel.requested ? 'Requested' : 'Follow'}
                     </button>
+                    <ProfileFollowingActions
+                      account={profileAcc}
+                      rel={profileRel}
+                      onRelChange={setProfileRel}
+                      compact
+                    />
                     <button
                       type="button"
                       className="btn btn-sm btn-icon"
@@ -547,6 +554,13 @@ export const ContextualInspector: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              )}
+              {profileRel && currentAccount?.id !== profileAcc.id && (
+                <ProfilePrivateNote
+                  account={profileAcc}
+                  rel={profileRel}
+                  onRelChange={setProfileRel}
+                />
               )}
             </div>
             <div style={{ borderTop: '1px solid var(--border-subtle)' }}>

@@ -1,0 +1,384 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, BellRing, Check, ListPlus, Pencil, Repeat2, StickyNote, X } from 'lucide-react';
+import type { Account, Relationship } from '../api/types';
+import { useApp } from '../state/AppContext';
+
+interface ProfileFollowingActionsProps {
+  account: Account;
+  rel: Relationship;
+  onRelChange: (next: Relationship) => void;
+  compact?: boolean;
+}
+
+/**
+ * Following-only relationship controls: Notify Bell, Hide/Show Boosts, and List membership picker.
+ */
+export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = ({
+  account,
+  rel,
+  onRelChange,
+  compact = false,
+}) => {
+  const { client, lists, navigate, closeInspector, bumpTimeline, announce } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [listsOpen, setListsOpen] = useState(false);
+  const [memberListIds, setMemberListIds] = useState<Set<string>>(new Set());
+  const [loadingLists, setLoadingLists] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setListsOpen(false);
+  }, [account.id]);
+
+  useEffect(() => {
+    if (!listsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setListsOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setListsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [listsOpen]);
+
+  if (!client?.isAuthenticated || !rel.following) return null;
+
+  const iconSize = compact ? 14 : 15;
+
+  const handleToggleNotify = async () => {
+    if (busy) return;
+    setBusy('notify');
+    try {
+      const next = await client.followAccount(account.id, true, { notify: !rel.notifying });
+      onRelChange(next);
+      announce(
+        next.notifying
+          ? `Notifications turned on for @${account.acct}`
+          : `Notifications turned off for @${account.acct}`,
+      );
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not update post notifications');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleToggleReblogs = async () => {
+    if (busy) return;
+    setBusy('reblogs');
+    try {
+      const next = await client.followAccount(account.id, true, { reblogs: !rel.showing_reblogs });
+      onRelChange(next);
+      bumpTimeline();
+      announce(
+        next.showing_reblogs
+          ? `Showing boosts from @${account.acct}`
+          : `Hiding boosts from @${account.acct}`,
+      );
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not update boost visibility');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleOpenLists = async () => {
+    const nextOpen = !listsOpen;
+    setListsOpen(nextOpen);
+    if (!nextOpen) return;
+    setLoadingLists(true);
+    try {
+      const accLists = await client.getAccountLists(account.id);
+      setMemberListIds(new Set(accLists.map((l) => l.id)));
+    } catch {
+      setMemberListIds(new Set());
+    } finally {
+      setLoadingLists(false);
+    }
+  };
+
+  const handleToggleList = async (listId: string, listTitle: string) => {
+    const inList = memberListIds.has(listId);
+    setBusy(`list:${listId}`);
+    try {
+      if (inList) {
+        await client.removeListAccounts(listId, [account.id]);
+        setMemberListIds((prev) => {
+          const next = new Set(prev);
+          next.delete(listId);
+          return next;
+        });
+        announce(`Removed @${account.username} from “${listTitle}”`);
+      } else {
+        await client.addListAccounts(listId, [account.id]);
+        setMemberListIds((prev) => new Set(prev).add(listId));
+        announce(`Added @${account.username} to “${listTitle}”`);
+      }
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not update list membership');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm btn-icon"
+        disabled={busy === 'notify'}
+        aria-pressed={rel.notifying}
+        style={
+          rel.notifying
+            ? { color: 'var(--accent-text)', borderColor: 'var(--accent)', background: 'var(--accent-soft)' }
+            : undefined
+        }
+        title={
+          rel.notifying
+            ? `Stop post notifications from @${account.acct}`
+            : `Notify when @${account.acct} posts`
+        }
+        aria-label={
+          rel.notifying
+            ? `Stop post notifications from @${account.username}`
+            : `Notify when @${account.username} posts`
+        }
+        onClick={() => void handleToggleNotify()}
+      >
+        {rel.notifying ? (
+          <BellRing size={iconSize} aria-hidden="true" />
+        ) : (
+          <Bell size={iconSize} aria-hidden="true" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        className="btn btn-sm btn-icon"
+        disabled={busy === 'reblogs'}
+        aria-pressed={!rel.showing_reblogs}
+        style={
+          !rel.showing_reblogs
+            ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' }
+            : undefined
+        }
+        title={
+          rel.showing_reblogs
+            ? `Hide boosts from @${account.acct}`
+            : `Boosts hidden — click to show boosts from @${account.acct}`
+        }
+        aria-label={
+          rel.showing_reblogs
+            ? `Hide boosts from @${account.username}`
+            : `Show boosts from @${account.username}`
+        }
+        onClick={() => void handleToggleReblogs()}
+      >
+        <Repeat2
+          size={iconSize}
+          aria-hidden="true"
+          style={!rel.showing_reblogs ? { opacity: 0.7 } : undefined}
+        />
+      </button>
+
+      <div className="list-picker-wrap" ref={wrapRef}>
+        <button
+          type="button"
+          className="btn btn-sm btn-icon"
+          aria-haspopup="dialog"
+          aria-expanded={listsOpen}
+          title={`Add or remove @${account.acct} from lists`}
+          aria-label={`Manage lists for @${account.username}`}
+          onClick={() => void handleOpenLists()}
+        >
+          <ListPlus size={iconSize} aria-hidden="true" />
+        </button>
+
+        {listsOpen && (
+          <div className="list-picker-popover" role="dialog" aria-label={`Lists for @${account.username}`}>
+            <div className="list-picker-header">
+              <span>Add to Lists</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                style={{ width: 24, height: 24 }}
+                aria-label="Close list picker"
+                onClick={() => setListsOpen(false)}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+            {loadingLists ? (
+              <div style={{ padding: '10px 8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Loading lists…
+              </div>
+            ) : lists.length === 0 ? (
+              <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                <div>No lists yet.</div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ marginTop: 8, width: '100%' }}
+                  onClick={() => {
+                    setListsOpen(false);
+                    closeInspector();
+                    navigate({ view: 'lists' });
+                  }}
+                >
+                  Create a list
+                </button>
+              </div>
+            ) : (
+              <div className="list-picker-items">
+                {lists.map((list) => {
+                  const checked = memberListIds.has(list.id);
+                  return (
+                    <label key={list.id} className="list-picker-item">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={busy === `list:${list.id}`}
+                        onChange={() => void handleToggleList(list.id, list.title)}
+                      />
+                      <span className="list-picker-title">{list.title}</span>
+                      {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  );
+};
+
+interface ProfilePrivateNoteProps {
+  account: Account;
+  rel: Relationship;
+  onRelChange: (next: Relationship) => void;
+}
+
+/**
+ * Private personal note attached to an account (`POST /api/v1/accounts/:id/note`).
+ */
+export const ProfilePrivateNote: React.FC<ProfilePrivateNoteProps> = ({
+  account,
+  rel,
+  onRelChange,
+}) => {
+  const { client, announce } = useApp();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(rel.note ?? '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(rel.note ?? '');
+    setEditing(false);
+  }, [account.id, rel.note]);
+
+  if (!client?.isAuthenticated) return null;
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const next = await client.setAccountNote(account.id, draft.trim());
+      onRelChange(next);
+      setEditing(false);
+      announce(next.note ? 'Saved private note' : 'Cleared private note');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not save private note');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <form className="profile-note-box" onSubmit={handleSave}>
+        <label
+          htmlFor={`private-note-${account.id}`}
+          className="profile-note-label"
+        >
+          <StickyNote size={13} aria-hidden="true" />
+          Private note (only visible to you)
+        </label>
+        <textarea
+          id={`private-note-${account.id}`}
+          className="textarea"
+          style={{ minHeight: 62, fontSize: '0.84rem', padding: '7px 9px' }}
+          placeholder={`Add a private reminder about @${account.username}…`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={saving}
+            onClick={() => {
+              setDraft(rel.note ?? '');
+              setEditing(false);
+            }}
+          >
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+            <Check size={13} aria-hidden="true" />
+            {saving ? 'Saving…' : 'Save note'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  if (rel.note) {
+    return (
+      <div className="profile-note-box">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span className="profile-note-label">
+            <StickyNote size={13} aria-hidden="true" />
+            Private note
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '2px 7px', fontSize: '0.76rem' }}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={12} aria-hidden="true" />
+            Edit
+          </button>
+        </div>
+        <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
+          {rel.note}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        style={{ padding: '4px 8px', fontSize: '0.78rem', color: 'var(--text-muted)' }}
+        onClick={() => setEditing(true)}
+      >
+        <StickyNote size={13} aria-hidden="true" />
+        Add private note
+      </button>
+    </div>
+  );
+};

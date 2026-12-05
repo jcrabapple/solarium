@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { FolderHeart, List as ListIcon, Plus, Search, Trash2, Users } from 'lucide-react';
-import type { List } from '../api/types';
+import { FolderHeart, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import type { Account, List } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { AccountName } from './RichText';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
   list: 'Replies within list',
@@ -27,6 +28,19 @@ export const ListsView: React.FC = () => {
   const [repliesPolicy, setRepliesPolicy] = useState<List['replies_policy']>('list');
   const [exclusive, setExclusive] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Edit list state
+  const [editingListId, setEditingListId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editRepliesPolicy, setEditRepliesPolicy] = useState<List['replies_policy']>('list');
+  const [editExclusive, setEditExclusive] = useState(false);
+
+  // List members management state
+  const [membersListId, setMembersListId] = useState<string | null>(null);
+  const [members, setMembers] = useState<Account[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [memberResults, setMemberResults] = useState<Account[]>([]);
 
   const q = filter.trim().toLowerCase();
 
@@ -75,10 +89,99 @@ export const ListsView: React.FC = () => {
     if (!window.confirm(`Delete list “${list.title}”?`)) return;
     try {
       await client.deleteList(list.id);
+      if (editingListId === list.id) setEditingListId(null);
+      if (membersListId === list.id) setMembersListId(null);
       await refreshSidebarData();
       announce(`Deleted list “${list.title}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to delete list');
+    }
+  };
+
+  const startEditList = (list: List) => {
+    if (editingListId === list.id) {
+      setEditingListId(null);
+      return;
+    }
+    setMembersListId(null);
+    setEditingListId(list.id);
+    setEditTitle(list.title);
+    setEditRepliesPolicy(list.replies_policy);
+    setEditExclusive(Boolean(list.exclusive));
+  };
+
+  const handleSaveEditList = async (e: React.FormEvent, listId: string) => {
+    e.preventDefault();
+    if (!client?.isAuthenticated || !editTitle.trim()) return;
+    setSaving(true);
+    try {
+      const updated = await client.updateList(listId, {
+        title: editTitle.trim(),
+        replies_policy: editRepliesPolicy,
+        exclusive: editExclusive,
+      });
+      setEditingListId(null);
+      await refreshSidebarData();
+      announce(`Updated list “${updated.title}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to update list');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleMembersPanel = async (listId: string) => {
+    if (membersListId === listId) {
+      setMembersListId(null);
+      return;
+    }
+    setEditingListId(null);
+    setMembersListId(listId);
+    setMemberQuery('');
+    setMemberResults([]);
+    if (!client) return;
+    setLoadingMembers(true);
+    try {
+      const accs = await client.getListAccounts(listId);
+      setMembers(accs);
+    } catch {
+      setMembers([]);
+    } finally {
+      setLoadingMembers(false);
+    }
+  };
+
+  const handleSearchMembers = async (q: string) => {
+    setMemberQuery(q);
+    if (!client || !q.trim()) {
+      setMemberResults([]);
+      return;
+    }
+    const found = await client.searchAccounts(q, { following: true, limit: 6 });
+    setMemberResults(found);
+  };
+
+  const handleAddMember = async (listId: string, acc: Account) => {
+    if (!client) return;
+    try {
+      await client.addListAccounts(listId, [acc.id]);
+      setMembers((prev) => (prev.some((m) => m.id === acc.id) ? prev : [...prev, acc]));
+      setMemberQuery('');
+      setMemberResults([]);
+      announce(`Added @${acc.username} to list`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not add account to list');
+    }
+  };
+
+  const handleRemoveMember = async (listId: string, acc: Account) => {
+    if (!client) return;
+    try {
+      await client.removeListAccounts(listId, [acc.id]);
+      setMembers((prev) => prev.filter((m) => m.id !== acc.id));
+      announce(`Removed @${acc.username} from list`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not remove account from list');
     }
   };
 
@@ -202,40 +305,207 @@ export const ListsView: React.FC = () => {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {filteredLists.map((list) => (
-                <div key={list.id} className="profile-field-row" style={{ gap: 10 }}>
-                  <button
-                    type="button"
-                    onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      flex: 1,
-                      minWidth: 0,
-                      textAlign: 'left',
-                      padding: '2px 0',
-                    }}
-                  >
-                    <ListIcon size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
-                        {list.title}
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
-                        <span className="cap-chip">{REPLIES_LABELS[list.replies_policy] ?? list.replies_policy}</span>
-                        {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
-                      </div>
-                    </div>
-                  </button>
-                  {client?.isAuthenticated && (
+                <div key={list.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="profile-field-row" style={{ gap: 10 }}>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-icon"
-                      aria-label={`Delete list ${list.title}`}
-                      onClick={() => void handleDeleteList(list)}
+                      onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: 'left',
+                        padding: '2px 0',
+                      }}
                     >
-                      <Trash2 size={15} aria-hidden="true" />
+                      <ListIcon size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+                          {list.title}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
+                          <span className="cap-chip">{REPLIES_LABELS[list.replies_policy] ?? list.replies_policy}</span>
+                          {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
+                        </div>
+                      </div>
                     </button>
+                    {client?.isAuthenticated && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-expanded={membersListId === list.id}
+                          title={`Manage members of ${list.title}`}
+                          aria-label={`Manage members of ${list.title}`}
+                          onClick={() => void toggleMembersPanel(list.id)}
+                        >
+                          <Users size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-expanded={editingListId === list.id}
+                          title={`Edit list ${list.title}`}
+                          aria-label={`Edit list ${list.title}`}
+                          onClick={() => startEditList(list)}
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label={`Delete list ${list.title}`}
+                          onClick={() => void handleDeleteList(list)}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {editingListId === list.id && (
+                    <form
+                      onSubmit={(e) => void handleSaveEditList(e, list.id)}
+                      className="profile-note-box"
+                      style={{ marginTop: 0 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <strong style={{ fontSize: '0.86rem' }}>Edit list</strong>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label="Close list editor"
+                          onClick={() => setEditingListId(null)}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        className="input"
+                        required
+                        aria-label="Edit list name"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                      />
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <select
+                          className="select"
+                          style={{ width: 'auto' }}
+                          aria-label="Edit replies policy"
+                          value={editRepliesPolicy}
+                          onChange={(e) => setEditRepliesPolicy(e.target.value as List['replies_policy'])}
+                        >
+                          <option value="list">Replies within list</option>
+                          <option value="followed">Replies to followed</option>
+                          <option value="none">No replies</option>
+                        </select>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={editExclusive}
+                            onChange={(e) => setEditExclusive(e.target.checked)}
+                          />
+                          Exclusive (hide members from Home)
+                        </label>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                        <button type="button" className="btn btn-sm" onClick={() => setEditingListId(null)}>
+                          Cancel
+                        </button>
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !editTitle.trim()}>
+                          {saving ? 'Saving…' : 'Save changes'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {membersListId === list.id && (
+                    <div className="profile-note-box" style={{ marginTop: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <strong style={{ fontSize: '0.86rem' }}>Members of {list.title}</strong>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label="Close list members"
+                          onClick={() => setMembersListId(null)}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="search-box">
+                        <Search size={14} aria-hidden="true" />
+                        <input
+                          type="search"
+                          className="input"
+                          placeholder="Search followed accounts to add…"
+                          aria-label={`Add account to ${list.title}`}
+                          value={memberQuery}
+                          onChange={(e) => void handleSearchMembers(e.target.value)}
+                        />
+                      </div>
+                      {memberResults.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {memberResults
+                            .filter((r) => !members.some((m) => m.id === r.id))
+                            .map((acc) => (
+                              <div key={acc.id} className="profile-field-row" style={{ padding: '6px 10px' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                  <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
+                                  <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                                    <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                                  </span>
+                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>@{acc.acct}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  onClick={() => void handleAddMember(list.id, acc)}
+                                >
+                                  <UserPlus size={13} aria-hidden="true" />
+                                  Add
+                                </button>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                      {loadingMembers ? (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Loading members…</div>
+                      ) : members.length === 0 ? (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                          No accounts in this list yet. Search followed accounts above to add them.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {members.map((acc) => (
+                            <div key={acc.id} className="profile-field-row" style={{ padding: '6px 10px' }}>
+                              <button
+                                type="button"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, textAlign: 'left', padding: 0 }}
+                                onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
+                              >
+                                <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
+                                <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                                  <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                                </span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>@{acc.acct}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                aria-label={`Remove @${acc.username} from ${list.title}`}
+                                onClick={() => void handleRemoveMember(list.id, acc)}
+                              >
+                                <UserMinus size={13} aria-hidden="true" />
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}

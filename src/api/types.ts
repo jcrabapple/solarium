@@ -332,6 +332,28 @@ export interface CollectionWithAccounts {
   accounts: Account[];
 }
 
+export interface Translation {
+  content: string;
+  detected_source_language: string;
+  provider: string;
+  spoiler_text?: string;
+  poll?: {
+    id: string;
+    options: Array<{ title: string }>;
+  } | null;
+  media_attachments?: Array<{
+    id: string;
+    description: string;
+  }>;
+}
+
+export interface Conversation {
+  id: string;
+  unread: boolean;
+  accounts: Account[];
+  last_status: Status | null;
+}
+
 export interface List {
   id: string;
   title: string;
@@ -394,6 +416,9 @@ export interface InstanceV2 {
       max_collections?: number;
       max_items_per_collection?: number;
     };
+    translation?: {
+      enabled?: boolean;
+    };
   };
   registrations?: {
     enabled: boolean;
@@ -426,7 +451,7 @@ export interface EditStatusParams {
   spoiler_text?: string;
   sensitive?: boolean;
   media_ids?: string[];
-  media_attributes?: Array<{ id: string; description?: string }>;
+  media_attributes?: Array<{ id: string; description?: string; focus?: string }>;
   quote_approval_policy?: QuoteApprovalPolicy;
   poll?: CreateStatusParams['poll'];
 }
@@ -477,6 +502,7 @@ export interface MastodonCapabilities {
   accountState: boolean;
   timelineExclusions: boolean;
   relayControls: boolean;
+  translation: boolean;
   maxCharacters: number;
   charactersReservedPerUrl: number;
   maxMediaAttachments: number;

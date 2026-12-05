@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, FolderHeart, Mail, Pin, ShieldBan, UserCheck, User
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
+import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 import { StatusCard } from './StatusCard';
 
 interface ProfileViewProps {
@@ -186,7 +187,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         <div className="profile-top-row">
           <img src={account.avatar_static || account.avatar} alt="" className="avatar avatar-lg" />
           {!isMe && rel && client?.isAuthenticated && (
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'}`}
@@ -209,6 +210,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 )}
                 {rel.following ? 'Following' : rel.requested ? 'Requested' : 'Follow'}
               </button>
+              <ProfileFollowingActions account={account} rel={rel} onRelChange={setRel} />
               <button
                 type="button"
                 className="btn btn-sm"
@@ -291,6 +293,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               </div>
             ))}
           </div>
+        )}
+
+        {!isMe && rel && (
+          <ProfilePrivateNote account={account} rel={rel} onRelChange={setRel} />
         )}
       </div>
 

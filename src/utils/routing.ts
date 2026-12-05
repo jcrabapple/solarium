@@ -14,6 +14,8 @@ export function routeToPath(route: RouteState): string {
       return '/';
     case 'notifications':
       return '/notifications';
+    case 'messages':
+      return '/messages';
     case 'local':
       return '/local';
     case 'federated':
@@ -51,6 +53,8 @@ export function pathToRoute(pathname: string, authed: boolean): RouteState {
   switch (first) {
     case 'notifications':
       return authed ? { view: 'notifications' } : { view: 'local' };
+    case 'messages':
+      return authed ? { view: 'messages' } : { view: 'local' };
     case 'local':
       return { view: 'local' };
     case 'federated':

@@ -3,8 +3,10 @@ import type {
   Account,
   Collection,
   CollectionWithAccounts,
+  Conversation,
   CreateStatusParams,
   CredentialAccount,
+  CustomEmoji,
   EditStatusParams,
   GroupedNotificationsResults,
   InstanceV2,
@@ -22,6 +24,7 @@ import type {
   StatusSource,
   Tag,
   TimelineQueryOptions,
+  Translation,
   TrendLink,
 } from './types';
 
@@ -62,6 +65,9 @@ const DEMO_INSTANCE: InstanceV2 = {
     collections: {
       max_collections: 10,
       max_items_per_collection: 25,
+    },
+    translation: {
+      enabled: true,
     },
   },
   registrations: {
@@ -666,6 +672,87 @@ function createInitialData() {
     poll: null,
   };
 
+  const stSpanish: Status = {
+    id: 'st-es-1',
+    created_at: minutesAgo(130),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'es',
+    uri: 'https://fieldnotes.press/users/mira/statuses/650',
+    url: 'https://fieldnotes.press/@mira/650',
+    replies_count: 2,
+    reblogs_count: 9,
+    favourites_count: 37,
+    edited_at: null,
+    content:
+      '<p>Buenos días desde la costa norte — hoy la luz del amanecer sobre los pinos está espectacular. ¡Prueba el botón de traducción integrado de Mastodon!</p>',
+    reblog: null,
+    account: ACCOUNTS.mira,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const stDm1: Status = {
+    id: 'st-dm-1',
+    created_at: minutesAgo(26),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'direct',
+    language: 'en',
+    uri: 'https://typo.social/users/elena/statuses/901',
+    url: 'https://typo.social/@elena/901',
+    replies_count: 0,
+    reblogs_count: 0,
+    favourites_count: 0,
+    edited_at: null,
+    content:
+      '<p><span class="h-card"><a href="#account-me" class="u-url mention">@<span>alex</span></a></span> Hey! Love the updated spacing on the right-rail inspector. Want to review the WCAG contrast notes later today?</p>',
+    reblog: null,
+    account: ACCOUNTS.elena,
+    media_attachments: [],
+    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solis.demo', url: '#account-me' }],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const stDm2: Status = {
+    id: 'st-dm-2',
+    created_at: minutesAgo(210),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'direct',
+    language: 'en',
+    uri: 'https://fedi.builders/users/kai/statuses/902',
+    url: 'https://fedi.builders/@kai/902',
+    replies_count: 0,
+    reblogs_count: 0,
+    favourites_count: 0,
+    edited_at: null,
+    content:
+      '<p><span class="h-card"><a href="#account-me" class="u-url mention">@<span>alex</span></a></span> Heads up: we enabled LibreTranslate on the demo server so you can test inline post translation.</p>',
+    reblog: null,
+    account: ACCOUNTS.kai,
+    media_attachments: [],
+    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solis.demo', url: '#account-me' }],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
   const statuses: Status[] = [
     st1,
     stBoost1,
@@ -675,14 +762,20 @@ function createInitialData() {
     stPoll,
     stLinkCard,
     stCW,
+    stSpanish,
     baseQuoted,
     stFiltered,
   ];
 
   const allById = new Map<string, Status>();
-  for (const s of [...statuses, stReply1, stReply2, boostOrigin1, boostOrigin2, boostOrigin3]) {
+  for (const s of [...statuses, stReply1, stReply2, boostOrigin1, boostOrigin2, boostOrigin3, stDm1, stDm2]) {
     allById.set(s.id, s);
   }
+
+  const conversations: Conversation[] = [
+    { id: 'conv-1', unread: true, accounts: [ACCOUNTS.elena], last_status: stDm1 },
+    { id: 'conv-2', unread: false, accounts: [ACCOUNTS.kai], last_status: stDm2 },
+  ];
 
   const contexts = new Map<string, StatusContext>([
     ['st-1', { ancestors: [], descendants: [stReply1, stReply2] }],
@@ -783,6 +876,7 @@ function createInitialData() {
     histories,
     collections,
     lists,
+    conversations,
     notifRequests,
     notifPolicy,
   };
@@ -812,6 +906,40 @@ export class DemoMastodonClient implements IMastodonClient {
     { name: 'IndieWeb', url: '#tag-indieweb', following: true },
   ];
   private uploadedMedia = new Map<string, MediaAttachment>();
+  private listMembers = new Map<string, Set<string>>([
+    ['list-design', new Set(['elena', 'mira', 'sam'])],
+    ['list-fedi', new Set(['kai', 'devon'])],
+  ]);
+  private customEmojis: CustomEmoji[] = [
+    {
+      shortcode: 'solis_sun',
+      url: makeAvatar('☀', '#D97706', '#C85A32'),
+      static_url: makeAvatar('☀', '#D97706', '#C85A32'),
+      visible_in_picker: true,
+      category: 'Solis',
+    },
+    {
+      shortcode: 'fedi_heart',
+      url: makeAvatar('♥', '#E11D48', '#9D174D'),
+      static_url: makeAvatar('♥', '#E11D48', '#9D174D'),
+      visible_in_picker: true,
+      category: 'Solis',
+    },
+    {
+      shortcode: 'a11y_spark',
+      url: makeAvatar('✦', '#2563EB', '#1E40AF'),
+      static_url: makeAvatar('✦', '#2563EB', '#1E40AF'),
+      visible_in_picker: true,
+      category: 'Community',
+    },
+    {
+      shortcode: 'coffee_cup',
+      url: makeAvatar('☕', '#92400E', '#451A03'),
+      static_url: makeAvatar('☕', '#92400E', '#451A03'),
+      visible_in_picker: true,
+      category: 'Community',
+    },
+  ];
 
   async getInstance(): Promise<InstanceV2> {
     return DEMO_INSTANCE;
@@ -855,10 +983,7 @@ export class DemoMastodonClient implements IMastodonClient {
     } else if (kind === 'favourites') {
       items = items.filter((s) => (s.reblog ?? s).favourited);
     } else if (kind === 'list') {
-      const allowed =
-        opts?.listId === 'list-design'
-          ? new Set(['elena', 'mira', 'sam'])
-          : new Set(['kai', 'devon', 'me']);
+      const allowed = this.listMembers.get(opts?.listId ?? '') ?? new Set<string>();
       items = items.filter((s) => allowed.has((s.reblog ?? s).account.id));
     } else if (kind === 'tag' && opts?.tag) {
       const needle = opts.tag.toLowerCase();
@@ -933,7 +1058,15 @@ export class DemoMastodonClient implements IMastodonClient {
       if (params.media_attributes) {
         for (const attr of params.media_attributes) {
           const media = s.media_attachments.find((m) => m.id === attr.id);
-          if (media && attr.description !== undefined) media.description = attr.description;
+          if (media) {
+            if (attr.description !== undefined) media.description = attr.description;
+            if (attr.focus) {
+              const [fx, fy] = attr.focus.split(',').map(Number);
+              if (Number.isFinite(fx) && Number.isFinite(fy)) {
+                media.meta = { ...media.meta, focus: { x: fx, y: fy } };
+              }
+            }
+          }
         }
       }
     });
@@ -1048,6 +1181,31 @@ export class DemoMastodonClient implements IMastodonClient {
     this.me.statuses_count += 1;
     this.data.allById.set(id, created);
 
+    if (params.visibility === 'direct') {
+      const recipients = Object.values(ACCOUNTS).filter(
+        (a) =>
+          a.id !== 'me' &&
+          (params.status.toLowerCase().includes(`@${a.acct.toLowerCase()}`) ||
+            params.status.toLowerCase().includes(`@${a.username.toLowerCase()}`)),
+      );
+      if (recipients.length > 0) {
+        const existing = this.data.conversations.find((c) =>
+          c.accounts.some((a) => recipients.some((r) => r.id === a.id)),
+        );
+        if (existing) {
+          existing.last_status = created;
+          existing.unread = false;
+        } else {
+          this.data.conversations.unshift({
+            id: `conv-${Date.now()}`,
+            unread: false,
+            accounts: recipients,
+            last_status: created,
+          });
+        }
+      }
+    }
+
     if (params.in_reply_to_id) {
       const parent = this.data.allById.get(params.in_reply_to_id);
       if (parent) {
@@ -1110,6 +1268,32 @@ export class DemoMastodonClient implements IMastodonClient {
     });
   }
 
+  async muteStatus(id: string, mute: boolean): Promise<Status> {
+    return this.mutateStatus(id, (s) => {
+      s.muted = mute;
+    });
+  }
+
+  async translateStatus(id: string): Promise<Translation> {
+    const found = this.data.allById.get(id);
+    if (!found) throw new Error('Status not found');
+    const actual = found.reblog ?? found;
+    if (actual.id === 'st-es-1') {
+      return {
+        content:
+          '<p>Good morning from the north coast — today the sunrise light over the pines is spectacular. Try Mastodon’s built-in translation button!</p>',
+        detected_source_language: 'es',
+        provider: 'LibreTranslate (Demo)',
+      };
+    }
+    return {
+      content: actual.content,
+      detected_source_language: actual.language ?? 'auto',
+      provider: 'LibreTranslate (Demo)',
+      spoiler_text: actual.spoiler_text || undefined,
+    };
+  }
+
   async votePoll(pollId: string, choices: number[]): Promise<Poll> {
     for (const s of this.data.allById.values()) {
       if (s.poll?.id === pollId) {
@@ -1142,12 +1326,31 @@ export class DemoMastodonClient implements IMastodonClient {
     return att;
   }
 
-  async updateMedia(id: string, description: string): Promise<MediaAttachment> {
+  async updateMedia(
+    id: string,
+    patch: string | { description?: string; focus?: string },
+  ): Promise<MediaAttachment> {
     const existing = this.uploadedMedia.get(id);
     if (!existing) throw new Error('Media not found');
-    const updated = { ...existing, description };
+    const opts = typeof patch === 'string' ? { description: patch } : patch;
+    let meta = existing.meta;
+    if (opts.focus) {
+      const [fx, fy] = opts.focus.split(',').map(Number);
+      if (Number.isFinite(fx) && Number.isFinite(fy)) {
+        meta = { ...meta, focus: { x: fx, y: fy } };
+      }
+    }
+    const updated: MediaAttachment = {
+      ...existing,
+      description: opts.description !== undefined ? opts.description : existing.description,
+      meta,
+    };
     this.uploadedMedia.set(id, updated);
     return updated;
+  }
+
+  async getCustomEmojis(): Promise<CustomEmoji[]> {
+    return structuredClone(this.customEmojis);
   }
 
   async getAccount(id: string): Promise<Account> {
@@ -1219,9 +1422,25 @@ export class DemoMastodonClient implements IMastodonClient {
     );
   }
 
-  async followAccount(id: string, follow: boolean): Promise<Relationship> {
+  async followAccount(
+    id: string,
+    follow: boolean,
+    opts?: { reblogs?: boolean; notify?: boolean },
+  ): Promise<Relationship> {
     const rel = (await this.getRelationships([id]))[0];
-    const next = { ...rel, following: follow };
+    const next: Relationship = {
+      ...rel,
+      following: follow,
+      showing_reblogs: follow && opts?.reblogs !== undefined ? opts.reblogs : rel.showing_reblogs,
+      notifying: follow && opts?.notify !== undefined ? opts.notify : follow ? rel.notifying : false,
+    };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async setAccountNote(id: string, comment: string): Promise<Relationship> {
+    const rel = (await this.getRelationships([id]))[0];
+    const next: Relationship = { ...rel, note: comment };
     this.relationships.set(id, next);
     return next;
   }
@@ -1238,6 +1457,21 @@ export class DemoMastodonClient implements IMastodonClient {
     const next = { ...rel, blocking: block, following: block ? false : rel.following };
     this.relationships.set(id, next);
     return next;
+  }
+
+  async getConversations(): Promise<PaginatedResult<Conversation>> {
+    return { items: structuredClone(this.data.conversations), nextMaxId: null };
+  }
+
+  async markConversationRead(id: string): Promise<Conversation> {
+    const found = this.data.conversations.find((c) => c.id === id);
+    if (!found) throw new Error('Conversation not found');
+    found.unread = false;
+    return structuredClone(found);
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    this.data.conversations = this.data.conversations.filter((c) => c.id !== id);
   }
 
   async getGroupedNotifications(opts?: {
@@ -1357,6 +1591,12 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(this.data.lists);
   }
 
+  async getAccountLists(accountId: string): Promise<List[]> {
+    return structuredClone(
+      this.data.lists.filter((l) => this.listMembers.get(l.id)?.has(accountId)),
+    );
+  }
+
   async createList(data: {
     title: string;
     replies_policy?: 'followed' | 'list' | 'none';
@@ -1369,11 +1609,50 @@ export class DemoMastodonClient implements IMastodonClient {
       exclusive: Boolean(data.exclusive),
     };
     this.data.lists.unshift(created);
+    this.listMembers.set(created.id, new Set());
     return structuredClone(created);
+  }
+
+  async updateList(
+    id: string,
+    data: {
+      title: string;
+      replies_policy?: 'followed' | 'list' | 'none';
+      exclusive?: boolean;
+    },
+  ): Promise<List> {
+    const found = this.data.lists.find((l) => l.id === id);
+    if (!found) throw new Error('List not found');
+    found.title = data.title;
+    if (data.replies_policy) found.replies_policy = data.replies_policy;
+    if (data.exclusive !== undefined) found.exclusive = data.exclusive;
+    return structuredClone(found);
   }
 
   async deleteList(id: string): Promise<void> {
     this.data.lists = this.data.lists.filter((l) => l.id !== id);
+    this.listMembers.delete(id);
+  }
+
+  async getListAccounts(listId: string): Promise<Account[]> {
+    const ids = this.listMembers.get(listId);
+    if (!ids) return [];
+    return Array.from(ids)
+      .map((id) => ACCOUNTS[id])
+      .filter((a): a is Account => Boolean(a))
+      .map((a) => structuredClone(a));
+  }
+
+  async addListAccounts(listId: string, accountIds: string[]): Promise<void> {
+    const set = this.listMembers.get(listId) ?? new Set<string>();
+    for (const id of accountIds) set.add(id);
+    this.listMembers.set(listId, set);
+  }
+
+  async removeListAccounts(listId: string, accountIds: string[]): Promise<void> {
+    const set = this.listMembers.get(listId);
+    if (!set) return;
+    for (const id of accountIds) set.delete(id);
   }
 
   async getTag(name: string): Promise<Tag | null> {

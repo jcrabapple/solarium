@@ -1,18 +1,22 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart2,
+  Crosshair,
   Film,
   Image as ImageIcon,
   Mail,
   Quote,
+  RotateCcw,
   Save,
+  Search,
   Send,
+  Smile,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
-import type { MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
+import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { countMastodonCharacters, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
@@ -24,6 +28,28 @@ interface DraftMedia {
   type: MediaAttachment['type'];
   previewUrl: string | null;
   description: string;
+  focus: { x: number; y: number } | null;
+}
+
+export function pointerToMastodonFocus(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
+): { x: number; y: number } {
+  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const relX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const relY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+  const x = Math.round((relX * 2 - 1) * 100) / 100;
+  const y = Math.round((1 - relY * 2) * 100) / 100;
+  return { x, y };
+}
+
+function focusToCssPercent(focus: { x: number; y: number } | null): { left: number; top: number } {
+  if (!focus) return { left: 50, top: 50 };
+  return {
+    left: Math.round(((focus.x + 1) / 2) * 100),
+    top: Math.round(((1 - focus.y) / 2) * 100),
+  };
 }
 
 export const ComposerModal: React.FC = () => {
@@ -31,6 +57,7 @@ export const ComposerModal: React.FC = () => {
     client,
     capabilities,
     currentAccount,
+    customEmojis,
     prefs,
     composer,
     closeComposer,
@@ -41,6 +68,9 @@ export const ComposerModal: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const altInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const emojiWrapRef = useRef<HTMLDivElement>(null);
+  const emojiSearchRef = useRef<HTMLInputElement>(null);
 
   const [text, setText] = useState('');
   const [spoilerText, setSpoilerText] = useState('');
@@ -58,6 +88,11 @@ export const ComposerModal: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiQuery, setEmojiQuery] = useState('');
+  const [altConfirmOpen, setAltConfirmOpen] = useState(false);
+  const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
+  const draggingFocusRef = useRef(false);
 
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
@@ -90,12 +125,28 @@ export const ComposerModal: React.FC = () => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        if (emojiOpen) {
+          setEmojiOpen(false);
+          return;
+        }
         attemptClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, attemptClose]);
+  }, [composer.open, emojiOpen, attemptClose]);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!emojiWrapRef.current?.contains(e.target as Node)) {
+        setEmojiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.setTimeout(() => emojiSearchRef.current?.focus(), 20);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [emojiOpen]);
 
   // Track mobile visualViewport so composer stays cleanly above the on-screen keyboard (mobile widths only)
   useEffect(() => {
@@ -136,6 +187,7 @@ export const ComposerModal: React.FC = () => {
         type: m.type,
         previewUrl: m.preview_url || m.url || null,
         description: m.description ?? '',
+        focus: m.meta?.focus ?? null,
       }));
       setText(fallbackText);
       setSpoilerText(target.spoiler_text ?? '');
@@ -145,6 +197,9 @@ export const ComposerModal: React.FC = () => {
       setMedia(initMedia);
       setShowPoll(false);
       setPollOptions(['', '']);
+      setEmojiOpen(false);
+      setAltConfirmOpen(false);
+      setActiveFocusId(null);
       initialTextRef.current = fallbackText;
       initialSpoilerRef.current = target.spoiler_text ?? '';
       initialMediaCountRef.current = initMedia.length;
@@ -189,7 +244,7 @@ export const ComposerModal: React.FC = () => {
         mentionPrefix = `@${composer.directTo.acct} `;
       }
       const startText = composer.initialText ?? mentionPrefix;
-      const startSpoiler = composer.replyTo?.spoiler_text ?? '';
+      const startSpoiler = composer.initialSpoiler ?? composer.replyTo?.spoiler_text ?? '';
       setText(startText);
       setSpoilerText(startSpoiler);
       setShowCW(Boolean(startSpoiler));
@@ -200,10 +255,21 @@ export const ComposerModal: React.FC = () => {
           currentAccount?.source?.privacy ??
           'public',
       );
-      setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
+      setQuotePolicy(composer.initialQuotePolicy ?? currentAccount?.source?.quote_policy ?? 'public');
       setMedia([]);
-      setShowPoll(false);
-      setPollOptions(['', '']);
+      if (composer.initialPoll && composer.initialPoll.options.length >= 2) {
+        setShowPoll(true);
+        setPollOptions(composer.initialPoll.options.slice(0, 4));
+        setPollExpiresIn(composer.initialPoll.expiresIn ?? 86400);
+        setPollMultiple(Boolean(composer.initialPoll.multiple));
+      } else {
+        setShowPoll(false);
+        setPollOptions(['', '']);
+        setPollMultiple(false);
+      }
+      setEmojiOpen(false);
+      setAltConfirmOpen(false);
+      setActiveFocusId(null);
       initialTextRef.current = startText;
       initialSpoilerRef.current = startSpoiler;
       initialMediaCountRef.current = 0;
@@ -222,13 +288,58 @@ export const ComposerModal: React.FC = () => {
     };
   }, [composer, client, currentAccount?.acct, currentAccount?.source?.privacy, currentAccount?.source?.quote_policy]);
 
+  const visibleEmojis = useMemo(() => {
+    const pickerList = customEmojis.filter((e) => e.visible_in_picker !== false);
+    const q = emojiQuery.trim().toLowerCase();
+    const filtered = q
+      ? pickerList.filter(
+          (e) =>
+            e.shortcode.toLowerCase().includes(q) ||
+            (e.category ?? '').toLowerCase().includes(q),
+        )
+      : pickerList;
+    const grouped = new Map<string, CustomEmoji[]>();
+    for (const em of filtered) {
+      const cat = em.category?.trim() || 'Server Emojis';
+      const arr = grouped.get(cat) ?? [];
+      arr.push(em);
+      grouped.set(cat, arr);
+    }
+    return Array.from(grouped.entries());
+  }, [customEmojis, emojiQuery]);
+
+  const insertEmojiShortcode = (shortcode: string) => {
+    const token = `:${shortcode}:`;
+    const el = textareaRef.current;
+    if (el) {
+      const start = el.selectionStart ?? text.length;
+      const end = el.selectionEnd ?? text.length;
+      const before = text.slice(0, start);
+      const after = text.slice(end);
+      const padBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+      const padAfter = after.length === 0 || !/^\s/.test(after) ? ' ' : '';
+      const nextText = `${before}${padBefore}${token}${padAfter}${after}`;
+      const nextCaret = before.length + padBefore.length + token.length + padAfter.length;
+      setText(nextText);
+      setEmojiOpen(false);
+      window.setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }, 0);
+    } else {
+      setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${token} `);
+      setEmojiOpen(false);
+    }
+  };
+
   if (!composer.open) return null;
 
   const usedChars =
     countMastodonCharacters(text, capabilities.charactersReservedPerUrl) +
     (showCW ? Array.from(spoilerText).length : 0);
   const remaining = capabilities.maxCharacters - usedChars;
-  const missingAlt = prefs.requireAltReminder && media.some((m) => !m.description.trim());
+  const missingAltMedia = media.filter((m) => !m.description.trim());
+  const missingAlt = prefs.requireAltReminder && missingAltMedia.length > 0;
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || !client) return;
@@ -242,6 +353,7 @@ export const ComposerModal: React.FC = () => {
           type: uploaded.type,
           previewUrl: uploaded.preview_url || uploaded.url || null,
           description: uploaded.description ?? '',
+          focus: uploaded.meta?.focus ?? null,
         });
       }
       setMedia((prev) => [...prev, ...next]);
@@ -253,10 +365,10 @@ export const ComposerModal: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const publishNow = async () => {
     if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
     setSubmitting(true);
+    setAltConfirmOpen(false);
     try {
       if (composer.editStatus) {
         await client.editStatus(composer.editStatus.id, {
@@ -264,7 +376,11 @@ export const ComposerModal: React.FC = () => {
           spoiler_text: showCW && spoilerText.trim() ? spoilerText.trim() : '',
           sensitive: showCW && Boolean(spoilerText.trim()),
           media_ids: media.map((m) => m.id),
-          media_attributes: media.map((m) => ({ id: m.id, description: m.description.trim() })),
+          media_attributes: media.map((m) => ({
+            id: m.id,
+            description: m.description.trim(),
+            ...(m.focus ? { focus: `${m.focus.x.toFixed(2)},${m.focus.y.toFixed(2)}` } : {}),
+          })),
           quote_approval_policy:
             visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         });
@@ -274,10 +390,17 @@ export const ComposerModal: React.FC = () => {
         return;
       }
 
-      const mediaWithAlt = media.filter((m) => m.description.trim().length > 0);
-      if (mediaWithAlt.length > 0) {
+      const mediaToUpdate = media.filter((m) => m.description.trim().length > 0 || m.focus !== null);
+      if (mediaToUpdate.length > 0) {
         await Promise.all(
-          mediaWithAlt.map((m) => client.updateMedia(m.id, m.description.trim()).catch(() => null)),
+          mediaToUpdate.map((m) =>
+            client
+              .updateMedia(m.id, {
+                ...(m.description.trim() ? { description: m.description.trim() } : {}),
+                ...(m.focus ? { focus: `${m.focus.x.toFixed(2)},${m.focus.y.toFixed(2)}` } : {}),
+              })
+              .catch(() => null),
+          ),
         );
       }
       const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
@@ -312,6 +435,22 @@ export const ComposerModal: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    if (missingAlt && !altConfirmOpen) {
+      setAltConfirmOpen(true);
+      return;
+    }
+    await publishNow();
+  };
+
+  const updateFocusFromPointer = (mediaId: string, e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nextFocus = pointerToMastodonFocus(e.clientX, e.clientY, rect);
+    setMedia((prev) => prev.map((item) => (item.id === mediaId ? { ...item, focus: nextFocus } : item)));
   };
 
   const backdropStyle: React.CSSProperties | undefined = viewportBox
@@ -353,6 +492,13 @@ export const ComposerModal: React.FC = () => {
             <X size={18} aria-hidden="true" />
           </button>
         </div>
+
+        {composer.redraftNotice && (
+          <div className="alt-gate-banner" style={{ marginBottom: 12 }}>
+            <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span>{composer.redraftNotice}</span>
+          </div>
+        )}
 
         {visibility === 'direct' && (
           <div
@@ -453,64 +599,200 @@ export const ComposerModal: React.FC = () => {
 
           {media.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {media.map((m, i) => (
-                <div
-                  key={m.id}
-                  style={{
-                    display: 'flex',
-                    gap: 10,
-                    alignItems: 'center',
-                    padding: 8,
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  {m.previewUrl && m.type !== 'audio' ? (
-                    <img src={m.previewUrl} alt="" style={{ width: 58, height: 58, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        width: 58,
-                        height: 58,
-                        borderRadius: 6,
-                        background: 'var(--bg-surface-elevated)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-muted)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {m.type === 'audio' ? <Volume2 size={22} /> : <Film size={22} />}
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    className="input"
-                    aria-label={`Alt description for attachment ${i + 1}`}
-                    placeholder="Describe this media for screen readers (ALT text)…"
-                    value={m.description}
-                    onChange={(e) =>
-                      setMedia((prev) =>
-                        prev.map((item) => (item.id === m.id ? { ...item, description: e.target.value } : item)),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    aria-label="Remove attachment"
-                    onClick={() => setMedia((prev) => prev.filter((item) => item.id !== m.id))}
+              {media.map((m, i) => {
+                const pos = focusToCssPercent(m.focus);
+                const focusOpen = activeFocusId === m.id;
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: 8,
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
                   >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-              {missingAlt && (
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                      {m.previewUrl && m.type !== 'audio' ? (
+                        <img
+                          src={m.previewUrl}
+                          alt=""
+                          style={{
+                            width: 58,
+                            height: 58,
+                            objectFit: 'cover',
+                            objectPosition: `${pos.left}% ${pos.top}%`,
+                            borderRadius: 6,
+                            flexShrink: 0,
+                          }}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            width: 58,
+                            height: 58,
+                            borderRadius: 6,
+                            background: 'var(--bg-surface-elevated)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: 'var(--text-muted)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {m.type === 'audio' ? <Volume2 size={22} /> : <Film size={22} />}
+                        </div>
+                      )}
+                      <input
+                        ref={(el) => {
+                          if (el) altInputRefs.current.set(m.id, el);
+                          else altInputRefs.current.delete(m.id);
+                        }}
+                        type="text"
+                        className="input"
+                        aria-label={`Alt description for attachment ${i + 1}`}
+                        placeholder="Describe this media for screen readers (ALT text)…"
+                        value={m.description}
+                        onChange={(e) => {
+                          setAltConfirmOpen(false);
+                          setMedia((prev) =>
+                            prev.map((item) => (item.id === m.id ? { ...item, description: e.target.value } : item)),
+                          );
+                        }}
+                      />
+                      {m.type === 'image' && m.previewUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-pressed={focusOpen}
+                          style={
+                            focusOpen || m.focus
+                              ? { color: 'var(--accent-text)', borderColor: 'var(--accent)' }
+                              : undefined
+                          }
+                          title="Set image focal point"
+                          aria-label={`Set focal point for attachment ${i + 1}`}
+                          onClick={() => setActiveFocusId((prev) => (prev === m.id ? null : m.id))}
+                        >
+                          <Crosshair size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label="Remove attachment"
+                        onClick={() => {
+                          setAltConfirmOpen(false);
+                          if (activeFocusId === m.id) setActiveFocusId(null);
+                          setMedia((prev) => prev.filter((item) => item.id !== m.id));
+                        }}
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {focusOpen && m.previewUrl && (
+                      <div className="focal-picker-panel">
+                        <div className="focal-picker-header">
+                          <span>
+                            Click or drag to set focal point{' '}
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              ({(m.focus?.x ?? 0).toFixed(2)}, {(m.focus?.y ?? 0).toFixed(2)})
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '2px 7px', fontSize: '0.75rem' }}
+                            onClick={() =>
+                              setMedia((prev) =>
+                                prev.map((item) => (item.id === m.id ? { ...item, focus: null } : item)),
+                              )
+                            }
+                          >
+                            <RotateCcw size={12} aria-hidden="true" />
+                            Reset center
+                          </button>
+                        </div>
+                        <div
+                          className="focal-picker-stage"
+                          role="application"
+                          aria-label={`Focal point picker for attachment ${i + 1}`}
+                          onPointerDown={(e) => {
+                            draggingFocusRef.current = true;
+                            e.currentTarget.setPointerCapture?.(e.pointerId);
+                            updateFocusFromPointer(m.id, e);
+                          }}
+                          onPointerMove={(e) => {
+                            if (!draggingFocusRef.current) return;
+                            updateFocusFromPointer(m.id, e);
+                          }}
+                          onPointerUp={() => {
+                            draggingFocusRef.current = false;
+                          }}
+                          onPointerCancel={() => {
+                            draggingFocusRef.current = false;
+                          }}
+                        >
+                          <img src={m.previewUrl} alt="" draggable={false} />
+                          <span
+                            className="focal-picker-dot"
+                            style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {missingAlt && !altConfirmOpen && (
                 <div style={{ fontSize: '0.8rem', color: 'var(--fav-color)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <AlertTriangle size={14} aria-hidden="true" />
                   Accessibility tip: adding ALT text helps visually impaired readers enjoy your media.
+                </div>
+              )}
+
+              {altConfirmOpen && missingAlt && (
+                <div className="alt-gate-banner" role="alert">
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                    <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                        {missingAltMedia.length === 1
+                          ? '1 attachment is missing ALT text'
+                          : `${missingAltMedia.length} attachments are missing ALT text`}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        Describing images makes your post accessible to screen-reader users.
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setAltConfirmOpen(false);
+                        const firstMissing = missingAltMedia[0];
+                        if (firstMissing) altInputRefs.current.get(firstMissing.id)?.focus();
+                      }}
+                    >
+                      Add ALT text
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={submitting}
+                      onClick={() => void publishNow()}
+                    >
+                      Publish anyway
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -605,6 +887,75 @@ export const ComposerModal: React.FC = () => {
             >
               CW
             </button>
+
+            <div className="emoji-picker-wrap" ref={emojiWrapRef}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-haspopup="dialog"
+                aria-expanded={emojiOpen}
+                aria-label="Insert custom emoji"
+                title="Insert server custom emoji"
+                onClick={() => {
+                  setEmojiQuery('');
+                  setEmojiOpen((v) => !v);
+                }}
+              >
+                <Smile size={14} aria-hidden="true" />
+                Emoji
+              </button>
+
+              {emojiOpen && (
+                <div className="emoji-picker-popover" role="dialog" aria-label="Custom emoji picker">
+                  <div className="search-box" style={{ marginBottom: 8 }}>
+                    <Search size={13} aria-hidden="true" />
+                    <input
+                      ref={emojiSearchRef}
+                      type="search"
+                      className="input"
+                      style={{ padding: '5px 8px 5px 28px', fontSize: '0.82rem' }}
+                      placeholder="Search server emojis…"
+                      aria-label="Search custom emojis"
+                      value={emojiQuery}
+                      onChange={(e) => setEmojiQuery(e.target.value)}
+                    />
+                  </div>
+                  <div className="emoji-picker-scroll">
+                    {visibleEmojis.length === 0 ? (
+                      <div style={{ padding: 12, textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        {customEmojis.length === 0
+                          ? 'This server has no custom emojis in its picker.'
+                          : 'No matching custom emojis.'}
+                      </div>
+                    ) : (
+                      visibleEmojis.map(([category, items]) => (
+                        <div key={category} className="emoji-picker-group">
+                          <div className="emoji-picker-cat">{category}</div>
+                          <div className="emoji-picker-grid">
+                            {items.map((em) => (
+                              <button
+                                key={em.shortcode}
+                                type="button"
+                                className="emoji-picker-btn"
+                                title={`:${em.shortcode}:`}
+                                aria-label={`Insert :${em.shortcode}:`}
+                                onClick={() => insertEmojiShortcode(em.shortcode)}
+                              >
+                                <img
+                                  src={em.static_url || em.url}
+                                  alt={`:${em.shortcode}:`}
+                                  loading="lazy"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <select
               className="select"

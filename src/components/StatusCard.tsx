@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   Bookmark,
   CornerDownRight,
   ExternalLink,
   Globe,
   Hash,
   History,
+  Languages,
   Link2,
   Lock,
   Mail,
@@ -15,14 +18,15 @@ import {
   Pencil,
   Quote,
   Repeat2,
+  RotateCcw,
   ShieldBan,
   Star,
   Trash2,
   Unlock,
   VolumeX,
 } from 'lucide-react';
-import type { CustomEmoji, Status } from '../api/types';
-import { formatCompactNumber, formatFullDate, formatRelativeTime, safeHostname } from '../utils/html';
+import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation } from '../api/types';
+import { formatCompactNumber, formatFullDate, formatRelativeTime, htmlToPlainText, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -78,12 +82,15 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   const [filterRevealed, setFilterRevealed] = useState(!filterTitle);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [translation, setTranslation] = useState<Translation | null>(null);
+  const [translating, setTranslating] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setLocalStatus(status.reblog ?? status);
     setCwOpen(prefs.autoExpandCW || !(status.reblog ?? status).spoiler_text);
     setFilterRevealed(!getStatusFilterWarning(status));
+    setTranslation(null);
   }, [status, prefs.autoExpandCW]);
 
   useEffect(() => {
@@ -115,6 +122,18 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
   const canInteract = Boolean(client?.isAuthenticated);
   const isOwnPost = Boolean(canInteract && currentAccount && currentAccount.id === localStatus.account.id);
+  const canTranslate = Boolean(client && capabilities.translation && localStatus.content.trim().length > 0);
+  const preferredLang = (
+    currentAccount?.source?.language ||
+    (typeof navigator !== 'undefined' ? navigator.language : 'en') ||
+    'en'
+  )
+    .split('-')[0]
+    .toLowerCase();
+  const postLang = localStatus.language?.split('-')[0].toLowerCase() || null;
+  const showInlineTranslate = Boolean(
+    canTranslate && postLang && postLang !== preferredLang && !translation,
+  );
   const canQuote =
     canInteract &&
     capabilities.quoteAuthoring &&
@@ -182,6 +201,95 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   const handleEdit = () => {
     setMenuOpen(false);
     openComposer({ editStatus: localStatus });
+  };
+
+  const handleTranslate = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setMenuOpen(false);
+    if (!client || !capabilities.translation || translating) return;
+    if (translation) {
+      setTranslation(null);
+      return;
+    }
+    setTranslating(true);
+    try {
+      const res = await client.translateStatus(localStatus.id, preferredLang);
+      setTranslation(res);
+      announce(`Translated post from ${res.detected_source_language || 'detected language'}`, false);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Translation failed on this server');
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const handleToggleMuteConversation = async () => {
+    setMenuOpen(false);
+    if (!client?.isAuthenticated || busyAction) return;
+    setBusyAction('mute-conv');
+    try {
+      const next = await client.muteStatus(localStatus.id, !localStatus.muted);
+      syncUpdate(next);
+      announce(next.muted ? 'Conversation muted' : 'Conversation unmuted');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not update conversation mute');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteAndRedraft = async () => {
+    setMenuOpen(false);
+    if (!client?.isAuthenticated) return;
+    const hadMedia = localStatus.media_attachments.length > 0;
+    const confirmMsg = hadMedia
+      ? 'Delete this post and open its text in the composer? Attached media will need to be re-uploaded.'
+      : 'Delete this post and re-open it in the composer as a new draft?';
+    if (!window.confirm(confirmMsg)) return;
+
+    let draftText = htmlToPlainText(localStatus.content);
+    let draftSpoiler = localStatus.spoiler_text ?? '';
+    try {
+      const src = await client.getStatusSource(localStatus.id);
+      draftText = src.text;
+      draftSpoiler = src.spoiler_text ?? '';
+    } catch {
+      // fall back to HTML-derived plain text
+    }
+
+    let quotePolicy: QuoteApprovalPolicy | undefined;
+    if (localStatus.quote_approval) {
+      const auto = localStatus.quote_approval.automatic;
+      if (auto.includes('public')) quotePolicy = 'public';
+      else if (auto.includes('followers')) quotePolicy = 'followers';
+      else quotePolicy = 'nobody';
+    }
+
+    const initialPoll = localStatus.poll
+      ? {
+          options: localStatus.poll.options.map((o) => o.title),
+          multiple: localStatus.poll.multiple,
+        }
+      : null;
+
+    try {
+      await client.deleteStatus(localStatus.id);
+      onStatusDelete?.(localStatus.id);
+      bumpTimeline();
+      openComposer({
+        initialText: draftText,
+        initialSpoiler: draftSpoiler,
+        initialVisibility: localStatus.visibility,
+        initialQuotePolicy: quotePolicy,
+        initialPoll,
+        redraftNotice: hadMedia
+          ? 'Original media attachments were deleted with the post — re-attach them before publishing.'
+          : null,
+      });
+      announce('Post deleted — ready to redraft');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not delete post for redraft');
+    }
   };
 
   const handleDelete = async () => {
@@ -268,6 +376,13 @@ export const StatusCard: React.FC<StatusCardProps> = ({
               <span>{tag}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {localStatus.muted && (
+        <div className="status-context-row" style={{ color: 'var(--text-muted)' }}>
+          <BellOff size={13} aria-hidden="true" />
+          <span>Conversation muted</span>
         </div>
       )}
 
@@ -425,12 +540,47 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                             <span>Open original</span>
                           </a>
                         )}
+                        {canTranslate && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="status-menu-item"
+                            onClick={() => void handleTranslate()}
+                          >
+                            <Languages size={14} aria-hidden="true" />
+                            <span>{translation ? 'Show original' : 'Translate post'}</span>
+                          </button>
+                        )}
+                        {canInteract && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="status-menu-item"
+                            onClick={() => void handleToggleMuteConversation()}
+                          >
+                            {localStatus.muted ? (
+                              <Bell size={14} aria-hidden="true" />
+                            ) : (
+                              <BellOff size={14} aria-hidden="true" />
+                            )}
+                            <span>{localStatus.muted ? 'Unmute conversation' : 'Mute conversation'}</span>
+                          </button>
+                        )}
                         {isOwnPost && (
                           <>
                             <div className="status-menu-sep" role="separator" />
                             <button type="button" role="menuitem" className="status-menu-item" onClick={handleEdit}>
                               <Pencil size={14} aria-hidden="true" />
                               <span>Edit post</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="status-menu-item"
+                              onClick={() => void handleDeleteAndRedraft()}
+                            >
+                              <RotateCcw size={14} aria-hidden="true" />
+                              <span>Delete &amp; redraft</span>
                             </button>
                             <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleDelete()}>
                               <Trash2 size={14} aria-hidden="true" />
@@ -484,6 +634,67 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                   emojis={localStatus.emojis}
                   mentions={localStatus.mentions}
                 />
+
+                {showInlineTranslate && (
+                  <div className="translate-trigger-row" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="translate-trigger-btn"
+                      disabled={translating}
+                      onClick={(e) => void handleTranslate(e)}
+                    >
+                      <Languages size={13} aria-hidden="true" />
+                      <span>{translating ? 'Translating…' : 'Translate'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {translation && (
+                  <div className="translation-box" onClick={(e) => e.stopPropagation()}>
+                    <div className="translation-header">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Languages size={13} aria-hidden="true" />
+                        Translated from {(translation.detected_source_language || 'auto').toUpperCase()} via{' '}
+                        {translation.provider}
+                      </span>
+                      <button
+                        type="button"
+                        className="translate-trigger-btn"
+                        onClick={() => setTranslation(null)}
+                      >
+                        Show original
+                      </button>
+                    </div>
+                    {translation.spoiler_text && (
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 4 }}>
+                        CW: {translation.spoiler_text}
+                      </div>
+                    )}
+                    <RichText
+                      html={translation.content}
+                      emojis={localStatus.emojis}
+                      mentions={localStatus.mentions}
+                    />
+                    {translation.poll?.options && translation.poll.options.length > 0 && (
+                      <ul className="translation-extra-list">
+                        {translation.poll.options.map((opt, idx) => (
+                          <li key={idx}>{opt.title}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {translation.media_attachments && translation.media_attachments.some((m) => m.description) && (
+                      <div className="translation-extra-list">
+                        {translation.media_attachments
+                          .filter((m) => m.description)
+                          .map((m, idx) => (
+                            <div key={m.id}>
+                              <strong>ALT {idx + 1}:</strong> {m.description}
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <MediaGrid
                   attachments={localStatus.media_attachments}

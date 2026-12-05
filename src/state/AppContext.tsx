@@ -14,10 +14,12 @@ import type {
   AuthSession,
   Collection,
   CredentialAccount,
+  CustomEmoji,
   InstanceV2,
   List,
   MastodonCapabilities,
   MediaAttachment,
+  QuoteApprovalPolicy,
   Status,
   Visibility,
 } from '../api/types';
@@ -42,6 +44,7 @@ export interface UserPreferences {
 export type RouteState =
   | { view: 'home' }
   | { view: 'notifications' }
+  | { view: 'messages' }
   | { view: 'local' }
   | { view: 'federated' }
   | { view: 'explore' }
@@ -68,6 +71,14 @@ export interface ComposerState {
   directTo?: Account | null;
   initialVisibility?: Visibility;
   initialText?: string;
+  initialSpoiler?: string;
+  initialQuotePolicy?: QuoteApprovalPolicy;
+  initialPoll?: {
+    options: string[];
+    expiresIn?: number;
+    multiple?: boolean;
+  } | null;
+  redraftNotice?: string | null;
 }
 
 export interface StreamEvent {
@@ -112,8 +123,11 @@ interface AppContextValue {
   currentAccount: CredentialAccount | null;
   lists: List[];
   collections: Collection[];
+  customEmojis: CustomEmoji[];
   mentionDirectory: MentionCandidate[];
   unreadNotifCount: number;
+  unreadMessagesCount: number;
+  setUnreadMessagesCount: React.Dispatch<React.SetStateAction<number>>;
   markNotificationsRead: (latestId?: string) => void;
   prefs: UserPreferences;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
@@ -226,8 +240,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
   const [lists, setLists] = useState<List[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>([]);
   const [mentionDirectory, setMentionDirectory] = useState<MentionCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [timelineVersion, setTimelineVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
@@ -379,24 +395,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentAccount(null);
       setLists([]);
       setCollections([]);
+      setCustomEmojis([]);
       setUnreadNotifCount(0);
+      setUnreadMessagesCount(0);
       return;
     }
     try {
-      const info = await client.getInstance();
+      const [info, emojis] = await Promise.all([
+        client.getInstance(),
+        client.getCustomEmojis().catch(() => []),
+      ]);
       setInstanceInfo(info);
+      setCustomEmojis(emojis);
 
       if (client.isAuthenticated) {
-        const [acc, userLists, userCols, groupedNotifs, serverMarker] = await Promise.all([
+        const [acc, userLists, userCols, groupedNotifs, serverMarker, convs] = await Promise.all([
           client.verifyCredentials(true).catch(() => null),
           client.getLists().catch(() => []),
           client.getCollections().catch(() => []),
           client.getGroupedNotifications({ limit: 20 }).catch(() => null),
           client.getNotificationMarker().catch(() => null),
+          client.getConversations({ limit: 25 }).catch(() => ({ items: [], nextMaxId: null })),
         ]);
         setCurrentAccount(acc);
         setLists(userLists);
         setCollections(userCols);
+        setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
 
         const localMarker = localStorage.getItem(notifReadStorageKey(sessionKey));
         let effectiveMarker = serverMarker || localMarker;
@@ -444,6 +468,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCollections([]);
         setMentionDirectory([]);
         setUnreadNotifCount(0);
+        setUnreadMessagesCount(0);
       }
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to connect to server');
@@ -702,8 +727,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentAccount,
     lists,
     collections,
+    customEmojis,
     mentionDirectory,
     unreadNotifCount,
+    unreadMessagesCount,
+    setUnreadMessagesCount,
     markNotificationsRead,
     prefs,
     updatePrefs,

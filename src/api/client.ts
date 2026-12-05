@@ -2,8 +2,10 @@ import type {
   Account,
   Collection,
   CollectionWithAccounts,
+  Conversation,
   CreateStatusParams,
   CredentialAccount,
+  CustomEmoji,
   EditStatusParams,
   GroupedNotificationsResults,
   InstanceV2,
@@ -22,6 +24,7 @@ import type {
   StatusSource,
   Tag,
   TimelineQueryOptions,
+  Translation,
   TrendLink,
 } from './types';
 
@@ -69,9 +72,15 @@ export interface IMastodonClient {
   favouriteStatus(id: string, active: boolean): Promise<Status>;
   reblogStatus(id: string, active: boolean): Promise<Status>;
   bookmarkStatus(id: string, active: boolean): Promise<Status>;
+  muteStatus(id: string, mute: boolean): Promise<Status>;
+  translateStatus(id: string, lang?: string): Promise<Translation>;
   votePoll(pollId: string, choices: number[]): Promise<Poll>;
   uploadMedia(file: File, description?: string): Promise<MediaAttachment>;
-  updateMedia(id: string, description: string): Promise<MediaAttachment>;
+  updateMedia(
+    id: string,
+    patch: string | { description?: string; focus?: string },
+  ): Promise<MediaAttachment>;
+  getCustomEmojis(): Promise<CustomEmoji[]>;
 
   getAccount(id: string): Promise<Account>;
   getFollowing(id: string, limit?: number): Promise<Account[]>;
@@ -82,9 +91,18 @@ export interface IMastodonClient {
     opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean; max_id?: string },
   ): Promise<Status[]>;
   getRelationships(ids: string[]): Promise<Relationship[]>;
-  followAccount(id: string, follow: boolean): Promise<Relationship>;
+  followAccount(
+    id: string,
+    follow: boolean,
+    opts?: { reblogs?: boolean; notify?: boolean },
+  ): Promise<Relationship>;
+  setAccountNote(id: string, comment: string): Promise<Relationship>;
   muteAccount(id: string, mute: boolean): Promise<Relationship>;
   blockAccount(id: string, block: boolean): Promise<Relationship>;
+
+  getConversations(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<Conversation>>;
+  markConversationRead(id: string): Promise<Conversation>;
+  deleteConversation(id: string): Promise<void>;
 
   getGroupedNotifications(opts?: {
     max_id?: string;
@@ -102,12 +120,24 @@ export interface IMastodonClient {
   setNotificationMarker(lastReadId: string): Promise<void>;
 
   getLists(): Promise<List[]>;
+  getAccountLists(accountId: string): Promise<List[]>;
   createList(data: {
     title: string;
     replies_policy?: 'followed' | 'list' | 'none';
     exclusive?: boolean;
   }): Promise<List>;
+  updateList(
+    id: string,
+    data: {
+      title: string;
+      replies_policy?: 'followed' | 'list' | 'none';
+      exclusive?: boolean;
+    },
+  ): Promise<List>;
   deleteList(id: string): Promise<void>;
+  getListAccounts(listId: string): Promise<Account[]>;
+  addListAccounts(listId: string, accountIds: string[]): Promise<void>;
+  removeListAccounts(listId: string, accountIds: string[]): Promise<void>;
   getCollections(accountId?: string): Promise<Collection[]>;
   getInCollections(accountId: string): Promise<Collection[]>;
   getCollection(id: string): Promise<CollectionWithAccounts>;
@@ -540,6 +570,20 @@ export class RestMastodonClient implements IMastodonClient {
     );
   }
 
+  muteStatus(id: string, mute: boolean): Promise<Status> {
+    return this.request<Status>(
+      `/api/v1/statuses/${encodeURIComponent(id)}/${mute ? 'mute' : 'unmute'}`,
+      { method: 'POST' },
+    );
+  }
+
+  translateStatus(id: string, lang?: string): Promise<Translation> {
+    return this.request<Translation>(`/api/v1/statuses/${encodeURIComponent(id)}/translate`, {
+      method: 'POST',
+      body: lang ? JSON.stringify({ lang }) : undefined,
+    });
+  }
+
   votePoll(pollId: string, choices: number[]): Promise<Poll> {
     return this.request<Poll>(`/api/v1/polls/${encodeURIComponent(pollId)}/votes`, {
       method: 'POST',
@@ -577,11 +621,23 @@ export class RestMastodonClient implements IMastodonClient {
     return data;
   }
 
-  async updateMedia(id: string, description: string): Promise<MediaAttachment> {
+  async updateMedia(
+    id: string,
+    patch: string | { description?: string; focus?: string },
+  ): Promise<MediaAttachment> {
+    const body = typeof patch === 'string' ? { description: patch } : patch;
     return this.request<MediaAttachment>(`/api/v1/media/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify({ description }),
+      body: JSON.stringify(body),
     });
+  }
+
+  async getCustomEmojis(): Promise<CustomEmoji[]> {
+    try {
+      return await this.request<CustomEmoji[]>('/api/v1/custom_emojis');
+    } catch {
+      return [];
+    }
   }
 
   getAccount(id: string): Promise<Account> {
@@ -648,11 +704,26 @@ export class RestMastodonClient implements IMastodonClient {
     return this.request<Relationship[]>(`/api/v1/accounts/relationships${query}`);
   }
 
-  followAccount(id: string, follow: boolean): Promise<Relationship> {
+  followAccount(
+    id: string,
+    follow: boolean,
+    opts?: { reblogs?: boolean; notify?: boolean },
+  ): Promise<Relationship> {
+    const body =
+      follow && opts && (opts.reblogs !== undefined || opts.notify !== undefined)
+        ? JSON.stringify(opts)
+        : undefined;
     return this.request<Relationship>(
       `/api/v1/accounts/${encodeURIComponent(id)}/${follow ? 'follow' : 'unfollow'}`,
-      { method: 'POST' },
+      { method: 'POST', body },
     );
+  }
+
+  setAccountNote(id: string, comment: string): Promise<Relationship> {
+    return this.request<Relationship>(`/api/v1/accounts/${encodeURIComponent(id)}/note`, {
+      method: 'POST',
+      body: JSON.stringify({ comment }),
+    });
   }
 
   muteAccount(id: string, mute: boolean): Promise<Relationship> {
@@ -667,6 +738,28 @@ export class RestMastodonClient implements IMastodonClient {
       `/api/v1/accounts/${encodeURIComponent(id)}/${block ? 'block' : 'unblock'}`,
       { method: 'POST' },
     );
+  }
+
+  async getConversations(opts?: {
+    max_id?: string;
+    limit?: number;
+  }): Promise<PaginatedResult<Conversation>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 25 });
+    const { data, link } = await this.requestWithMeta<Conversation[]>(
+      `/api/v1/conversations${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  markConversationRead(id: string): Promise<Conversation> {
+    return this.request<Conversation>(`/api/v1/conversations/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    });
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    await this.request(`/api/v1/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   async getGroupedNotifications(opts?: {
@@ -757,6 +850,17 @@ export class RestMastodonClient implements IMastodonClient {
     }
   }
 
+  async getAccountLists(accountId: string): Promise<List[]> {
+    if (!this.isAuthenticated) return [];
+    try {
+      return await this.request<List[]>(
+        `/api/v1/accounts/${encodeURIComponent(accountId)}/lists`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
   createList(data: {
     title: string;
     replies_policy?: 'followed' | 'list' | 'none';
@@ -768,8 +872,47 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
+  updateList(
+    id: string,
+    data: {
+      title: string;
+      replies_policy?: 'followed' | 'list' | 'none';
+      exclusive?: boolean;
+    },
+  ): Promise<List> {
+    return this.request<List>(`/api/v1/lists/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   async deleteList(id: string): Promise<void> {
     await this.request(`/api/v1/lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  async getListAccounts(listId: string): Promise<Account[]> {
+    if (!this.isAuthenticated) return [];
+    try {
+      return await this.request<Account[]>(
+        `/api/v1/lists/${encodeURIComponent(listId)}/accounts?limit=80`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async addListAccounts(listId: string, accountIds: string[]): Promise<void> {
+    await this.request(`/api/v1/lists/${encodeURIComponent(listId)}/accounts`, {
+      method: 'POST',
+      body: JSON.stringify({ account_ids: accountIds }),
+    });
+  }
+
+  async removeListAccounts(listId: string, accountIds: string[]): Promise<void> {
+    await this.request(`/api/v1/lists/${encodeURIComponent(listId)}/accounts`, {
+      method: 'DELETE',
+      body: JSON.stringify({ account_ids: accountIds }),
+    });
   }
 
   async getTag(name: string): Promise<Tag | null> {
