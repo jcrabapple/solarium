@@ -1,22 +1,32 @@
 import type {
   Account,
   Collection,
+  CollectionItem,
   CollectionWithAccounts,
   Conversation,
+  CreateFilterParams,
   CreateStatusParams,
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FilterKeyword,
+  FilterStatus,
+  FilterV2,
   GroupedNotificationsResults,
+  InstanceRule,
   InstanceV2,
   List,
   MediaAttachment,
+  MutedAccount,
   Notification,
   NotificationPolicy,
   NotificationRequest,
   PaginatedResult,
   Poll,
   Relationship,
+  Report,
+  ReportParams,
+  ScheduledStatus,
   SearchResult,
   Status,
   StatusContext,
@@ -26,7 +36,19 @@ import type {
   TimelineQueryOptions,
   Translation,
   TrendLink,
+  UpdateCredentialsPatch,
+  UpdateFilterParams,
+  UserAccountPreferences,
+  Visibility,
 } from './types';
+
+export type StreamEventType =
+  | 'update'
+  | 'notification'
+  | 'delete'
+  | 'status.update'
+  | 'filters_changed'
+  | 'conversation';
 
 export interface IMastodonClient {
   readonly instance: string;
@@ -35,18 +57,10 @@ export interface IMastodonClient {
 
   getInstance(): Promise<InstanceV2>;
   verifyCredentials(allowNonfunctional?: boolean): Promise<CredentialAccount>;
-  updateCredentials(patch: {
-    display_name?: string;
-    note?: string;
-    source?: {
-      privacy?: string;
-      sensitive?: boolean;
-      language?: string;
-      quote_policy?: string;
-      spoiler_field?: string;
-      allow_relays?: boolean;
-    };
-  }): Promise<CredentialAccount>;
+  updateCredentials(patch: UpdateCredentialsPatch): Promise<CredentialAccount>;
+  deleteProfileAvatar(): Promise<CredentialAccount>;
+  deleteProfileHeader(): Promise<CredentialAccount>;
+  getPreferences(): Promise<UserAccountPreferences>;
 
   getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
@@ -70,10 +84,14 @@ export interface IMastodonClient {
   resolveAccount(acctOrUrl: string): Promise<Account | null>;
   getStatusHistory(id: string): Promise<StatusEdit[]>;
   createStatus(params: CreateStatusParams): Promise<Status>;
+  scheduleStatus(params: CreateStatusParams & { scheduled_at: string }): Promise<ScheduledStatus>;
+  getScheduledStatuses(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<ScheduledStatus>>;
+  updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus>;
+  deleteScheduledStatus(id: string): Promise<void>;
   editStatus(id: string, params: EditStatusParams): Promise<Status>;
   deleteStatus(id: string): Promise<void>;
   favouriteStatus(id: string, active: boolean): Promise<Status>;
-  reblogStatus(id: string, active: boolean): Promise<Status>;
+  reblogStatus(id: string, active: boolean, visibility?: Visibility): Promise<Status>;
   bookmarkStatus(id: string, active: boolean): Promise<Status>;
   muteStatus(id: string, mute: boolean): Promise<Status>;
   translateStatus(id: string, lang?: string): Promise<Translation>;
@@ -83,6 +101,7 @@ export interface IMastodonClient {
     id: string,
     patch: string | { description?: string; focus?: string },
   ): Promise<MediaAttachment>;
+  deleteMedia(id: string): Promise<void>;
   getCustomEmojis(): Promise<CustomEmoji[]>;
 
   getAccount(id: string): Promise<Account>;
@@ -100,8 +119,35 @@ export interface IMastodonClient {
     opts?: { reblogs?: boolean; notify?: boolean },
   ): Promise<Relationship>;
   setAccountNote(id: string, comment: string): Promise<Relationship>;
-  muteAccount(id: string, mute: boolean): Promise<Relationship>;
+  muteAccount(
+    id: string,
+    mute: boolean,
+    opts?: { notifications?: boolean; duration?: number },
+  ): Promise<Relationship>;
   blockAccount(id: string, block: boolean): Promise<Relationship>;
+
+  getFollowRequests(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<Account>>;
+  authorizeFollowRequest(id: string): Promise<Relationship>;
+  rejectFollowRequest(id: string): Promise<Relationship>;
+  getBlocks(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<Account>>;
+  getMutes(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<MutedAccount>>;
+  getDomainBlocks(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<string>>;
+  blockDomain(domain: string): Promise<void>;
+  unblockDomain(domain: string): Promise<void>;
+  getInstanceRules(): Promise<InstanceRule[]>;
+  createReport(params: ReportParams): Promise<Report>;
+
+  getFilters(): Promise<FilterV2[]>;
+  createFilter(params: CreateFilterParams): Promise<FilterV2>;
+  updateFilter(id: string, params: UpdateFilterParams): Promise<FilterV2>;
+  deleteFilter(id: string): Promise<void>;
+  addFilterKeyword(
+    filterId: string,
+    params: { keyword: string; whole_word?: boolean },
+  ): Promise<FilterKeyword>;
+  deleteFilterKeyword(keywordId: string): Promise<void>;
+  addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus>;
+  deleteFilterStatus(filterStatusId: string): Promise<void>;
 
   getConversations(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<Conversation>>;
   markConversationRead(id: string): Promise<Conversation>;
@@ -147,12 +193,27 @@ export interface IMastodonClient {
   createCollection(data: {
     name: string;
     description?: string;
+    language?: string;
+    tag_name?: string;
+    account_ids?: string[];
     sensitive?: boolean;
     discoverable?: boolean;
   }): Promise<Collection>;
+  updateCollection(
+    id: string,
+    data: {
+      name?: string;
+      description?: string;
+      language?: string;
+      tag_name?: string;
+      sensitive?: boolean;
+      discoverable?: boolean;
+    },
+  ): Promise<Collection>;
   deleteCollection(id: string): Promise<void>;
-  addCollectionItem(collectionId: string, accountId: string): Promise<void>;
-  removeCollectionItem(collectionId: string, accountId: string): Promise<void>;
+  addCollectionItem(collectionId: string, accountId: string): Promise<CollectionItem>;
+  removeCollectionItem(collectionId: string, itemId: string): Promise<void>;
+  revokeCollectionItem(collectionId: string, itemId: string): Promise<void>;
 
   search(q: string, opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number }): Promise<SearchResult>;
   getTrendingTags(): Promise<Tag[]>;
@@ -161,7 +222,7 @@ export interface IMastodonClient {
 
   connectStream?(
     stream: 'user' | 'public' | 'public:local',
-    onEvent: (event: { type: 'update' | 'notification' | 'delete' | 'status.update'; payload: unknown }) => void,
+    onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void;
 }
 
@@ -262,12 +323,13 @@ export async function beginMastodonOAuth(
 export async function completeMastodonOAuth(
   code: string,
   returnedState: string | null,
-): Promise<{ instance: string; accessToken: string }> {
+): Promise<{ instance: string; accessToken: string; clientId: string; clientSecret: string }> {
   const raw = sessionStorage.getItem(OAUTH_STORAGE_KEY);
   if (!raw) throw new Error('OAuth session expired. Please try signing in again.');
   const pending = JSON.parse(raw) as PendingOAuth;
-  if (returnedState && returnedState !== pending.state) {
-    throw new Error('OAuth state mismatch. Please retry signing in.');
+  if (!returnedState || returnedState !== pending.state) {
+    sessionStorage.removeItem(OAUTH_STORAGE_KEY);
+    throw new Error('OAuth state missing or mismatched. Please retry signing in.');
   }
   sessionStorage.removeItem(OAUTH_STORAGE_KEY);
 
@@ -290,7 +352,35 @@ export async function completeMastodonOAuth(
   }
 
   const data = (await tokenRes.json()) as { access_token: string };
-  return { instance: pending.instance, accessToken: data.access_token };
+  return {
+    instance: pending.instance,
+    accessToken: data.access_token,
+    clientId: pending.clientId,
+    clientSecret: pending.clientSecret,
+  };
+}
+
+export async function revokeMastodonOAuthToken(
+  instance: string,
+  clientId: string,
+  clientSecret: string,
+  token: string,
+): Promise<void> {
+  const host = normalizeInstanceHost(instance);
+  if (!host || !clientId || !clientSecret || !token) return;
+  try {
+    await fetch(`https://${host}/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        token,
+      }),
+    });
+  } catch {
+    // best-effort token revocation on sign-out
+  }
 }
 
 export function parseNextMaxId(linkHeader: string | null): string | null {
@@ -358,6 +448,7 @@ export class RestMastodonClient implements IMastodonClient {
   readonly mode: 'oauth' | 'public';
   private readonly token: string | null;
   private streamingBaseUrl: string | null = null;
+  private selfAccountId: string | null = null;
 
   constructor(instance: string, accessToken: string | null) {
     this.instance = normalizeInstanceHost(instance);
@@ -442,25 +533,71 @@ export class RestMastodonClient implements IMastodonClient {
 
   async verifyCredentials(allowNonfunctional = true): Promise<CredentialAccount> {
     const qs = allowNonfunctional ? '?allow_nonfunctional=true' : '';
-    return this.request<CredentialAccount>(`/api/v1/accounts/verify_credentials${qs}`);
+    const acc = await this.request<CredentialAccount>(`/api/v1/accounts/verify_credentials${qs}`);
+    if (acc?.id) this.selfAccountId = acc.id;
+    return acc;
   }
 
-  async updateCredentials(patch: {
-    display_name?: string;
-    note?: string;
-    source?: {
-      privacy?: string;
-      sensitive?: boolean;
-      language?: string;
-      quote_policy?: string;
-      spoiler_field?: string;
-      allow_relays?: boolean;
-    };
-  }): Promise<CredentialAccount> {
-    return this.request<CredentialAccount>('/api/v1/accounts/update_credentials', {
+  async updateCredentials(patch: UpdateCredentialsPatch): Promise<CredentialAccount> {
+    const hasFiles = patch.avatar instanceof File || patch.header instanceof File;
+    if (hasFiles) {
+      const form = new FormData();
+      if (patch.display_name !== undefined) form.append('display_name', patch.display_name);
+      if (patch.note !== undefined) form.append('note', patch.note);
+      if (patch.avatar instanceof File) form.append('avatar', patch.avatar);
+      if (patch.avatar_description !== undefined) form.append('avatar_description', patch.avatar_description);
+      if (patch.header instanceof File) form.append('header', patch.header);
+      if (patch.header_description !== undefined) form.append('header_description', patch.header_description);
+      if (patch.locked !== undefined) form.append('locked', String(patch.locked));
+      if (patch.bot !== undefined) form.append('bot', String(patch.bot));
+      if (patch.discoverable !== undefined) form.append('discoverable', String(patch.discoverable));
+      if (patch.indexable !== undefined) form.append('indexable', String(patch.indexable));
+      if (patch.hide_collections !== undefined) form.append('hide_collections', String(patch.hide_collections));
+      if (patch.attribution_domains) {
+        if (patch.attribution_domains.length === 0) {
+          form.append('attribution_domains[]', '');
+        } else {
+          for (const d of patch.attribution_domains) form.append('attribution_domains[]', d);
+        }
+      }
+      if (patch.fields_attributes) {
+        patch.fields_attributes.forEach((f, idx) => {
+          form.append(`fields_attributes[${idx}][name]`, f.name);
+          form.append(`fields_attributes[${idx}][value]`, f.value);
+        });
+      }
+      if (patch.source) {
+        if (patch.source.privacy !== undefined) form.append('source[privacy]', patch.source.privacy);
+        if (patch.source.sensitive !== undefined) form.append('source[sensitive]', String(patch.source.sensitive));
+        if (patch.source.language !== undefined) form.append('source[language]', patch.source.language);
+        if (patch.source.quote_policy !== undefined) form.append('source[quote_policy]', patch.source.quote_policy);
+      }
+      const updated = await this.request<CredentialAccount>('/api/v1/accounts/update_credentials', {
+        method: 'PATCH',
+        body: form,
+      });
+      if (updated?.id) this.selfAccountId = updated.id;
+      return updated;
+    }
+
+    const updated = await this.request<CredentialAccount>('/api/v1/accounts/update_credentials', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+    if (updated?.id) this.selfAccountId = updated.id;
+    return updated;
+  }
+
+  deleteProfileAvatar(): Promise<CredentialAccount> {
+    return this.request<CredentialAccount>('/api/v1/profile/avatar', { method: 'DELETE' });
+  }
+
+  deleteProfileHeader(): Promise<CredentialAccount> {
+    return this.request<CredentialAccount>('/api/v1/profile/header', { method: 'DELETE' });
+  }
+
+  getPreferences(): Promise<UserAccountPreferences> {
+    return this.request<UserAccountPreferences>('/api/v1/preferences');
   }
 
   private buildTimelinePath(
@@ -567,9 +704,51 @@ export class RestMastodonClient implements IMastodonClient {
   }
 
   createStatus(params: CreateStatusParams): Promise<Status> {
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : randomToken(16);
     return this.request<Status>('/api/v1/statuses', {
       method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(params),
+    });
+  }
+
+  scheduleStatus(params: CreateStatusParams & { scheduled_at: string }): Promise<ScheduledStatus> {
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : randomToken(16);
+    return this.request<ScheduledStatus>('/api/v1/statuses', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(params),
+    });
+  }
+
+  async getScheduledStatuses(opts?: {
+    max_id?: string;
+    limit?: number;
+  }): Promise<PaginatedResult<ScheduledStatus>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 20 });
+    const { data, link } = await this.requestWithMeta<ScheduledStatus[]>(
+      `/api/v1/scheduled_statuses${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus> {
+    return this.request<ScheduledStatus>(`/api/v1/scheduled_statuses/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ scheduled_at: scheduledAt }),
+    });
+  }
+
+  async deleteScheduledStatus(id: string): Promise<void> {
+    await this.request(`/api/v1/scheduled_statuses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   }
 
@@ -591,10 +770,11 @@ export class RestMastodonClient implements IMastodonClient {
     );
   }
 
-  async reblogStatus(id: string, active: boolean): Promise<Status> {
+  async reblogStatus(id: string, active: boolean, visibility?: Visibility): Promise<Status> {
+    const body = active && visibility ? JSON.stringify({ visibility }) : undefined;
     const res = await this.request<Status>(
       `/api/v1/statuses/${encodeURIComponent(id)}/${active ? 'reblog' : 'unreblog'}`,
-      { method: 'POST' },
+      { method: 'POST', body },
     );
     // Mastodon's /reblog endpoint returns a wrapper Status whose `.reblog` is the updated original post.
     return res.reblog ?? res;
@@ -667,6 +847,10 @@ export class RestMastodonClient implements IMastodonClient {
       method: 'PUT',
       body: JSON.stringify(body),
     });
+  }
+
+  async deleteMedia(id: string): Promise<void> {
+    await this.request(`/api/v1/media/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   async getCustomEmojis(): Promise<CustomEmoji[]> {
@@ -763,10 +947,21 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
-  muteAccount(id: string, mute: boolean): Promise<Relationship> {
+  muteAccount(
+    id: string,
+    mute: boolean,
+    opts?: { notifications?: boolean; duration?: number },
+  ): Promise<Relationship> {
+    const body =
+      mute && opts && (opts.notifications !== undefined || opts.duration !== undefined)
+        ? JSON.stringify({
+            ...(opts.notifications !== undefined ? { notifications: opts.notifications } : {}),
+            ...(opts.duration && opts.duration > 0 ? { duration: opts.duration } : {}),
+          })
+        : undefined;
     return this.request<Relationship>(
       `/api/v1/accounts/${encodeURIComponent(id)}/${mute ? 'mute' : 'unmute'}`,
-      { method: 'POST' },
+      { method: 'POST', body },
     );
   }
 
@@ -775,6 +970,141 @@ export class RestMastodonClient implements IMastodonClient {
       `/api/v1/accounts/${encodeURIComponent(id)}/${block ? 'block' : 'unblock'}`,
       { method: 'POST' },
     );
+  }
+
+  async getFollowRequests(opts?: {
+    max_id?: string;
+    limit?: number;
+  }): Promise<PaginatedResult<Account>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(`/api/v1/follow_requests${query}`);
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  authorizeFollowRequest(id: string): Promise<Relationship> {
+    return this.request<Relationship>(`/api/v1/follow_requests/${encodeURIComponent(id)}/authorize`, {
+      method: 'POST',
+    });
+  }
+
+  rejectFollowRequest(id: string): Promise<Relationship> {
+    return this.request<Relationship>(`/api/v1/follow_requests/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+    });
+  }
+
+  async getBlocks(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<Account>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(`/api/v1/blocks${query}`);
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async getMutes(opts?: {
+    max_id?: string;
+    limit?: number;
+  }): Promise<PaginatedResult<MutedAccount>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<MutedAccount[]>(`/api/v1/mutes${query}`);
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async getDomainBlocks(opts?: {
+    max_id?: string;
+    limit?: number;
+  }): Promise<PaginatedResult<string>> {
+    if (!this.isAuthenticated) return { items: [], nextMaxId: null };
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 100 });
+    const { data, link } = await this.requestWithMeta<string[]>(`/api/v1/domain_blocks${query}`);
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async blockDomain(domain: string): Promise<void> {
+    await this.request('/api/v1/domain_blocks', {
+      method: 'POST',
+      body: JSON.stringify({ domain: domain.trim().toLowerCase() }),
+    });
+  }
+
+  async unblockDomain(domain: string): Promise<void> {
+    await this.request('/api/v1/domain_blocks', {
+      method: 'DELETE',
+      body: JSON.stringify({ domain: domain.trim().toLowerCase() }),
+    });
+  }
+
+  async getInstanceRules(): Promise<InstanceRule[]> {
+    try {
+      return await this.request<InstanceRule[]>('/api/v1/instance/rules');
+    } catch {
+      return [];
+    }
+  }
+
+  createReport(params: ReportParams): Promise<Report> {
+    return this.request<Report>('/api/v1/reports', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  }
+
+  getFilters(): Promise<FilterV2[]> {
+    return this.request<FilterV2[]>('/api/v2/filters');
+  }
+
+  createFilter(params: CreateFilterParams): Promise<FilterV2> {
+    return this.request<FilterV2>('/api/v2/filters', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  }
+
+  updateFilter(id: string, params: UpdateFilterParams): Promise<FilterV2> {
+    return this.request<FilterV2>(`/api/v2/filters/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    });
+  }
+
+  async deleteFilter(id: string): Promise<void> {
+    await this.request(`/api/v2/filters/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  addFilterKeyword(
+    filterId: string,
+    params: { keyword: string; whole_word?: boolean },
+  ): Promise<FilterKeyword> {
+    return this.request<FilterKeyword>(
+      `/api/v2/filters/${encodeURIComponent(filterId)}/keywords`,
+      {
+        method: 'POST',
+        body: JSON.stringify(params),
+      },
+    );
+  }
+
+  async deleteFilterKeyword(keywordId: string): Promise<void> {
+    await this.request(`/api/v2/filters/keywords/${encodeURIComponent(keywordId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus> {
+    return this.request<FilterStatus>(
+      `/api/v2/filters/${encodeURIComponent(filterId)}/statuses`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status_id: statusId }),
+      },
+    );
+  }
+
+  async deleteFilterStatus(filterStatusId: string): Promise<void> {
+    await this.request(`/api/v2/filters/statuses/${encodeURIComponent(filterStatusId)}`, {
+      method: 'DELETE',
+    });
   }
 
   async getConversations(opts?: {
@@ -1018,56 +1348,132 @@ export class RestMastodonClient implements IMastodonClient {
     );
   }
 
+  private normalizeCollection(raw: Collection): Collection {
+    return {
+      ...raw,
+      item_count: raw.item_count ?? raw.items_count ?? raw.items?.length ?? 0,
+    };
+  }
+
+  private unwrapCollectionsResponse(res: { collections?: Collection[] } | Collection[]): Collection[] {
+    const arr = Array.isArray(res) ? res : Array.isArray(res?.collections) ? res.collections : [];
+    return arr.map((c) => this.normalizeCollection(c));
+  }
+
   async getCollections(accountId?: string): Promise<Collection[]> {
-    try {
-      if (accountId) {
-        return await this.request<Collection[]>(`/api/v1/${encodeURIComponent(accountId)}/collections`);
+    let targetId = accountId ?? this.selfAccountId;
+    if (!targetId && this.isAuthenticated) {
+      try {
+        const me = await this.verifyCredentials(true);
+        targetId = me.id;
+      } catch {
+        return [];
       }
-      return await this.request<Collection[]>('/api/v1/collections');
-    } catch {
-      return [];
+    }
+    if (!targetId) return [];
+    try {
+      const res = await this.request<{ collections?: Collection[] } | Collection[]>(
+        `/api/v1/accounts/${encodeURIComponent(targetId)}/collections`,
+      );
+      return this.unwrapCollectionsResponse(res);
+    } catch (err) {
+      const status = (err as Error & { status?: number })?.status;
+      if (status === 404 || status === 403 || status === 401) return [];
+      throw err;
     }
   }
 
   async getInCollections(accountId: string): Promise<Collection[]> {
+    if (!this.isAuthenticated || !accountId) return [];
     try {
-      return await this.request<Collection[]>(`/api/v1/${encodeURIComponent(accountId)}/in_collections`);
-    } catch {
-      return [];
+      const res = await this.request<{ collections?: Collection[] } | Collection[]>(
+        `/api/v1/accounts/${encodeURIComponent(accountId)}/in_collections`,
+      );
+      return this.unwrapCollectionsResponse(res);
+    } catch (err) {
+      const status = (err as Error & { status?: number })?.status;
+      if (status === 404 || status === 403 || status === 401) return [];
+      throw err;
     }
   }
 
-  getCollection(id: string): Promise<CollectionWithAccounts> {
-    return this.request<CollectionWithAccounts>(`/api/v1/collections/${encodeURIComponent(id)}`);
+  async getCollection(id: string): Promise<CollectionWithAccounts> {
+    const res = await this.request<CollectionWithAccounts>(
+      `/api/v1/collections/${encodeURIComponent(id)}`,
+    );
+    return {
+      collection: this.normalizeCollection(res.collection),
+      accounts: Array.isArray(res.accounts) ? res.accounts : [],
+    };
   }
 
-  createCollection(data: {
+  async createCollection(data: {
     name: string;
     description?: string;
+    language?: string;
+    tag_name?: string;
+    account_ids?: string[];
     sensitive?: boolean;
     discoverable?: boolean;
   }): Promise<Collection> {
-    return this.request<Collection>('/api/v1/collections', {
+    const res = await this.request<{ collection?: Collection } | Collection>('/api/v1/collections', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    const col = 'collection' in res && res.collection ? res.collection : (res as Collection);
+    return this.normalizeCollection(col);
+  }
+
+  async updateCollection(
+    id: string,
+    data: {
+      name?: string;
+      description?: string;
+      language?: string;
+      tag_name?: string;
+      sensitive?: boolean;
+      discoverable?: boolean;
+    },
+  ): Promise<Collection> {
+    const res = await this.request<{ collection?: Collection } | Collection>(
+      `/api/v1/collections/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      },
+    );
+    const col = 'collection' in res && res.collection ? res.collection : (res as Collection);
+    return this.normalizeCollection(col);
   }
 
   async deleteCollection(id: string): Promise<void> {
     await this.request(`/api/v1/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
-  async addCollectionItem(collectionId: string, accountId: string): Promise<void> {
-    await this.request(`/api/v1/collections/${encodeURIComponent(collectionId)}/items`, {
-      method: 'POST',
-      body: JSON.stringify({ account_id: accountId }),
-    });
+  async addCollectionItem(collectionId: string, accountId: string): Promise<CollectionItem> {
+    const res = await this.request<{ collection_item?: CollectionItem } | CollectionItem>(
+      `/api/v1/collections/${encodeURIComponent(collectionId)}/items`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ account_id: accountId }),
+      },
+    );
+    return 'collection_item' in res && res.collection_item
+      ? res.collection_item
+      : (res as CollectionItem);
   }
 
-  async removeCollectionItem(collectionId: string, accountId: string): Promise<void> {
+  async removeCollectionItem(collectionId: string, itemId: string): Promise<void> {
     await this.request(
-      `/api/v1/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(accountId)}`,
+      `/api/v1/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(itemId)}`,
       { method: 'DELETE' },
+    );
+  }
+
+  async revokeCollectionItem(collectionId: string, itemId: string): Promise<void> {
+    await this.request(
+      `/api/v1/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(itemId)}/revoke`,
+      { method: 'POST' },
     );
   }
 
@@ -1110,7 +1516,7 @@ export class RestMastodonClient implements IMastodonClient {
 
   connectStream(
     stream: 'user' | 'public' | 'public:local',
-    onEvent: (event: { type: 'update' | 'notification' | 'delete' | 'status.update'; payload: unknown }) => void,
+    onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void {
     const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
     const qs = new URLSearchParams({ stream });
@@ -1123,11 +1529,19 @@ export class RestMastodonClient implements IMastodonClient {
       ws.onmessage = (ev) => {
         if (closed) return;
         try {
-          const msg = JSON.parse(String(ev.data)) as { event: string; payload: string };
-          if (msg.event === 'update' || msg.event === 'notification' || msg.event === 'status.update') {
-            onEvent({ type: msg.event, payload: JSON.parse(msg.payload) });
-          } else if (msg.event === 'delete') {
-            onEvent({ type: 'delete', payload: msg.payload });
+          const msg = JSON.parse(String(ev.data)) as { event: string; payload?: string };
+          if (
+            msg.event === 'update' ||
+            msg.event === 'notification' ||
+            msg.event === 'status.update' ||
+            msg.event === 'conversation'
+          ) {
+            onEvent({
+              type: msg.event,
+              payload: msg.payload ? JSON.parse(msg.payload) : null,
+            });
+          } else if (msg.event === 'delete' || msg.event === 'filters_changed') {
+            onEvent({ type: msg.event, payload: msg.payload ?? null });
           }
         } catch {
           // ignore malformed event

@@ -555,7 +555,7 @@ export const ListsView: React.FC = () => {
                     </button>
                     <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                       <Users size={13} aria-hidden="true" />
-                      {col.items_count}
+                      {col.item_count ?? col.items_count ?? 0}
                     </span>
                   </div>
                 ))}

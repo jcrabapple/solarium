@@ -2,21 +2,31 @@ import type { IMastodonClient } from './client';
 import type {
   Account,
   Collection,
+  CollectionItem,
   CollectionWithAccounts,
   Conversation,
+  CreateFilterParams,
   CreateStatusParams,
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FilterKeyword,
+  FilterStatus,
+  FilterV2,
   GroupedNotificationsResults,
+  InstanceRule,
   InstanceV2,
   List,
   MediaAttachment,
+  MutedAccount,
   NotificationPolicy,
   NotificationRequest,
   PaginatedResult,
   Poll,
   Relationship,
+  Report,
+  ReportParams,
+  ScheduledStatus,
   SearchResult,
   Status,
   StatusContext,
@@ -26,6 +36,10 @@ import type {
   TimelineQueryOptions,
   Translation,
   TrendLink,
+  UpdateCredentialsPatch,
+  UpdateFilterParams,
+  UserAccountPreferences,
+  Visibility,
 } from './types';
 
 function makeAvatar(initials: string, bg1: string, bg2: string): string {
@@ -106,8 +120,15 @@ const ME: CredentialAccount = {
     sensitive: false,
     language: 'en',
     quote_policy: 'public',
-    spoiler_field: '',
-    allow_relays: true,
+    note: 'Design engineer & open-web tinkerer. Building accessible interfaces and exploring the #Fediverse.',
+    fields: [
+      { name: 'Website', value: 'https://example.org' },
+      { name: 'Focus', value: 'Accessibility, Typography, Open Web' },
+    ],
+    hide_collections: false,
+    discoverable: true,
+    indexable: true,
+    attribution_domains: [],
   },
   state: {
     functional: true,
@@ -817,14 +838,14 @@ function createInitialData() {
       description: 'Typographers, design engineers, and accessibility advocates building humane web software.',
       discoverable: true,
       sensitive: false,
-      items_count: 3,
+      item_count: 3,
       created_at: minutesAgo(1440),
       account: ME,
       account_id: 'me',
       items: [
-        { id: 'ci-1', account_id: 'elena' },
-        { id: 'ci-2', account_id: 'sam' },
-        { id: 'ci-3', account_id: 'mira' },
+        { id: 'ci-1', account_id: 'elena', state: 'accepted', created_at: minutesAgo(1440) },
+        { id: 'ci-2', account_id: 'sam', state: 'accepted', created_at: minutesAgo(1440) },
+        { id: 'ci-3', account_id: 'mira', state: 'pending', created_at: minutesAgo(1200) },
       ],
     },
     {
@@ -833,13 +854,13 @@ function createInitialData() {
       description: 'Folks shipping ActivityPub FEPs, Mastodon 5.0 APIs, and open-source clients.',
       discoverable: true,
       sensitive: false,
-      items_count: 2,
+      item_count: 2,
       created_at: minutesAgo(2880),
       account: ACCOUNTS.kai,
       account_id: 'kai',
       items: [
-        { id: 'ci-4', account_id: 'kai' },
-        { id: 'ci-5', account_id: 'devon' },
+        { id: 'ci-4', account_id: 'kai', state: 'accepted', created_at: minutesAgo(2880) },
+        { id: 'ci-5', account_id: 'devon', state: 'accepted', created_at: minutesAgo(2880) },
       ],
     },
   ];
@@ -898,6 +919,21 @@ export class DemoMastodonClient implements IMastodonClient {
   ]);
   private notificationsCleared = false;
   private notifMarkerId: string | null = null;
+  private followRequests: Account[] = [structuredClone(ACCOUNTS.devon)];
+  private scheduledStatuses: ScheduledStatus[] = [];
+  private domainBlocks: string[] = ['spam.example'];
+  private filters: FilterV2[] = [
+    {
+      id: 'flt-demo-1',
+      title: 'Spoiler / Movie Buzz',
+      context: ['home', 'public'],
+      expires_at: null,
+      filter_action: 'warn',
+      keywords: [{ id: 'kw-1', keyword: 'finale', whole_word: true }],
+      statuses: [],
+    },
+  ];
+  private muteExpirations = new Map<string, string | null>();
   private followedTags: Tag[] = [
     { name: 'Mastodon5', url: '#tag-mastodon5', following: true },
     { name: 'Design', url: '#tag-design', following: true },
@@ -949,28 +985,79 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(this.me);
   }
 
-  async updateCredentials(patch: {
-    display_name?: string;
-    note?: string;
-    source?: {
-      privacy?: string;
-      sensitive?: boolean;
-      language?: string;
-      quote_policy?: string;
-      spoiler_field?: string;
-      allow_relays?: boolean;
-    };
-  }): Promise<CredentialAccount> {
+  async updateCredentials(patch: UpdateCredentialsPatch): Promise<CredentialAccount> {
     if (patch.display_name !== undefined) this.me.display_name = patch.display_name;
-    if (patch.note !== undefined) this.me.note = `<p>${patch.note}</p>`;
+    if (patch.note !== undefined) {
+      this.me.note = `<p>${patch.note}</p>`;
+      this.me.source = { ...this.me.source, note: patch.note };
+    }
+    if (patch.avatar instanceof File) {
+      const url = URL.createObjectURL(patch.avatar);
+      this.me.avatar = url;
+      this.me.avatar_static = url;
+    }
+    if (patch.header instanceof File) {
+      const url = URL.createObjectURL(patch.header);
+      this.me.header = url;
+      this.me.header_static = url;
+    }
+    if (patch.locked !== undefined) this.me.locked = patch.locked;
+    if (patch.bot !== undefined) this.me.bot = patch.bot;
+    if (patch.discoverable !== undefined) {
+      this.me.discoverable = patch.discoverable;
+      this.me.source = { ...this.me.source, discoverable: patch.discoverable };
+    }
+    if (patch.indexable !== undefined) {
+      this.me.indexable = patch.indexable;
+      this.me.source = { ...this.me.source, indexable: patch.indexable };
+    }
+    if (patch.hide_collections !== undefined) {
+      this.me.source = { ...this.me.source, hide_collections: patch.hide_collections };
+    }
+    if (patch.attribution_domains !== undefined) {
+      this.me.source = { ...this.me.source, attribution_domains: patch.attribution_domains };
+    }
+    if (patch.fields_attributes) {
+      this.me.fields = patch.fields_attributes
+        .filter((f) => f.name.trim() || f.value.trim())
+        .map((f) => ({ name: f.name, value: f.value, verified_at: null }));
+      this.me.source = { ...this.me.source, fields: patch.fields_attributes };
+    }
     if (patch.source) {
       this.me.source = {
         ...this.me.source,
-        ...(patch.source as CredentialAccount['source']),
+        ...patch.source,
       };
     }
     ACCOUNTS.me = this.me;
     return structuredClone(this.me);
+  }
+
+  async deleteProfileAvatar(): Promise<CredentialAccount> {
+    const fallback = makeAvatar('AR', '#C85A32', '#6D2E46');
+    this.me.avatar = fallback;
+    this.me.avatar_static = fallback;
+    ACCOUNTS.me = this.me;
+    return structuredClone(this.me);
+  }
+
+  async deleteProfileHeader(): Promise<CredentialAccount> {
+    this.me.header = '';
+    this.me.header_static = '';
+    ACCOUNTS.me = this.me;
+    return structuredClone(this.me);
+  }
+
+  async getPreferences(): Promise<UserAccountPreferences> {
+    return {
+      'posting:default:visibility': this.me.source?.privacy ?? 'public',
+      'posting:default:sensitive': Boolean(this.me.source?.sensitive),
+      'posting:default:language': this.me.source?.language ?? 'en',
+      'posting:default:quote_policy': this.me.source?.quote_policy ?? 'public',
+      'reading:expand:media': 'default',
+      'reading:expand:spoilers': false,
+      'reading:autoplay:gifs': true,
+    };
   }
 
   async getTimeline(
@@ -1375,6 +1462,47 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(created);
   }
 
+  async scheduleStatus(
+    params: CreateStatusParams & { scheduled_at: string },
+  ): Promise<ScheduledStatus> {
+    const media = (params.media_ids ?? [])
+      .map((mid) => this.uploadedMedia.get(mid))
+      .filter((m): m is MediaAttachment => Boolean(m));
+    const item: ScheduledStatus = {
+      id: `sched-${Date.now()}`,
+      scheduled_at: params.scheduled_at,
+      params: {
+        text: params.status,
+        visibility: params.visibility ?? 'public',
+        spoiler_text: params.spoiler_text ?? null,
+        sensitive: Boolean(params.sensitive),
+        language: params.language ?? 'en',
+        in_reply_to_id: params.in_reply_to_id ?? null,
+        quoted_status_id: params.quoted_status_id ?? null,
+        quote_approval_policy: params.quote_approval_policy ?? 'public',
+        poll: params.poll ?? null,
+      },
+      media_attachments: media,
+    };
+    this.scheduledStatuses.unshift(item);
+    return structuredClone(item);
+  }
+
+  async getScheduledStatuses(): Promise<PaginatedResult<ScheduledStatus>> {
+    return { items: structuredClone(this.scheduledStatuses), nextMaxId: null };
+  }
+
+  async updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus> {
+    const found = this.scheduledStatuses.find((s) => s.id === id);
+    if (!found) throw new Error('Scheduled post not found');
+    found.scheduled_at = scheduledAt;
+    return structuredClone(found);
+  }
+
+  async deleteScheduledStatus(id: string): Promise<void> {
+    this.scheduledStatuses = this.scheduledStatuses.filter((s) => s.id !== id);
+  }
+
   async deleteStatus(id: string): Promise<void> {
     this.data.statuses = this.data.statuses.filter((s) => s.id !== id);
     this.data.allById.delete(id);
@@ -1400,7 +1528,7 @@ export class DemoMastodonClient implements IMastodonClient {
     });
   }
 
-  async reblogStatus(id: string, active: boolean): Promise<Status> {
+  async reblogStatus(id: string, active: boolean, _visibility?: Visibility): Promise<Status> {
     return this.mutateStatus(id, (s) => {
       if (Boolean(s.reblogged) === active) return;
       s.reblogged = active;
@@ -1493,6 +1621,10 @@ export class DemoMastodonClient implements IMastodonClient {
     };
     this.uploadedMedia.set(id, updated);
     return updated;
+  }
+
+  async deleteMedia(id: string): Promise<void> {
+    this.uploadedMedia.delete(id);
   }
 
   async getCustomEmojis(): Promise<CustomEmoji[]> {
@@ -1591,10 +1723,28 @@ export class DemoMastodonClient implements IMastodonClient {
     return next;
   }
 
-  async muteAccount(id: string, mute: boolean): Promise<Relationship> {
+  async muteAccount(
+    id: string,
+    mute: boolean,
+    opts?: { notifications?: boolean; duration?: number },
+  ): Promise<Relationship> {
     const rel = (await this.getRelationships([id]))[0];
-    const next = { ...rel, muting: mute };
+    const next = {
+      ...rel,
+      muting: mute,
+      muting_notifications: mute ? (opts?.notifications ?? true) : false,
+    };
     this.relationships.set(id, next);
+    if (mute) {
+      this.muteExpirations.set(
+        id,
+        opts?.duration && opts.duration > 0
+          ? new Date(Date.now() + opts.duration * 1000).toISOString()
+          : null,
+      );
+    } else {
+      this.muteExpirations.delete(id);
+    }
     return next;
   }
 
@@ -1603,6 +1753,180 @@ export class DemoMastodonClient implements IMastodonClient {
     const next = { ...rel, blocking: block, following: block ? false : rel.following };
     this.relationships.set(id, next);
     return next;
+  }
+
+  async getFollowRequests(): Promise<PaginatedResult<Account>> {
+    return { items: structuredClone(this.followRequests), nextMaxId: null };
+  }
+
+  async authorizeFollowRequest(id: string): Promise<Relationship> {
+    this.followRequests = this.followRequests.filter((a) => a.id !== id);
+    const rel = (await this.getRelationships([id]))[0];
+    const next = { ...rel, followed_by: true, requested_by: false };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async rejectFollowRequest(id: string): Promise<Relationship> {
+    this.followRequests = this.followRequests.filter((a) => a.id !== id);
+    const rel = (await this.getRelationships([id]))[0];
+    const next = { ...rel, requested_by: false };
+    this.relationships.set(id, next);
+    return next;
+  }
+
+  async getBlocks(): Promise<PaginatedResult<Account>> {
+    const items = Object.values(ACCOUNTS)
+      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.blocking)
+      .map((a) => structuredClone(a));
+    return { items, nextMaxId: null };
+  }
+
+  async getMutes(): Promise<PaginatedResult<MutedAccount>> {
+    const items = Object.values(ACCOUNTS)
+      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.muting)
+      .map((a) => ({
+        ...structuredClone(a),
+        mute_expires_at: this.muteExpirations.get(a.id) ?? null,
+      }));
+    return { items, nextMaxId: null };
+  }
+
+  async getDomainBlocks(): Promise<PaginatedResult<string>> {
+    return { items: [...this.domainBlocks], nextMaxId: null };
+  }
+
+  async blockDomain(domain: string): Promise<void> {
+    const clean = domain.trim().toLowerCase();
+    if (clean && !this.domainBlocks.includes(clean)) {
+      this.domainBlocks.unshift(clean);
+    }
+  }
+
+  async unblockDomain(domain: string): Promise<void> {
+    const clean = domain.trim().toLowerCase();
+    this.domainBlocks = this.domainBlocks.filter((d) => d !== clean);
+  }
+
+  async getInstanceRules(): Promise<InstanceRule[]> {
+    return [
+      { id: '1', text: 'Be respectful; no harassment, dogpiling, or hate speech.' },
+      { id: '2', text: 'Use content warnings for sensitive media or spoilers.' },
+      { id: '3', text: 'No spam, scams, or automated scraping.' },
+    ];
+  }
+
+  async createReport(params: ReportParams): Promise<Report> {
+    return {
+      id: `rep-${Date.now()}`,
+      action_taken: false,
+      category: params.category ?? 'other',
+      comment: params.comment ?? '',
+      forwarded: Boolean(params.forward),
+      created_at: new Date().toISOString(),
+      status_ids: params.status_ids,
+      rule_ids: params.rule_ids,
+    };
+  }
+
+  async getFilters(): Promise<FilterV2[]> {
+    return structuredClone(this.filters);
+  }
+
+  async createFilter(params: CreateFilterParams): Promise<FilterV2> {
+    const created: FilterV2 = {
+      id: `flt-${Date.now()}`,
+      title: params.title,
+      context: params.context,
+      expires_at: params.expires_in
+        ? new Date(Date.now() + params.expires_in * 1000).toISOString()
+        : null,
+      filter_action: params.filter_action,
+      keywords: (params.keywords_attributes ?? []).map((k, idx) => ({
+        id: `kw-${Date.now()}-${idx}`,
+        keyword: k.keyword,
+        whole_word: Boolean(k.whole_word),
+      })),
+      statuses: [],
+    };
+    this.filters.unshift(created);
+    return structuredClone(created);
+  }
+
+  async updateFilter(id: string, params: UpdateFilterParams): Promise<FilterV2> {
+    const found = this.filters.find((f) => f.id === id);
+    if (!found) throw new Error('Filter not found');
+    if (params.title !== undefined) found.title = params.title;
+    if (params.context !== undefined) found.context = params.context;
+    if (params.filter_action !== undefined) found.filter_action = params.filter_action;
+    if (params.expires_in !== undefined) {
+      found.expires_at = params.expires_in
+        ? new Date(Date.now() + params.expires_in * 1000).toISOString()
+        : null;
+    }
+    if (params.keywords_attributes) {
+      for (const ka of params.keywords_attributes) {
+        if (ka._destroy && ka.id) {
+          found.keywords = found.keywords.filter((k) => k.id !== ka.id);
+        } else if (ka.id) {
+          found.keywords = found.keywords.map((k) =>
+            k.id === ka.id
+              ? {
+                  ...k,
+                  keyword: ka.keyword ?? k.keyword,
+                  whole_word: ka.whole_word ?? k.whole_word,
+                }
+              : k,
+          );
+        } else if (ka.keyword) {
+          found.keywords.push({
+            id: `kw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            keyword: ka.keyword,
+            whole_word: Boolean(ka.whole_word),
+          });
+        }
+      }
+    }
+    return structuredClone(found);
+  }
+
+  async deleteFilter(id: string): Promise<void> {
+    this.filters = this.filters.filter((f) => f.id !== id);
+  }
+
+  async addFilterKeyword(
+    filterId: string,
+    params: { keyword: string; whole_word?: boolean },
+  ): Promise<FilterKeyword> {
+    const found = this.filters.find((f) => f.id === filterId);
+    if (!found) throw new Error('Filter not found');
+    const kw: FilterKeyword = {
+      id: `kw-${Date.now()}`,
+      keyword: params.keyword,
+      whole_word: Boolean(params.whole_word),
+    };
+    found.keywords.push(kw);
+    return structuredClone(kw);
+  }
+
+  async deleteFilterKeyword(keywordId: string): Promise<void> {
+    for (const f of this.filters) {
+      f.keywords = f.keywords.filter((k) => k.id !== keywordId);
+    }
+  }
+
+  async addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus> {
+    const found = this.filters.find((f) => f.id === filterId);
+    if (!found) throw new Error('Filter not found');
+    const st: FilterStatus = { id: `fs-${Date.now()}`, status_id: statusId };
+    found.statuses.push(st);
+    return structuredClone(st);
+  }
+
+  async deleteFilterStatus(filterStatusId: string): Promise<void> {
+    for (const f of this.filters) {
+      f.statuses = f.statuses.filter((s) => s.id !== filterStatusId);
+    }
   }
 
   async getConversations(): Promise<PaginatedResult<Conversation>> {
@@ -1860,7 +2184,7 @@ export class DemoMastodonClient implements IMastodonClient {
     const col = this.data.collections.find((c) => c.id === id);
     if (!col) throw new Error('Collection not found');
     const accounts = (col.items ?? [])
-      .map((i) => ACCOUNTS[i.account_id])
+      .map((i) => (i.account_id ? ACCOUNTS[i.account_id] : undefined))
       .filter((a): a is Account => Boolean(a));
     return { collection: structuredClone(col), accounts: structuredClone(accounts) };
   }
@@ -1868,44 +2192,93 @@ export class DemoMastodonClient implements IMastodonClient {
   async createCollection(data: {
     name: string;
     description?: string;
+    language?: string;
+    tag_name?: string;
+    account_ids?: string[];
     sensitive?: boolean;
     discoverable?: boolean;
   }): Promise<Collection> {
+    const items: CollectionItem[] = (data.account_ids ?? []).map((aid, idx) => ({
+      id: `ci-${Date.now()}-${idx}`,
+      account_id: aid,
+      state: 'pending',
+      created_at: new Date().toISOString(),
+    }));
     const created: Collection = {
       id: `col-${Date.now()}`,
       name: data.name,
       description: data.description ?? '',
+      language: data.language ?? null,
+      tag: data.tag_name ? { name: data.tag_name, url: `#tag-${data.tag_name.toLowerCase()}` } : null,
       sensitive: Boolean(data.sensitive),
       discoverable: data.discoverable ?? true,
-      items_count: 0,
+      item_count: items.length,
       created_at: new Date().toISOString(),
       account: this.me,
       account_id: this.me.id,
-      items: [],
+      items,
     };
     this.data.collections.unshift(created);
     return structuredClone(created);
+  }
+
+  async updateCollection(
+    id: string,
+    data: {
+      name?: string;
+      description?: string;
+      language?: string;
+      tag_name?: string;
+      sensitive?: boolean;
+      discoverable?: boolean;
+    },
+  ): Promise<Collection> {
+    const col = this.data.collections.find((c) => c.id === id);
+    if (!col) throw new Error('Collection not found');
+    if (data.name !== undefined) col.name = data.name;
+    if (data.description !== undefined) col.description = data.description;
+    if (data.language !== undefined) col.language = data.language;
+    if (data.sensitive !== undefined) col.sensitive = data.sensitive;
+    if (data.discoverable !== undefined) col.discoverable = data.discoverable;
+    if (data.tag_name !== undefined) {
+      col.tag = data.tag_name ? { name: data.tag_name, url: `#tag-${data.tag_name.toLowerCase()}` } : null;
+    }
+    return structuredClone(col);
   }
 
   async deleteCollection(id: string): Promise<void> {
     this.data.collections = this.data.collections.filter((c) => c.id !== id);
   }
 
-  async addCollectionItem(collectionId: string, accountId: string): Promise<void> {
+  async addCollectionItem(collectionId: string, accountId: string): Promise<CollectionItem> {
     const col = this.data.collections.find((c) => c.id === collectionId);
-    if (!col) return;
+    if (!col) throw new Error('Collection not found');
     col.items = col.items ?? [];
-    if (!col.items.some((i) => i.account_id === accountId)) {
-      col.items.push({ id: `ci-${Date.now()}`, account_id: accountId });
-      col.items_count = col.items.length;
-    }
+    const existing = col.items.find((i) => i.account_id === accountId);
+    if (existing) return structuredClone(existing);
+    const item: CollectionItem = {
+      id: `ci-${Date.now()}`,
+      account_id: accountId,
+      state: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    col.items.push(item);
+    col.item_count = col.items.length;
+    return structuredClone(item);
   }
 
-  async removeCollectionItem(collectionId: string, accountId: string): Promise<void> {
+  async removeCollectionItem(collectionId: string, itemId: string): Promise<void> {
     const col = this.data.collections.find((c) => c.id === collectionId);
     if (!col || !col.items) return;
-    col.items = col.items.filter((i) => i.account_id !== accountId);
-    col.items_count = col.items.length;
+    col.items = col.items.filter((i) => i.id !== itemId);
+    col.item_count = col.items.length;
+  }
+
+  async revokeCollectionItem(collectionId: string, itemId: string): Promise<void> {
+    const col = this.data.collections.find((c) => c.id === collectionId);
+    if (!col || !col.items) return;
+    col.items = col.items.filter((i) => i.id !== itemId);
+    col.item_count = col.items.length;
   }
 
   async search(q: string): Promise<SearchResult> {

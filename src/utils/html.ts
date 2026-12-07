@@ -130,6 +130,22 @@ export function formatRelativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+export function formatPostTimestamp(
+  iso: string,
+  mode: 'relative' | '24h' | '12h' = 'relative',
+): string {
+  if (mode === 'relative') return formatRelativeTime(iso);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: mode === '12h',
+  });
+}
+
 export function formatFullDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     dateStyle: 'medium',

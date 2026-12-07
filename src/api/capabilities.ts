@@ -36,12 +36,15 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     oauthPromptCreate: apiVersion >= 12,
     accountState: apiVersion >= 12,
     timelineExclusions: apiVersion >= 12,
-    relayControls: apiVersion >= 12,
     translation: Boolean(instance?.configuration?.translation?.enabled),
     maxCharacters: instance?.configuration?.statuses?.max_characters ?? 500,
     charactersReservedPerUrl: instance?.configuration?.statuses?.characters_reserved_per_url ?? 23,
     maxMediaAttachments: instance?.configuration?.statuses?.max_media_attachments ?? 4,
     maxCollections: instance?.configuration?.collections?.max_collections ?? 10,
     maxItemsPerCollection: instance?.configuration?.collections?.max_items_per_collection ?? 25,
+    maxPollOptions: instance?.configuration?.polls?.max_options ?? 4,
+    minPollExpiration: instance?.configuration?.polls?.min_expiration ?? 300,
+    maxPollExpiration: instance?.configuration?.polls?.max_expiration ?? 2629746,
+    maxProfileFields: instance?.configuration?.accounts?.max_profile_fields ?? 4,
   };
 }

@@ -1,0 +1,220 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarClock, Clock, Trash2, X } from 'lucide-react';
+import type { ScheduledStatus } from '../api/types';
+import { useApp } from '../state/AppContext';
+import { formatFullDate } from '../utils/html';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+
+function toLocalDateTimeValue(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export const ScheduledPostsModal: React.FC = () => {
+  const { client, scheduledModalOpen, setScheduledModalOpen, announce } = useApp();
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  const [items, setItems] = useState<ScheduledStatus[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAt, setEditAt] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useDialogFocusTrap(scheduledModalOpen, cardRef);
+
+  const load = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    setLoading(true);
+    try {
+      const res = await client.getScheduledStatuses();
+      setItems(res.items);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to load scheduled posts');
+    } finally {
+      setLoading(false);
+    }
+  }, [client, announce]);
+
+  useEffect(() => {
+    if (scheduledModalOpen) {
+      void load();
+      setEditingId(null);
+    }
+  }, [scheduledModalOpen, load]);
+
+  useEffect(() => {
+    if (!scheduledModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setScheduledModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scheduledModalOpen, setScheduledModalOpen]);
+
+  if (!scheduledModalOpen || !client?.isAuthenticated) return null;
+
+  const handleReschedule = async (id: string) => {
+    if (!editAt) return;
+    const target = new Date(editAt);
+    if (Number.isNaN(target.getTime()) || target.getTime() < Date.now() + 5 * 60_000) {
+      announce('Scheduled time must be at least 5 minutes in the future.');
+      return;
+    }
+    setBusyId(id);
+    try {
+      const updated = await client.updateScheduledStatus(id, target.toISOString());
+      setItems((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      setEditingId(null);
+      announce('Updated scheduled publish time');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to reschedule post');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancel = async (id: string) => {
+    if (!window.confirm('Cancel and delete this scheduled post?')) return;
+    setBusyId(id);
+    try {
+      await client.deleteScheduledStatus(id);
+      setItems((prev) => prev.filter((s) => s.id !== id));
+      announce('Cancelled scheduled post');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to cancel scheduled post');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scheduled-modal-title"
+      onClick={() => setScheduledModalOpen(false)}
+    >
+      <div
+        ref={cardRef}
+        className="modal-card"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+          <h2 id="scheduled-modal-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CalendarClock size={18} color="var(--accent-text)" aria-hidden="true" />
+            <span>Scheduled Posts ({items.length})</span>
+          </h2>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Close scheduled posts"
+            onClick={() => setScheduledModalOpen(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="empty-state" role="status">
+            Loading scheduled posts…
+          </div>
+        ) : items.length === 0 ? (
+          <div className="empty-state" style={{ padding: '28px 12px' }}>
+            No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '60vh', overflowY: 'auto' }}>
+            {items.map((item) => {
+              const text = String(item.params?.text ?? '');
+              const cw = item.params?.spoiler_text ? String(item.params.spoiler_text) : '';
+              const visibility = String(item.params?.visibility ?? 'public');
+              return (
+                <div key={item.id} className="profile-note-box" style={{ marginTop: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-text)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Clock size={13} aria-hidden="true" />
+                      {formatFullDate(item.scheduled_at)}
+                    </span>
+                    <span className="cap-chip">{visibility}</span>
+                  </div>
+                  {cw && (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--fav-color)', fontWeight: 600 }}>
+                      CW: {cw}
+                    </div>
+                  )}
+                  <div style={{ fontSize: '0.88rem', whiteSpace: 'pre-wrap' }}>
+                    {text || '(Media attachment)'}
+                  </div>
+                  {item.media_attachments.length > 0 && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      {item.media_attachments.length} attachment{item.media_attachments.length > 1 ? 's' : ''}
+                    </div>
+                  )}
+
+                  {editingId === item.id ? (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                      <input
+                        type="datetime-local"
+                        className="input"
+                        style={{ width: 'auto', flex: 1 }}
+                        aria-label="New publish date and time"
+                        value={editAt}
+                        onChange={(e) => setEditAt(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busyId === item.id}
+                        onClick={() => void handleReschedule(item.id)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setEditingId(item.id);
+                          setEditAt(toLocalDateTimeValue(item.scheduled_at));
+                        }}
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: 'var(--danger-color)' }}
+                        disabled={busyId === item.id}
+                        onClick={() => void handleCancel(item.id)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        Cancel post
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

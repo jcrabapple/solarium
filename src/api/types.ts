@@ -79,10 +79,6 @@ export interface CredentialAccount extends Account {
     indexable?: boolean;
     attribution_domains?: string[];
     quote_policy?: QuoteApprovalPolicy;
-    /** Mastodon 5.0 (API v12) */
-    spoiler_field?: string | null;
-    /** Mastodon 5.0 relay creator opt-in/out */
-    allow_relays?: boolean;
   };
   /** Mastodon 5.0 (API v12) */
   state?: AccountState;
@@ -312,19 +308,32 @@ export interface NotificationPolicy {
   };
 }
 
+export interface CollectionItem {
+  id: string;
+  state?: 'pending' | 'accepted' | 'rejected' | 'revoked' | string;
+  created_at?: string;
+  account_id?: string;
+}
+
 /** Mastodon 4.6 / 5.0 Collections API */
 export interface Collection {
   id: string;
+  uri?: string;
+  url?: string;
   name: string;
   description?: string | null;
+  language?: string | null;
+  local?: boolean;
   sensitive?: boolean;
   discoverable?: boolean;
-  items_count: number;
+  item_count: number;
+  items_count?: number;
+  tag?: { name: string; url: string } | null;
   created_at: string;
   updated_at?: string;
   account?: Account;
   account_id?: string;
-  items?: Array<{ id: string; account_id: string; position?: number }>;
+  items?: CollectionItem[];
 }
 
 export interface CollectionWithAccounts {
@@ -395,6 +404,17 @@ export interface InstanceV2 {
   languages?: string[];
   configuration?: {
     urls?: { streaming?: string };
+    accounts?: {
+      max_display_name_length?: number;
+      max_note_length?: number;
+      max_avatar_description_length?: number;
+      max_header_description_length?: number;
+      max_featured_tags?: number;
+      max_pinned_statuses?: number;
+      max_profile_fields?: number;
+      profile_field_name_limit?: number;
+      profile_field_value_limit?: number;
+    };
     statuses?: {
       max_characters?: number;
       max_media_attachments?: number;
@@ -438,6 +458,7 @@ export interface CreateStatusParams {
   spoiler_text?: string;
   visibility?: Visibility;
   language?: string;
+  scheduled_at?: string;
   poll?: {
     options: string[];
     expires_in: number;
@@ -484,6 +505,8 @@ export interface AuthSession {
   id: string;
   instance: string;
   accessToken: string | null;
+  clientId?: string;
+  clientSecret?: string;
   mode: 'oauth' | 'public' | 'demo';
   account: CredentialAccount | null;
   instanceInfo?: InstanceV2 | null;
@@ -501,11 +524,127 @@ export interface MastodonCapabilities {
   oauthPromptCreate: boolean;
   accountState: boolean;
   timelineExclusions: boolean;
-  relayControls: boolean;
   translation: boolean;
   maxCharacters: number;
   charactersReservedPerUrl: number;
   maxMediaAttachments: number;
   maxCollections: number;
   maxItemsPerCollection: number;
+  maxPollOptions: number;
+  minPollExpiration: number;
+  maxPollExpiration: number;
+  maxProfileFields: number;
+}
+
+export interface InstanceRule {
+  id: string;
+  text: string;
+  hint?: string;
+  translations?: Record<string, { text: string; hint?: string }>;
+}
+
+export type ReportCategory = 'spam' | 'legal' | 'violation' | 'other';
+
+export interface ReportParams {
+  account_id: string;
+  comment?: string;
+  category?: ReportCategory;
+  forward?: boolean;
+  status_ids?: string[];
+  rule_ids?: string[];
+}
+
+export interface Report {
+  id: string;
+  action_taken: boolean;
+  category: string;
+  comment: string;
+  forwarded: boolean;
+  created_at: string;
+  status_ids?: string[];
+  rule_ids?: string[];
+}
+
+export interface MutedAccount extends Account {
+  mute_expires_at?: string | null;
+}
+
+export interface ScheduledStatus {
+  id: string;
+  scheduled_at: string;
+  params: Record<string, unknown>;
+  media_attachments: MediaAttachment[];
+}
+
+export type FilterContext = 'home' | 'notifications' | 'public' | 'thread' | 'account';
+export type FilterAction = 'warn' | 'hide' | 'blur';
+
+export interface FilterKeyword {
+  id: string;
+  keyword: string;
+  whole_word: boolean;
+}
+
+export interface FilterStatus {
+  id: string;
+  status_id: string;
+}
+
+export interface FilterV2 {
+  id: string;
+  title: string;
+  context: FilterContext[];
+  expires_at: string | null;
+  filter_action: FilterAction;
+  keywords: FilterKeyword[];
+  statuses: FilterStatus[];
+}
+
+export interface CreateFilterParams {
+  title: string;
+  context: FilterContext[];
+  filter_action: FilterAction;
+  expires_in?: number | null;
+  keywords_attributes?: Array<{ keyword: string; whole_word?: boolean }>;
+}
+
+export interface UpdateFilterParams {
+  title?: string;
+  context?: FilterContext[];
+  filter_action?: FilterAction;
+  expires_in?: number | null;
+  keywords_attributes?: Array<{ id?: string; keyword?: string; whole_word?: boolean; _destroy?: boolean }>;
+}
+
+export interface UserAccountPreferences {
+  'posting:default:visibility'?: Visibility;
+  'posting:default:sensitive'?: boolean;
+  'posting:default:language'?: string | null;
+  'posting:default:quote_policy'?: QuoteApprovalPolicy;
+  'reading:expand:media'?: 'default' | 'show_all' | 'hide_all';
+  'reading:expand:spoilers'?: boolean;
+  'reading:autoplay:gifs'?: boolean;
+  [key: string]: unknown;
+}
+
+export interface UpdateCredentialsPatch {
+  display_name?: string;
+  note?: string;
+  avatar?: File;
+  avatar_description?: string;
+  header?: File;
+  header_description?: string;
+  locked?: boolean;
+  bot?: boolean;
+  discoverable?: boolean;
+  indexable?: boolean;
+  hide_collections?: boolean;
+  attribution_domains?: string[];
+  fields_attributes?: Array<{ name: string; value: string }>;
+  source?: {
+    privacy?: Visibility;
+    sensitive?: boolean;
+    language?: string;
+    quote_policy?: QuoteApprovalPolicy;
+  };
 }

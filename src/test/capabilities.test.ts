@@ -21,7 +21,7 @@ describe('Mastodon 5.0 capability negotiation', () => {
     expect(caps.collections).toBe(true);
     expect(caps.oauthPromptCreate).toBe(true);
     expect(caps.accountState).toBe(true);
-    expect(caps.relayControls).toBe(true);
+    expect('relayControls' in caps).toBe(false);
     expect(caps.maxCharacters).toBe(1000);
     expect(caps.maxCollections).toBe(15);
     expect(caps.maxItemsPerCollection).toBe(30);

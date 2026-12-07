@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clock, FolderHeart, Mail, Pin, ShieldBan, UserCheck, UserPlus, VolumeX } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Flag,
+  FolderHeart,
+  Mail,
+  Pencil,
+  Pin,
+  ShieldBan,
+  UserCheck,
+  UserPlus,
+  VolumeX,
+} from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -13,7 +25,17 @@ interface ProfileViewProps {
 type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
-  const { client, currentAccount, openInspector, openComposer, announce } = useApp();
+  const {
+    client,
+    capabilities,
+    currentAccount,
+    prefs,
+    openInspector,
+    openComposer,
+    openReportModal,
+    setEditProfileOpen,
+    announce,
+  } = useApp();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -45,8 +67,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         const [acc, rels, cols, featuredIn, pinned] = await Promise.all([
           client.getAccount(accountId),
           client.getRelationships([accountId]),
-          client.getCollections(accountId),
-          client.getInCollections(accountId),
+          capabilities.collections ? client.getCollections(accountId).catch(() => []) : Promise.resolve([]),
+          capabilities.collections ? client.getInCollections(accountId).catch(() => []) : Promise.resolve([]),
           client.getAccountStatuses(accountId, { pinned: true }).catch(() => []),
         ]);
         if (cancelled) return;
@@ -62,7 +84,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     return () => {
       cancelled = true;
     };
-  }, [client, accountId]);
+  }, [client, accountId, capabilities.collections]);
 
   useEffect(() => {
     if (!client || tab === 'collections') return;
@@ -186,6 +208,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
       <div className="profile-meta-box">
         <div className="profile-top-row">
           <img src={account.avatar_static || account.avatar} alt="" className="avatar avatar-lg" />
+          {isMe && client?.isAuthenticated && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setEditProfileOpen(true)}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              Edit profile
+            </button>
+          )}
           {!isMe && rel && client?.isAuthenticated && (
             <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
               <button
@@ -246,7 +278,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 aria-label={rel.muting ? 'Unmute account' : 'Mute account'}
                 onClick={async () => {
                   try {
-                    const next = await client.muteAccount(account.id, !rel.muting);
+                    const next = await client.muteAccount(
+                      account.id,
+                      !rel.muting,
+                      !rel.muting
+                        ? {
+                            notifications: prefs.defaultMuteNotifications,
+                            duration: prefs.defaultMuteDuration,
+                          }
+                        : undefined,
+                    );
                     setRel(next);
                     announce(next.muting ? 'Account muted' : 'Account unmuted');
                   } catch (err) {
@@ -280,6 +321,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 }}
               >
                 <ShieldBan size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-icon profile-util-icon"
+                title={`Report @${account.acct}`}
+                aria-label={`Report @${account.username}`}
+                onClick={() => openReportModal({ account })}
+              >
+                <Flag size={15} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -363,7 +413,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <FolderHeart size={16} color="var(--accent)" aria-hidden="true" />
                       <strong>{c.name}</strong>
-                      <span style={{ color: 'var(--text-muted)' }}>({c.items_count} accounts)</span>
+                      <span style={{ color: 'var(--text-muted)' }}>({c.item_count ?? c.items_count ?? 0} accounts)</span>
                     </span>
                     <button
                       type="button"

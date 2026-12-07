@@ -1,0 +1,344 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
+import type { FilterAction, FilterContext, FilterV2 } from '../api/types';
+import { useApp } from '../state/AppContext';
+import { formatFullDate } from '../utils/html';
+
+const ALL_CONTEXTS: Array<[FilterContext, string]> = [
+  ['home', 'Home & Lists'],
+  ['notifications', 'Notifications'],
+  ['public', 'Public timelines'],
+  ['thread', 'Conversations'],
+  ['account', 'Profiles'],
+];
+
+const EXPIRATION_OPTIONS: Array<[string, string]> = [
+  ['', 'Never expires'],
+  ['1800', '30 minutes'],
+  ['3600', '1 hour'],
+  ['21600', '6 hours'],
+  ['43200', '12 hours'],
+  ['86400', '1 day'],
+  ['604800', '7 days'],
+];
+
+export const SettingsFiltersPanel: React.FC = () => {
+  const { client, bumpTimeline, announce } = useApp();
+  const [filters, setFilters] = useState<FilterV2[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [contexts, setContexts] = useState<Set<FilterContext>>(new Set(['home', 'public']));
+  const [action, setAction] = useState<FilterAction>('warn');
+  const [expiresIn, setExpiresIn] = useState('');
+  const [keywordsText, setKeywordsText] = useState('');
+  const [wholeWord, setWholeWord] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    setLoading(true);
+    try {
+      const list = await client.getFilters();
+      setFilters(list);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to load filters');
+    } finally {
+      setLoading(false);
+    }
+  }, [client, announce]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!client?.isAuthenticated) return null;
+
+  const openCreate = () => {
+    setEditingId(null);
+    setTitle('');
+    setContexts(new Set(['home', 'public']));
+    setAction('warn');
+    setExpiresIn('');
+    setKeywordsText('');
+    setWholeWord(true);
+    setFormOpen(true);
+  };
+
+  const openEdit = (f: FilterV2) => {
+    setEditingId(f.id);
+    setTitle(f.title);
+    setContexts(new Set(f.context));
+    setAction(f.filter_action);
+    setExpiresIn('');
+    setKeywordsText(f.keywords.map((k) => k.keyword).join('\n'));
+    setWholeWord(f.keywords[0]?.whole_word ?? true);
+    setFormOpen(true);
+  };
+
+  const toggleContext = (ctx: FilterContext) => {
+    setContexts((prev) => {
+      const next = new Set(prev);
+      if (next.has(ctx)) next.delete(ctx);
+      else next.add(ctx);
+      return next;
+    });
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || contexts.size === 0 || saving) return;
+    setSaving(true);
+    try {
+      const lines = Array.from(
+        new Set(
+          keywordsText
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean),
+        ),
+      );
+      if (editingId) {
+        const existing = filters.find((f) => f.id === editingId);
+        const existingByKw = new Map(
+          (existing?.keywords ?? []).map((k) => [k.keyword.toLowerCase(), k]),
+        );
+        const nextSet = new Set(lines.map((l) => l.toLowerCase()));
+        const keywords_attributes: Array<{
+          id?: string;
+          keyword?: string;
+          whole_word?: boolean;
+          _destroy?: boolean;
+        }> = [];
+        for (const k of existing?.keywords ?? []) {
+          if (!nextSet.has(k.keyword.toLowerCase())) {
+            keywords_attributes.push({ id: k.id, _destroy: true });
+          } else if (k.whole_word !== wholeWord) {
+            keywords_attributes.push({ id: k.id, keyword: k.keyword, whole_word: wholeWord });
+          }
+        }
+        for (const line of lines) {
+          if (!existingByKw.has(line.toLowerCase())) {
+            keywords_attributes.push({ keyword: line, whole_word: wholeWord });
+          }
+        }
+        const updated = await client.updateFilter(editingId, {
+          title: title.trim(),
+          context: Array.from(contexts),
+          filter_action: action,
+          expires_in: expiresIn ? Number(expiresIn) : undefined,
+          keywords_attributes,
+        });
+        setFilters((prev) => prev.map((f) => (f.id === editingId ? updated : f)));
+        announce(`Updated filter “${updated.title}”`);
+      } else {
+        const created = await client.createFilter({
+          title: title.trim(),
+          context: Array.from(contexts),
+          filter_action: action,
+          expires_in: expiresIn ? Number(expiresIn) : null,
+          keywords_attributes: lines.map((keyword) => ({ keyword, whole_word: wholeWord })),
+        });
+        setFilters((prev) => [created, ...prev]);
+        announce(`Created filter “${created.title}”`);
+      }
+      setFormOpen(false);
+      setEditingId(null);
+      bumpTimeline();
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to save filter');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (f: FilterV2) => {
+    if (!window.confirm(`Delete filter “${f.title}”?`)) return;
+    try {
+      await client.deleteFilter(f.id);
+      setFilters((prev) => prev.filter((item) => item.id !== f.id));
+      bumpTimeline();
+      announce(`Deleted filter “${f.title}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to delete filter');
+    }
+  };
+
+  return (
+    <section className="rail-section" style={{ marginTop: 0 }}>
+      <div className="rail-section-title">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Filter size={14} aria-hidden="true" />
+          Content Filters (API v2)
+        </span>
+        <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
+          <Plus size={13} aria-hidden="true" />
+          New Filter
+        </button>
+      </div>
+
+      {formOpen && (
+        <form onSubmit={handleSave} className="profile-note-box" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <strong style={{ fontSize: '0.88rem' }}>{editingId ? 'Edit filter' : 'Create content filter'}</strong>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Close filter form"
+              onClick={() => setFormOpen(false)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div>
+            <label htmlFor="flt-title" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+              Title
+            </label>
+            <input
+              id="flt-title"
+              type="text"
+              className="input"
+              required
+              placeholder="e.g. Spoilers, Politics"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div>
+              <label htmlFor="flt-action" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Action
+              </label>
+              <select
+                id="flt-action"
+                className="select"
+                value={action}
+                onChange={(e) => setAction(e.target.value as FilterAction)}
+              >
+                <option value="warn">Hide with warning</option>
+                <option value="blur">Blur media only</option>
+                <option value="hide">Hide completely</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="flt-expires" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Duration
+              </label>
+              <select
+                id="flt-expires"
+                className="select"
+                value={expiresIn}
+                onChange={(e) => setExpiresIn(e.target.value)}
+              >
+                {EXPIRATION_OPTIONS.map(([val, label]) => (
+                  <option key={val || 'never'} value={val}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>Apply in contexts</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              {ALL_CONTEXTS.map(([ctx, label]) => (
+                <label key={ctx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={contexts.has(ctx)}
+                    onChange={() => toggleContext(ctx)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="flt-keywords" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+              Keywords or phrases (one per line)
+            </label>
+            <textarea
+              id="flt-keywords"
+              className="textarea"
+              style={{ minHeight: 72 }}
+              placeholder={'spoiler\nseason finale'}
+              value={keywordsText}
+              onChange={(e) => setKeywordsText(e.target.value)}
+            />
+          </div>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
+            <input
+              type="checkbox"
+              checked={wholeWord}
+              onChange={(e) => setWholeWord(e.target.checked)}
+            />
+            Match whole words only
+          </label>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <button type="button" className="btn btn-sm" onClick={() => setFormOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={saving || !title.trim() || contexts.size === 0}
+            >
+              {saving ? 'Saving…' : 'Save filter'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading filters…</div>
+      ) : filters.length === 0 ? (
+        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+          No content filters configured yet.
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {filters.map((f) => (
+            <div key={f.id} className="profile-field-row" style={{ gap: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{f.title}</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Action: <strong>{f.filter_action}</strong> • Contexts: {f.context.join(', ')}
+                  {f.expires_at ? ` • Expires ${formatFullDate(f.expires_at)}` : ''}
+                </div>
+                {f.keywords.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                    {f.keywords.map((kw) => (
+                      <span key={kw.id} className="cap-chip">
+                        {kw.keyword}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label={`Edit filter ${f.title}`}
+                  onClick={() => openEdit(f)}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label={`Delete filter ${f.title}`}
+                  onClick={() => void handleDelete(f)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};

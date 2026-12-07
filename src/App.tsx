@@ -13,8 +13,11 @@ import { ExploreView } from './components/ExploreView';
 import { ListsView } from './components/ListsView';
 import { SettingsView } from './components/SettingsView';
 import { ComposerModal } from './components/ComposerModal';
+import { EditProfileModal } from './components/EditProfileModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MediaLightbox } from './components/MediaLightbox';
+import { ReportModal } from './components/ReportModal';
+import { ScheduledPostsModal } from './components/ScheduledPostsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 
 const SolisWorkspace: React.FC = () => {
@@ -39,6 +42,9 @@ const SolisWorkspace: React.FC = () => {
     setMobileMenuOpen,
     mobileSearchOpen,
     setMobileSearchOpen,
+    reportTarget,
+    editProfileOpen,
+    scheduledModalOpen,
     toast,
     liveMessage,
   } = useApp();
@@ -49,8 +55,8 @@ const SolisWorkspace: React.FC = () => {
       if (e.key === 'Escape') {
         if (lightbox) {
           closeLightbox();
-        } else if (composer.open) {
-          // Handled inside ComposerModal so unsaved draft confirmation runs
+        } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
+          // Handled inside respective modal
           return;
         } else if (shortcutsOpen) {
           setShortcutsOpen(false);
@@ -98,6 +104,9 @@ const SolisWorkspace: React.FC = () => {
     setMobileSearchOpen,
     inspector,
     closeInspector,
+    reportTarget,
+    editProfileOpen,
+    scheduledModalOpen,
   ]);
 
   if (!activeSession) {
@@ -273,6 +282,9 @@ const SolisWorkspace: React.FC = () => {
       </nav>
 
       <ComposerModal />
+      <EditProfileModal />
+      <ReportModal />
+      <ScheduledPostsModal />
       <MediaLightbox />
       <ShortcutsModal />
       {authModalOpen && <AuthScreen isModal />}

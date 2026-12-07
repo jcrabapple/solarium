@@ -1,44 +1,127 @@
-import React, { useEffect, useState } from 'react';
-import { Accessibility, Palette, Save, ShieldCheck } from 'lucide-react';
-import type { QuoteApprovalPolicy } from '../api/types';
-import { useApp, type AccentName, type FontScale, type ThemeMode } from '../state/AppContext';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Accessibility,
+  Bell,
+  CalendarClock,
+  Download,
+  ExternalLink,
+  Palette,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Sliders,
+  Upload,
+  UserCog,
+} from 'lucide-react';
+import type { QuoteApprovalPolicy, Visibility } from '../api/types';
+import {
+  useApp,
+  type AccentName,
+  type DefaultNotifTab,
+  type FontScale,
+  type NewPostsBehavior,
+  type ThemeMode,
+  type TimeFormatMode,
+} from '../state/AppContext';
+import { SettingsFiltersPanel } from './SettingsFiltersPanel';
+import { SettingsModerationPanel } from './SettingsModerationPanel';
+
+type SettingsTab = 'preferences' | 'account' | 'filters' | 'moderation';
 
 export const SettingsView: React.FC = () => {
-  const { client, currentAccount, capabilities, prefs, updatePrefs, refreshSidebarData, announce } = useApp();
+  const {
+    client,
+    activeSession,
+    currentAccount,
+    syncCurrentAccount,
+    serverPreferences,
+    capabilities,
+    prefs,
+    updatePrefs,
+    hasServerPrefOverride,
+    setServerPrefOverrideEnabled,
+    exportPrefsJson,
+    importPrefsJson,
+    resetPrefs,
+    setEditProfileOpen,
+    setScheduledModalOpen,
+    announce,
+  } = useApp();
 
-  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
-    currentAccount?.source?.quote_policy ?? 'public',
+  const [tab, setTab] = useState<SettingsTab>('preferences');
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const [defaultPrivacy, setDefaultPrivacy] = useState<Visibility>(
+    (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
+      currentAccount?.source?.privacy ??
+      'public',
   );
-  const [spoilerField, setSpoilerField] = useState(currentAccount?.source?.spoiler_field ?? '');
-  const [allowRelays, setAllowRelays] = useState(currentAccount?.source?.allow_relays ?? true);
+  const [defaultSensitive, setDefaultSensitive] = useState<boolean>(
+    Boolean(serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive),
+  );
+  const [defaultLanguage, setDefaultLanguage] = useState<string>(
+    String(serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? ''),
+  );
+  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
+    (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
+      currentAccount?.source?.quote_policy ??
+      'public',
+  );
+  const [locked, setLocked] = useState(Boolean(currentAccount?.locked));
+  const [discoverable, setDiscoverable] = useState(
+    currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true,
+  );
+  const [indexable, setIndexable] = useState(
+    currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true,
+  );
+  const [hideCollections, setHideCollections] = useState(
+    Boolean(currentAccount?.source?.hide_collections),
+  );
   const [saving, setSaving] = useState(false);
 
-  // Re-sync when credentials finish loading or the active account changes
+  // Re-sync when credentials or server preferences load/change
   useEffect(() => {
-    setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
-    setSpoilerField(currentAccount?.source?.spoiler_field ?? '');
-    setAllowRelays(currentAccount?.source?.allow_relays ?? true);
-  }, [
-    currentAccount?.id,
-    currentAccount?.source?.quote_policy,
-    currentAccount?.source?.spoiler_field,
-    currentAccount?.source?.allow_relays,
-  ]);
+    setDefaultPrivacy(
+      (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
+        currentAccount?.source?.privacy ??
+        'public',
+    );
+    setDefaultSensitive(
+      Boolean(serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive),
+    );
+    setDefaultLanguage(
+      String(serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? ''),
+    );
+    setQuotePolicy(
+      (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
+        currentAccount?.source?.quote_policy ??
+        'public',
+    );
+    setLocked(Boolean(currentAccount?.locked));
+    setDiscoverable(currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true);
+    setIndexable(currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true);
+    setHideCollections(Boolean(currentAccount?.source?.hide_collections));
+  }, [currentAccount, serverPreferences]);
 
   const handleSaveServerPrefs = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!client?.isAuthenticated) return;
     setSaving(true);
     try {
-      await client.updateCredentials({
+      const updated = await client.updateCredentials({
+        locked,
+        discoverable,
+        indexable,
+        hide_collections: hideCollections,
         source: {
+          privacy: defaultPrivacy,
+          sensitive: defaultSensitive,
+          language: defaultLanguage.trim(),
           quote_policy: quotePolicy,
-          spoiler_field: capabilities.isMastodon5 ? spoilerField : undefined,
-          allow_relays: capabilities.relayControls ? allowRelays : undefined,
         },
       });
-      await refreshSidebarData();
-      announce('Saved Mastodon 5.0 account preferences');
+      syncCurrentAccount(updated);
+      announce('Saved account preferences');
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to save server preferences');
     } finally {
@@ -46,193 +129,651 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const handleExportPrefs = () => {
+    const json = exportPrefsJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'solis-preferences.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    announce('Exported preferences JSON');
+  };
+
+  const handleImportPrefs = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importPrefsJson(text);
+      announce('Imported preferences');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Invalid preferences file');
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
+  const authed = Boolean(client?.isAuthenticated);
+  const tabs: Array<[SettingsTab, string]> = [
+    ['preferences', 'Preferences'],
+    ...(authed
+      ? ([
+          ['account', 'Account & Defaults'],
+          ['filters', 'Filters'],
+          ['moderation', 'Moderation'],
+        ] as Array<[SettingsTab, string]>)
+      : []),
+  ];
+
+  const serverOrigin =
+    activeSession?.instance && activeSession.mode !== 'demo'
+      ? `https://${activeSession.instance}`
+      : null;
+
   return (
     <div>
       <header className="center-header">
         <div>
           <h1 className="center-header-title">Settings &amp; Accessibility</h1>
-          <div className="center-header-subtitle">Personalize reading comfort, themes, and Mastodon 5.0 controls</div>
+          <div className="center-header-subtitle">
+            Personalize reading comfort, account defaults, filters, and safety
+          </div>
         </div>
       </header>
 
-      <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 22 }}>
-        {/* Appearance */}
-        <section className="rail-section" style={{ marginTop: 0 }}>
-          <h2 className="rail-section-title">
-            <span>Appearance</span>
-            <Palette size={14} aria-hidden="true" />
-          </h2>
+      <div className="tabs-bar" role="tablist" aria-label="Settings sections">
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            id={`settings-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`settings-panel-${id}`}
+            className="tab-btn"
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Theme</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {(
-                [
-                  ['dark', 'Deep Ink Dark'],
-                  ['light', 'Warm Paper Light'],
-                  ['high-contrast', 'High Contrast (AAA)'],
-                  ['system', 'Match System'],
-                ] as Array<[ThemeMode, string]>
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`btn btn-sm ${prefs.theme === mode ? 'btn-primary' : ''}`}
-                  aria-pressed={prefs.theme === mode}
-                  onClick={() => updatePrefs({ theme: mode })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+      <div
+        id={`settings-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`settings-tab-${tab}`}
+        style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 22 }}
+      >
+        {tab === 'preferences' && (
+          <>
+            {/* Appearance */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Appearance</span>
+                <Palette size={14} aria-hidden="true" />
+              </h2>
 
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Accent color</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {(['terracotta', 'indigo', 'forest', 'plum', 'amber'] as AccentName[]).map((accent) => (
-                <button
-                  key={accent}
-                  type="button"
-                  className={`btn btn-sm ${prefs.accent === accent ? 'btn-primary' : ''}`}
-                  aria-pressed={prefs.accent === accent}
-                  style={{ textTransform: 'capitalize' }}
-                  onClick={() => updatePrefs({ accent })}
-                >
-                  {accent}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Typography scale</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {(
-                [
-                  ['sm', 'Compact'],
-                  ['md', 'Standard'],
-                  ['lg', 'Large / Comfortable'],
-                ] as Array<[FontScale, string]>
-              ).map(([scale, label]) => (
-                <button
-                  key={scale}
-                  type="button"
-                  className={`btn btn-sm ${prefs.fontScale === scale ? 'btn-primary' : ''}`}
-                  aria-pressed={prefs.fontScale === scale}
-                  onClick={() => updatePrefs({ fontScale: scale })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Accessibility */}
-        <section className="rail-section" style={{ marginTop: 0 }}>
-          <h2 className="rail-section-title">
-            <span>Accessibility &amp; Reading Comfort</span>
-            <Accessibility size={14} aria-hidden="true" />
-          </h2>
-
-          <div className="toggle-row">
-            <label htmlFor="pref-motion">Reduce motion and transitions</label>
-            <button
-              id="pref-motion"
-              type="button"
-              role="switch"
-              aria-checked={prefs.reduceMotion}
-              className="switch-btn"
-              onClick={() => updatePrefs({ reduceMotion: !prefs.reduceMotion })}
-            />
-          </div>
-          <div className="toggle-row">
-            <label htmlFor="pref-alt">Remind me when images are missing ALT text</label>
-            <button
-              id="pref-alt"
-              type="button"
-              role="switch"
-              aria-checked={prefs.requireAltReminder}
-              className="switch-btn"
-              onClick={() => updatePrefs({ requireAltReminder: !prefs.requireAltReminder })}
-            />
-          </div>
-          <div className="toggle-row">
-            <label htmlFor="pref-cw">Automatically expand content warnings</label>
-            <button
-              id="pref-cw"
-              type="button"
-              role="switch"
-              aria-checked={prefs.autoExpandCW}
-              className="switch-btn"
-              onClick={() => updatePrefs({ autoExpandCW: !prefs.autoExpandCW })}
-            />
-          </div>
-        </section>
-
-        {/* Mastodon 5.0 Account Controls */}
-        {client?.isAuthenticated && (
-          <form onSubmit={handleSaveServerPrefs} className="rail-section" style={{ marginTop: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 className="rail-section-title">
-              <span>Mastodon 5.0 Account Controls (API v{capabilities.apiVersion})</span>
-              <ShieldCheck size={14} aria-hidden="true" />
-            </h2>
-
-            <div>
-              <label htmlFor="set-quote-policy" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 4 }}>
-                Default Quote Post approval policy (FEP-044f)
-              </label>
-              <select
-                id="set-quote-policy"
-                className="select"
-                value={quotePolicy}
-                onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
-              >
-                <option value="public">Anyone can quote my public posts</option>
-                <option value="followers">Only followers can quote</option>
-                <option value="nobody">No one can quote</option>
-              </select>
-            </div>
-
-            {capabilities.isMastodon5 && (
-              <div>
-                <label htmlFor="set-spoiler-field" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 4 }}>
-                  Default profile content-warning field (<code>source[spoiler_field]</code>)
-                </label>
-                <input
-                  id="set-spoiler-field"
-                  type="text"
-                  className="input"
-                  placeholder="Optional default spoiler/CW label"
-                  value={spoilerField}
-                  onChange={(e) => setSpoilerField(e.target.value)}
-                />
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Theme</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['dark', 'Deep Ink Dark'],
+                      ['light', 'Warm Paper Light'],
+                      ['high-contrast', 'High Contrast (AAA)'],
+                      ['system', 'Match System'],
+                    ] as Array<[ThemeMode, string]>
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`btn btn-sm ${prefs.theme === mode ? 'btn-primary' : ''}`}
+                      aria-pressed={prefs.theme === mode}
+                      onClick={() => updatePrefs({ theme: mode })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            )}
 
-            {capabilities.relayControls && (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Accent color</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(['terracotta', 'indigo', 'forest', 'plum', 'amber'] as AccentName[]).map((accent) => (
+                    <button
+                      key={accent}
+                      type="button"
+                      className={`btn btn-sm ${prefs.accent === accent ? 'btn-primary' : ''}`}
+                      aria-pressed={prefs.accent === accent}
+                      style={{ textTransform: 'capitalize' }}
+                      onClick={() => updatePrefs({ accent })}
+                    >
+                      {accent}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Typography scale</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {(
+                    [
+                      ['sm', 'Compact'],
+                      ['md', 'Standard'],
+                      ['lg', 'Large / Comfortable'],
+                    ] as Array<[FontScale, string]>
+                  ).map(([scale, label]) => (
+                    <button
+                      key={scale}
+                      type="button"
+                      className={`btn btn-sm ${prefs.fontScale === scale ? 'btn-primary' : ''}`}
+                      aria-pressed={prefs.fontScale === scale}
+                      onClick={() => updatePrefs({ fontScale: scale })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* Accessibility & Reading */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Accessibility &amp; Reading</span>
+                <Accessibility size={14} aria-hidden="true" />
+              </h2>
+
               <div className="toggle-row">
-                <label htmlFor="set-relays">Allow sharing public posts with server relays (Mastodon 5.0)</label>
+                <label htmlFor="pref-os-motion">Follow OS reduced-motion setting</label>
                 <button
-                  id="set-relays"
+                  id="pref-os-motion"
                   type="button"
                   role="switch"
-                  aria-checked={allowRelays}
+                  aria-checked={prefs.followSystemMotion}
                   className="switch-btn"
-                  onClick={() => setAllowRelays((v) => !v)}
+                  onClick={() => updatePrefs({ followSystemMotion: !prefs.followSystemMotion })}
                 />
               </div>
-            )}
+              <div className="toggle-row">
+                <label htmlFor="pref-motion">Always reduce motion and transitions</label>
+                <button
+                  id="pref-motion"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.reduceMotion}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ reduceMotion: !prefs.reduceMotion })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-alt">Remind me when images are missing ALT text</label>
+                <button
+                  id="pref-alt"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.requireAltReminder}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ requireAltReminder: !prefs.requireAltReminder })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-always-alt">Always show ALT text captions under media</label>
+                <button
+                  id="pref-always-alt"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.alwaysShowAltText}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ alwaysShowAltText: !prefs.alwaysShowAltText })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-cw">Automatically expand content warnings</label>
+                <button
+                  id="pref-cw"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.autoExpandCW}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ autoExpandCW: !prefs.autoExpandCW })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-confirm-boost">Confirm before boosting a post</label>
+                <button
+                  id="pref-confirm-boost"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.confirmBeforeBoost}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ confirmBeforeBoost: !prefs.confirmBeforeBoost })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-autoplay-gifs">Autoplay animated GIFs</label>
+                <button
+                  id="pref-autoplay-gifs"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.autoplayGifs}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ autoplayGifs: !prefs.autoplayGifs })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-infinite-scroll">Infinite scroll on timelines</label>
+                <button
+                  id="pref-infinite-scroll"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.infiniteScroll}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ infiniteScroll: !prefs.infiniteScroll })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-streaming">Live timeline &amp; notification streaming</label>
+                <button
+                  id="pref-streaming"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.streamingEnabled}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ streamingEnabled: !prefs.streamingEnabled })}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-always-translate">Always offer Translate button (even for untagged posts)</label>
+                <button
+                  id="pref-always-translate"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.alwaysOfferTranslate}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ alwaysOfferTranslate: !prefs.alwaysOfferTranslate })}
+                />
+              </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                <Save size={14} aria-hidden="true" />
-                {saving ? 'Saving…' : 'Save server preferences'}
-              </button>
-            </div>
-          </form>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+                <div>
+                  <label htmlFor="pref-boost-vis" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default boost visibility
+                  </label>
+                  <select
+                    id="pref-boost-vis"
+                    className="select"
+                    value={prefs.defaultBoostVisibility}
+                    onChange={(e) => updatePrefs({ defaultBoostVisibility: e.target.value as Visibility })}
+                  >
+                    <option value="public">Public</option>
+                    <option value="unlisted">Quiet public (Unlisted)</option>
+                    <option value="private">Followers only</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="pref-time-format" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Timestamp format
+                  </label>
+                  <select
+                    id="pref-time-format"
+                    className="select"
+                    value={prefs.timeFormat}
+                    onChange={(e) => updatePrefs({ timeFormat: e.target.value as TimeFormatMode })}
+                  >
+                    <option value="relative">Relative (5m, 2h)</option>
+                    <option value="24h">Absolute 24-hour</option>
+                    <option value="12h">Absolute 12-hour</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="pref-new-posts" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    New streamed posts
+                  </label>
+                  <select
+                    id="pref-new-posts"
+                    className="select"
+                    value={prefs.newPostsBehavior}
+                    onChange={(e) => updatePrefs({ newPostsBehavior: e.target.value as NewPostsBehavior })}
+                  >
+                    <option value="bar">Show “New posts” bar</option>
+                    <option value="auto">Insert automatically</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="pref-translate-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Translation target language
+                  </label>
+                  <input
+                    id="pref-translate-lang"
+                    type="text"
+                    className="input"
+                    placeholder="Auto (account/browser)"
+                    maxLength={8}
+                    value={prefs.translationTargetLang}
+                    onChange={(e) => updatePrefs({ translationTargetLang: e.target.value })}
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Notifications & Muting Defaults */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Notifications &amp; Muting Defaults</span>
+                <Bell size={14} aria-hidden="true" />
+              </h2>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                <div>
+                  <label htmlFor="pref-notif-tab" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default Notifications tab
+                  </label>
+                  <select
+                    id="pref-notif-tab"
+                    className="select"
+                    value={prefs.defaultNotifTab}
+                    onChange={(e) => updatePrefs({ defaultNotifTab: e.target.value as DefaultNotifTab })}
+                  >
+                    <option value="all">All</option>
+                    <option value="mentions">Mentions</option>
+                    <option value="quotes">Quotes</option>
+                    <option value="requests">Requests</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="pref-mute-dur" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default mute duration
+                  </label>
+                  <select
+                    id="pref-mute-dur"
+                    className="select"
+                    value={prefs.defaultMuteDuration}
+                    onChange={(e) => updatePrefs({ defaultMuteDuration: Number(e.target.value) })}
+                  >
+                    <option value={0}>Indefinitely</option>
+                    <option value={1800}>30 minutes</option>
+                    <option value={3600}>1 hour</option>
+                    <option value={21600}>6 hours</option>
+                    <option value={86400}>24 hours</option>
+                    <option value={604800}>7 days</option>
+                  </select>
+                </div>
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-mute-notifs">Mute notifications from muted accounts by default</label>
+                <button
+                  id="pref-mute-notifs"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.defaultMuteNotifications}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ defaultMuteNotifications: !prefs.defaultMuteNotifications })}
+                />
+              </div>
+            </section>
+
+            {/* Per-Server Overrides & Backup */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Preferences Backup &amp; Per-Server Scope</span>
+                <Sliders size={14} aria-hidden="true" />
+              </h2>
+              {activeSession?.instance && (
+                <div className="toggle-row" style={{ marginBottom: 12 }}>
+                  <label htmlFor="pref-server-override">
+                    Use separate preference overrides for <strong>{activeSession.instance}</strong>
+                  </label>
+                  <button
+                    id="pref-server-override"
+                    type="button"
+                    role="switch"
+                    aria-checked={hasServerPrefOverride}
+                    className="switch-btn"
+                    onClick={() => {
+                      const next = !hasServerPrefOverride;
+                      setServerPrefOverrideEnabled(next);
+                      announce(
+                        next
+                          ? `Enabled per-server preferences for ${activeSession.instance}`
+                          : `Reverted ${activeSession.instance} to global preferences`,
+                      );
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-sm" onClick={handleExportPrefs}>
+                  <Download size={14} aria-hidden="true" />
+                  Export JSON
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => void handleImportPrefs(e.target.files)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  <Upload size={14} aria-hidden="true" />
+                  Import JSON
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: 'var(--danger-color)', marginLeft: 'auto' }}
+                  onClick={() => {
+                    if (!window.confirm('Reset all Solis preferences to defaults?')) return;
+                    resetPrefs();
+                    announce('Preferences reset to defaults');
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  Reset defaults
+                </button>
+              </div>
+            </section>
+          </>
         )}
+
+        {tab === 'account' && authed && (
+          <>
+            {/* Quick Profile & Scheduled Shortcuts */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Profile &amp; Queue</span>
+                <UserCog size={14} aria-hidden="true" />
+              </h2>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setEditProfileOpen(true)}
+                >
+                  <UserCog size={14} aria-hidden="true" />
+                  Edit profile &amp; fields
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setScheduledModalOpen(true)}
+                >
+                  <CalendarClock size={14} aria-hidden="true" />
+                  Manage scheduled posts
+                </button>
+              </div>
+            </section>
+
+            {/* Server-Synced Account & Posting Defaults */}
+            <form
+              onSubmit={handleSaveServerPrefs}
+              className="rail-section"
+              style={{ marginTop: 0, display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
+              <h2 className="rail-section-title">
+                <span>Posting &amp; Account Controls (API v{capabilities.apiVersion})</span>
+                <ShieldCheck size={14} aria-hidden="true" />
+              </h2>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label htmlFor="set-default-privacy" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default post privacy
+                  </label>
+                  <select
+                    id="set-default-privacy"
+                    className="select"
+                    value={defaultPrivacy}
+                    onChange={(e) => setDefaultPrivacy(e.target.value as Visibility)}
+                  >
+                    <option value="public">Public</option>
+                    <option value="unlisted">Quiet public (Unlisted)</option>
+                    <option value="private">Followers only</option>
+                    <option value="direct">Mentioned only</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="set-default-lang" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default post language
+                  </label>
+                  <input
+                    id="set-default-lang"
+                    type="text"
+                    className="input"
+                    placeholder="e.g. en"
+                    maxLength={8}
+                    value={defaultLanguage}
+                    onChange={(e) => setDefaultLanguage(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="set-quote-policy" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+                  Default Quote Post approval policy (FEP-044f)
+                </label>
+                <select
+                  id="set-quote-policy"
+                  className="select"
+                  value={quotePolicy}
+                  onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                >
+                  <option value="public">Anyone can quote my public posts</option>
+                  <option value="followers">Only followers can quote</option>
+                  <option value="nobody">No one can quote</option>
+                </select>
+              </div>
+
+              <div className="toggle-row">
+                <label htmlFor="set-sensitive">Always mark media as sensitive</label>
+                <button
+                  id="set-sensitive"
+                  type="button"
+                  role="switch"
+                  aria-checked={defaultSensitive}
+                  className="switch-btn"
+                  onClick={() => setDefaultSensitive((v) => !v)}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="set-locked">Require follow approvals (locked account)</label>
+                <button
+                  id="set-locked"
+                  type="button"
+                  role="switch"
+                  aria-checked={locked}
+                  className="switch-btn"
+                  onClick={() => setLocked((v) => !v)}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="set-discoverable">List account in server profile directory</label>
+                <button
+                  id="set-discoverable"
+                  type="button"
+                  role="switch"
+                  aria-checked={discoverable}
+                  className="switch-btn"
+                  onClick={() => setDiscoverable((v) => !v)}
+                />
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="set-indexable">Allow search engines to index public posts</label>
+                <button
+                  id="set-indexable"
+                  type="button"
+                  role="switch"
+                  aria-checked={indexable}
+                  className="switch-btn"
+                  onClick={() => setIndexable((v) => !v)}
+                />
+              </div>
+              {capabilities.collections && (
+                <div className="toggle-row">
+                  <label htmlFor="set-hide-collections">Hide collections from profile</label>
+                  <button
+                    id="set-hide-collections"
+                    type="button"
+                    role="switch"
+                    aria-checked={hideCollections}
+                    className="switch-btn"
+                    onClick={() => setHideCollections((v) => !v)}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                  <Save size={14} aria-hidden="true" />
+                  {saving ? 'Saving…' : 'Save server preferences'}
+                </button>
+              </div>
+            </form>
+
+            {serverOrigin && (
+              <section className="rail-section" style={{ marginTop: 0 }}>
+                <h2 className="rail-section-title">
+                  <span>Server-Hosted Account Pages</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </h2>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {[
+                    ['/oauth/authorized_applications', 'Authorized apps'],
+                    ['/settings/export', 'Export data'],
+                    ['/settings/import', 'Import lists & follows'],
+                    ['/settings/delete', 'Delete account'],
+                  ].map(([path, label]) => (
+                    <a
+                      key={path}
+                      href={`${serverOrigin}${path}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm"
+                    >
+                      {label}
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {tab === 'filters' && authed && <SettingsFiltersPanel />}
+        {tab === 'moderation' && authed && <SettingsModerationPanel />}
       </div>
     </div>
   );

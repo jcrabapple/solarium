@@ -11,6 +11,7 @@ import {
   CloudDownload,
   Copy,
   ExternalLink,
+  Flag,
   FolderHeart,
   GitBranch,
   Globe,
@@ -20,8 +21,10 @@ import {
   Maximize2,
   MessageCircle,
   RefreshCw,
+  Search,
   ShieldBan,
   UserCheck,
+  UserMinus,
   UserPlus,
   VolumeX,
   X,
@@ -47,12 +50,15 @@ export const ContextualInspector: React.FC = () => {
   const {
     client,
     currentAccount,
+    prefs,
     inspector,
     inspectorHistory,
     backInspector,
     closeInspector,
     openInspector,
     openComposer,
+    openReportModal,
+    refreshSidebarData,
     timelineVersion,
     bumpTimeline,
     navigate,
@@ -82,6 +88,9 @@ export const ContextualInspector: React.FC = () => {
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
+  const [colSearch, setColSearch] = useState('');
+  const [colSearchResults, setColSearchResults] = useState<Account[]>([]);
+  const [colBusy, setColBusy] = useState(false);
 
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
   const flashTimerRef = useRef<number | null>(null);
@@ -384,7 +393,16 @@ export const ContextualInspector: React.FC = () => {
   const handleToggleMute = async () => {
     if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
     try {
-      const next = await client.muteAccount(profileAcc.id, !profileRel.muting);
+      const next = await client.muteAccount(
+        profileAcc.id,
+        !profileRel.muting,
+        !profileRel.muting
+          ? {
+              notifications: prefs.defaultMuteNotifications,
+              duration: prefs.defaultMuteDuration,
+            }
+          : undefined,
+      );
       setProfileRel(next);
       bumpTimeline();
       announce(next.muting ? `Muted @${profileAcc.acct}` : `Unmuted @${profileAcc.acct}`);
@@ -991,6 +1009,15 @@ export const ContextualInspector: React.FC = () => {
                     >
                       <ShieldBan size={14} aria-hidden="true" />
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon profile-util-icon"
+                      title={`Report @${profileAcc.acct}`}
+                      aria-label={`Report @${profileAcc.username}`}
+                      onClick={() => openReportModal({ account: profileAcc })}
+                    >
+                      <Flag size={14} aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               )}
@@ -1048,49 +1075,194 @@ export const ContextualInspector: React.FC = () => {
               </div>
             ))}
           </div>
-        ) : inspector.kind === 'collection' && collectionDetail ? (
-          <div style={{ padding: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <FolderHeart size={18} color="var(--accent)" aria-hidden="true" />
-              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{collectionDetail.collection.name}</h3>
-            </div>
-            {collectionDetail.collection.description && (
-              <p style={{ margin: '0 0 12px', fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                {collectionDetail.collection.description}
-              </p>
-            )}
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-              {collectionDetail.accounts.length} curated accounts
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {collectionDetail.accounts.map((acc) => (
-                <button
-                  key={acc.id}
-                  type="button"
-                  onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: 10,
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-canvas)',
-                    textAlign: 'left',
-                  }}
-                >
-                  <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                      <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
+        ) : inspector.kind === 'collection' && collectionDetail ? (() => {
+          const col = collectionDetail.collection;
+          const ownerId = col.account_id ?? col.account?.id;
+          const isOwner = Boolean(client?.isAuthenticated && currentAccount?.id && ownerId === currentAccount.id);
+          const accMap = new Map(collectionDetail.accounts.map((a) => [a.id, a]));
+          const items = col.items ?? [];
+          const entries = items.length > 0
+            ? items
+                .map((item) => ({
+                  item,
+                  account: item.account_id ? accMap.get(item.account_id) ?? null : null,
+                }))
+                .filter((entry): entry is { item: NonNullable<typeof entry.item>; account: Account } => Boolean(entry.account))
+            : collectionDetail.accounts
+                .filter((a) => a.id !== ownerId)
+                .map((account) => ({ item: null, account }));
+          const myItem = currentAccount?.id
+            ? items.find((i) => i.account_id === currentAccount.id)
+            : undefined;
+
+          const reloadCollection = async () => {
+            const refreshed = await client!.getCollection(col.id);
+            setCollectionDetail(refreshed);
+            await refreshSidebarData();
+          };
+
+          return (
+            <div style={{ padding: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <FolderHeart size={18} color="var(--accent)" aria-hidden="true" />
+                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{col.name}</h3>
+              </div>
+              {col.description && (
+                <p style={{ margin: '0 0 12px', fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                  {col.description}
+                </p>
+              )}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+                <span>{entries.length} curated accounts</span>
+                {myItem && !isOwner && client?.isAuthenticated && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={colBusy}
+                    onClick={async () => {
+                      if (!window.confirm(`Leave collection “${col.name}”?`)) return;
+                      setColBusy(true);
+                      try {
+                        await client.revokeCollectionItem(col.id, myItem.id);
+                        await reloadCollection();
+                        announce(`Left collection “${col.name}”`);
+                      } catch (err) {
+                        announce(err instanceof Error ? err.message : 'Failed to leave collection');
+                      } finally {
+                        setColBusy(false);
+                      }
+                    }}
+                  >
+                    Leave collection
+                  </button>
+                )}
+              </div>
+
+              {isOwner && (
+                <div style={{ marginBottom: 12 }}>
+                  <div className="search-box">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="input"
+                      placeholder="Invite account to collection…"
+                      aria-label="Invite account to collection"
+                      value={colSearch}
+                      onChange={async (e) => {
+                        const q = e.target.value;
+                        setColSearch(q);
+                        if (!client || !q.trim()) {
+                          setColSearchResults([]);
+                          return;
+                        }
+                        const found = await client.searchAccounts(q, { limit: 5 });
+                        setColSearchResults(found);
+                      }}
+                    />
                   </div>
-                </button>
-              ))}
+                  {colSearchResults.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+                      {colSearchResults
+                        .filter((r) => !entries.some((en) => en.account.id === r.id))
+                        .map((acc) => (
+                          <div key={acc.id} className="profile-field-row" style={{ padding: '6px 8px' }}>
+                            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>@{acc.acct}</span>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={colBusy}
+                              onClick={async () => {
+                                if (!client) return;
+                                setColBusy(true);
+                                try {
+                                  await client.addCollectionItem(col.id, acc.id);
+                                  setColSearch('');
+                                  setColSearchResults([]);
+                                  await reloadCollection();
+                                  announce(`Invited @${acc.username} to “${col.name}”`);
+                                } catch (err) {
+                                  announce(err instanceof Error ? err.message : 'Could not add member');
+                                } finally {
+                                  setColBusy(false);
+                                }
+                              }}
+                            >
+                              <UserPlus size={12} aria-hidden="true" />
+                              Invite
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {entries.map(({ item, account: acc }) => (
+                  <div
+                    key={item?.id ?? acc.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-canvas)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flex: 1,
+                        minWidth: 0,
+                        padding: 0,
+                        textAlign: 'left',
+                      }}
+                    >
+                      <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                          {item?.state === 'pending' && <span className="cap-chip">Pending</span>}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
+                      </div>
+                    </button>
+                    {isOwner && item && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        disabled={colBusy}
+                        aria-label={`Remove @${acc.username} from ${col.name}`}
+                        title={`Remove @${acc.username}`}
+                        onClick={async () => {
+                          if (!client) return;
+                          setColBusy(true);
+                          try {
+                            await client.removeCollectionItem(col.id, item.id);
+                            await reloadCollection();
+                            announce(`Removed @${acc.username} from “${col.name}”`);
+                          } catch (err) {
+                            announce(err instanceof Error ? err.message : 'Could not remove member');
+                          } finally {
+                            setColBusy(false);
+                          }
+                        }}
+                      >
+                        <UserMinus size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ) : null}
+          );
+        })() : null}
       </div>
     </section>
   );

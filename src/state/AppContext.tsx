@@ -4,7 +4,9 @@ import {
   completeMastodonOAuth,
   normalizeInstanceHost,
   RestMastodonClient,
+  revokeMastodonOAuthToken,
   type IMastodonClient,
+  type StreamEventType,
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
 import { DemoMastodonClient } from '../api/mockClient';
@@ -21,12 +23,16 @@ import type {
   MediaAttachment,
   QuoteApprovalPolicy,
   Status,
+  UserAccountPreferences,
   Visibility,
 } from '../api/types';
 
 export type ThemeMode = 'system' | 'light' | 'dark' | 'high-contrast';
 export type AccentName = 'terracotta' | 'indigo' | 'forest' | 'plum' | 'amber';
 export type FontScale = 'sm' | 'md' | 'lg';
+export type TimeFormatMode = 'relative' | '24h' | '12h';
+export type NewPostsBehavior = 'bar' | 'auto';
+export type DefaultNotifTab = 'all' | 'mentions' | 'quotes' | 'requests';
 
 export interface UserPreferences {
   theme: ThemeMode;
@@ -37,8 +43,22 @@ export interface UserPreferences {
   hideReplies: boolean;
   onlyMedia: boolean;
   reduceMotion: boolean;
+  followSystemMotion: boolean;
   requireAltReminder: boolean;
+  alwaysShowAltText: boolean;
   autoExpandCW: boolean;
+  confirmBeforeBoost: boolean;
+  defaultBoostVisibility: Visibility;
+  translationTargetLang: string;
+  alwaysOfferTranslate: boolean;
+  timeFormat: TimeFormatMode;
+  streamingEnabled: boolean;
+  newPostsBehavior: NewPostsBehavior;
+  infiniteScroll: boolean;
+  autoplayGifs: boolean;
+  defaultNotifTab: DefaultNotifTab;
+  defaultMuteDuration: number;
+  defaultMuteNotifications: boolean;
 }
 
 export type RouteState =
@@ -82,8 +102,13 @@ export interface ComposerState {
 }
 
 export interface StreamEvent {
-  type: 'update' | 'notification' | 'delete' | 'status.update';
+  type: StreamEventType;
   payload: unknown;
+}
+
+export interface ReportTarget {
+  account: Account;
+  status?: Status;
 }
 
 export interface MentionCandidate {
@@ -106,13 +131,31 @@ const DEFAULT_PREFS: UserPreferences = {
   hideReplies: false,
   onlyMedia: false,
   reduceMotion: false,
+  followSystemMotion: true,
   requireAltReminder: true,
+  alwaysShowAltText: false,
   autoExpandCW: false,
+  confirmBeforeBoost: false,
+  defaultBoostVisibility: 'public',
+  translationTargetLang: '',
+  alwaysOfferTranslate: false,
+  timeFormat: 'relative',
+  streamingEnabled: true,
+  newPostsBehavior: 'bar',
+  infiniteScroll: false,
+  autoplayGifs: true,
+  defaultNotifTab: 'all',
+  defaultMuteDuration: 0,
+  defaultMuteNotifications: true,
 };
 
 const SESSIONS_KEY = 'solis:sessions:v1';
 const ACTIVE_SESSION_KEY = 'solis:active-session:v1';
 const PREFS_KEY = 'solis:prefs:v1';
+
+function serverPrefsKey(instance: string): string {
+  return `solis:prefs:server:${instance}`;
+}
 
 interface AppContextValue {
   sessions: AuthSession[];
@@ -121,6 +164,8 @@ interface AppContextValue {
   instanceInfo: InstanceV2 | null;
   capabilities: MastodonCapabilities;
   currentAccount: CredentialAccount | null;
+  syncCurrentAccount: (acc: CredentialAccount) => void;
+  serverPreferences: UserAccountPreferences | null;
   lists: List[];
   collections: Collection[];
   customEmojis: CustomEmoji[];
@@ -131,6 +176,11 @@ interface AppContextValue {
   markNotificationsRead: (latestId?: string) => void;
   prefs: UserPreferences;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
+  hasServerPrefOverride: boolean;
+  setServerPrefOverrideEnabled: (enabled: boolean) => void;
+  exportPrefsJson: () => string;
+  importPrefsJson: (raw: string) => void;
+  resetPrefs: () => void;
 
   route: RouteState;
   navigate: (next: RouteState) => void;
@@ -161,6 +211,13 @@ interface AppContextValue {
   setMobileMenuOpen: (open: boolean) => void;
   mobileSearchOpen: boolean;
   setMobileSearchOpen: (open: boolean) => void;
+  reportTarget: ReportTarget | null;
+  openReportModal: (target: ReportTarget) => void;
+  closeReportModal: () => void;
+  editProfileOpen: boolean;
+  setEditProfileOpen: (open: boolean) => void;
+  scheduledModalOpen: boolean;
+  setScheduledModalOpen: (open: boolean) => void;
 
   startDemoSession: () => Promise<void>;
   startPublicSession: (instance: string) => Promise<void>;
@@ -217,10 +274,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_SESSION_KEY),
   );
-  const [prefs, setPrefs] = useState<UserPreferences>(() => ({
+  const [globalPrefs, setGlobalPrefs] = useState<UserPreferences>(() => ({
     ...DEFAULT_PREFS,
     ...loadStoredJson<Partial<UserPreferences>>(PREFS_KEY, {}),
   }));
+  const [serverPrefsOverride, setServerPrefsOverride] = useState<Partial<UserPreferences> | null>(
+    null,
+  );
 
   const [route, setRoute] = useState<RouteState>(() => {
     const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, []);
@@ -236,8 +296,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
   const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
+  const [serverPreferences, setServerPreferences] = useState<UserAccountPreferences | null>(null);
   const [lists, setLists] = useState<List[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>([]);
@@ -278,6 +342,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const sessionInstance = activeSession?.instance ?? null;
   const sessionToken = activeSession?.accessToken ?? null;
 
+  useEffect(() => {
+    if (!sessionInstance) {
+      setServerPrefsOverride(null);
+      return;
+    }
+    const stored = loadStoredJson<Partial<UserPreferences> | null>(
+      serverPrefsKey(sessionInstance),
+      null,
+    );
+    setServerPrefsOverride(stored);
+  }, [sessionInstance]);
+
+  const prefs = useMemo<UserPreferences>(
+    () => ({
+      ...globalPrefs,
+      ...(serverPrefsOverride ?? {}),
+    }),
+    [globalPrefs, serverPrefsOverride],
+  );
+
+  const hasServerPrefOverride = serverPrefsOverride !== null;
+
   const client = useMemo<IMastodonClient | null>(() => {
     if (!sessionKey || !sessionMode || !sessionInstance) return null;
     if (sessionMode === 'demo') {
@@ -291,42 +377,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
 
-  // Apply theme, accent, font scale, reduced motion to document root + listen to OS theme changes
+  // Apply theme, accent, font scale, reduced motion to document root + listen to OS theme & motion changes
   useEffect(() => {
     const root = document.documentElement;
-    const mql = window.matchMedia('(prefers-color-scheme: light)');
+    const themeMql = window.matchMedia('(prefers-color-scheme: light)');
+    const motionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
     const apply = () => {
       let resolvedTheme = prefs.theme;
       if (resolvedTheme === 'system') {
-        resolvedTheme = mql.matches ? 'light' : 'dark';
+        resolvedTheme = themeMql.matches ? 'light' : 'dark';
       }
+      const effectiveReduceMotion =
+        prefs.reduceMotion || (prefs.followSystemMotion && motionMql.matches);
       root.dataset.theme = resolvedTheme;
       root.dataset.accent = prefs.accent;
       root.dataset.fontScale = prefs.fontScale;
-      root.dataset.reduceMotion = prefs.reduceMotion ? 'true' : 'false';
+      root.dataset.reduceMotion = effectiveReduceMotion ? 'true' : 'false';
     };
     apply();
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-    if (prefs.theme === 'system') {
-      mql.addEventListener('change', apply);
-      return () => mql.removeEventListener('change', apply);
+    localStorage.setItem(PREFS_KEY, JSON.stringify(globalPrefs));
+    if (sessionInstance && serverPrefsOverride !== null) {
+      localStorage.setItem(serverPrefsKey(sessionInstance), JSON.stringify(serverPrefsOverride));
     }
-  }, [prefs]);
+    themeMql.addEventListener?.('change', apply);
+    motionMql.addEventListener?.('change', apply);
+    return () => {
+      themeMql.removeEventListener?.('change', apply);
+      motionMql.removeEventListener?.('change', apply);
+    };
+  }, [prefs, globalPrefs, serverPrefsOverride, sessionInstance]);
 
   // Keep a single authenticated `user` WebSocket stream for live notifications & Home updates
   useEffect(() => {
-    if (!client?.connectStream || !client.isAuthenticated) return;
+    if (!client?.connectStream || !client.isAuthenticated || !prefs.streamingEnabled) return;
     return client.connectStream('user', (ev) => {
       if (ev.type === 'notification') {
         if (routeRef.current.view !== 'notifications') {
           setUnreadNotifCount((c) => c + 1);
         }
+      } else if (ev.type === 'filters_changed') {
+        setTimelineVersion((v) => v + 1);
       }
       for (const listener of userStreamListenersRef.current) {
         listener(ev);
       }
     });
-  }, [client]);
+  }, [client, prefs.streamingEnabled]);
 
   const subscribeUserStream = useCallback((listener: (ev: StreamEvent) => void) => {
     userStreamListenersRef.current.add(listener);
@@ -393,6 +489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!client || !sessionKey) {
       setInstanceInfo(null);
       setCurrentAccount(null);
+      setServerPreferences(null);
       setLists([]);
       setCollections([]);
       setCustomEmojis([]);
@@ -407,17 +504,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
       setInstanceInfo(info);
       setCustomEmojis(emojis);
+      const caps = detectCapabilities(info);
 
       if (client.isAuthenticated) {
-        const [acc, userLists, userCols, groupedNotifs, serverMarker, convs] = await Promise.all([
+        const [acc, serverPrefs, userLists, groupedNotifs, serverMarker, convs] = await Promise.all([
           client.verifyCredentials(true).catch(() => null),
+          client.getPreferences().catch(() => null),
           client.getLists().catch(() => []),
-          client.getCollections().catch(() => []),
           client.getGroupedNotifications({ limit: 20 }).catch(() => null),
           client.getNotificationMarker().catch(() => null),
           client.getConversations({ limit: 25 }).catch(() => ({ items: [], nextMaxId: null })),
         ]);
+        const userCols =
+          acc && caps.collections
+            ? await client.getCollections(acc.id).catch(() => [])
+            : [];
         setCurrentAccount(acc);
+        setServerPreferences(serverPrefs);
         setLists(userLists);
         setCollections(userCols);
         setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
@@ -464,6 +567,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } else {
         setCurrentAccount(null);
+        setServerPreferences(null);
         setLists([]);
         setCollections([]);
         setMentionDirectory([]);
@@ -489,7 +593,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.history.replaceState({}, document.title, window.location.pathname);
     void (async () => {
       try {
-        const { instance, accessToken } = await completeMastodonOAuth(code, state);
+        const { instance, accessToken, clientId, clientSecret } = await completeMastodonOAuth(
+          code,
+          state,
+        );
         const tempClient = new RestMastodonClient(instance, accessToken);
         const [info, account] = await Promise.all([
           tempClient.getInstance(),
@@ -500,6 +607,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id,
           instance,
           accessToken,
+          clientId,
+          clientSecret,
           mode: 'oauth',
           account,
           instanceInfo: info,
@@ -593,6 +702,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const removeSession = useCallback(
     (sessionId: string) => {
+      const target = sessions.find((s) => s.id === sessionId);
+      if (
+        target?.mode === 'oauth' &&
+        target.accessToken &&
+        target.clientId &&
+        target.clientSecret
+      ) {
+        void revokeMastodonOAuthToken(
+          target.instance,
+          target.clientId,
+          target.clientSecret,
+          target.accessToken,
+        );
+      }
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         if (activeSessionId === sessionId) {
@@ -603,12 +726,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectorStack([]);
       announce('Signed out of account');
     },
-    [activeSessionId, announce],
+    [sessions, activeSessionId, announce],
   );
 
-  const updatePrefs = useCallback((patch: Partial<UserPreferences>) => {
-    setPrefs((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const syncCurrentAccount = useCallback(
+    (acc: CredentialAccount) => {
+      setCurrentAccount(acc);
+      if (sessionKey) {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === sessionKey ? { ...s, account: acc } : s)),
+        );
+      }
+    },
+    [sessionKey],
+  );
+
+  const updatePrefs = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      if (serverPrefsOverride !== null) {
+        setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...patch }));
+      } else {
+        setGlobalPrefs((prev) => ({ ...prev, ...patch }));
+      }
+    },
+    [serverPrefsOverride],
+  );
+
+  const setServerPrefOverrideEnabled = useCallback(
+    (enabled: boolean) => {
+      if (!sessionInstance) return;
+      if (enabled) {
+        const snapshot: Partial<UserPreferences> = { ...globalPrefs, ...(serverPrefsOverride ?? {}) };
+        setServerPrefsOverride(snapshot);
+        localStorage.setItem(serverPrefsKey(sessionInstance), JSON.stringify(snapshot));
+      } else {
+        setServerPrefsOverride(null);
+        localStorage.removeItem(serverPrefsKey(sessionInstance));
+      }
+    },
+    [sessionInstance, globalPrefs, serverPrefsOverride],
+  );
+
+  const exportPrefsJson = useCallback(() => JSON.stringify(prefs, null, 2), [prefs]);
+
+  const importPrefsJson = useCallback(
+    (raw: string) => {
+      const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid preferences JSON');
+      }
+      const allowedKeys = new Set(Object.keys(DEFAULT_PREFS));
+      const clean: Partial<UserPreferences> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (allowedKeys.has(k)) {
+          (clean as Record<string, unknown>)[k] = v;
+        }
+      }
+      if (serverPrefsOverride !== null) {
+        setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...clean }));
+      } else {
+        setGlobalPrefs((prev) => ({ ...prev, ...clean }));
+      }
+    },
+    [serverPrefsOverride],
+  );
+
+  const resetPrefs = useCallback(() => {
+    if (serverPrefsOverride !== null && sessionInstance) {
+      setServerPrefsOverride(null);
+      localStorage.removeItem(serverPrefsKey(sessionInstance));
+    }
+    setGlobalPrefs(DEFAULT_PREFS);
+  }, [serverPrefsOverride, sessionInstance]);
 
   const markNotificationsRead = useCallback(
     (latestId?: string) => {
@@ -725,6 +914,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     instanceInfo,
     capabilities,
     currentAccount,
+    syncCurrentAccount,
+    serverPreferences,
     lists,
     collections,
     customEmojis,
@@ -735,6 +926,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     markNotificationsRead,
     prefs,
     updatePrefs,
+    hasServerPrefOverride,
+    setServerPrefOverrideEnabled,
+    exportPrefsJson,
+    importPrefsJson,
+    resetPrefs,
     route,
     navigate,
     inspector: inspectorStack[inspectorStack.length - 1] ?? null,
@@ -760,6 +956,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMobileMenuOpen,
     mobileSearchOpen,
     setMobileSearchOpen,
+    reportTarget,
+    openReportModal: (target: ReportTarget) => setReportTarget(target),
+    closeReportModal: () => setReportTarget(null),
+    editProfileOpen,
+    setEditProfileOpen,
+    scheduledModalOpen,
+    setScheduledModalOpen,
     startDemoSession,
     startPublicSession,
     startOAuthFlow,

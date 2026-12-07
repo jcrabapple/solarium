@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FolderHeart, Plus, Trash2, Users } from 'lucide-react';
+import { FolderHeart, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useApp } from '../state/AppContext';
 
@@ -8,23 +8,40 @@ interface CollectionsViewProps {
 }
 
 export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
-  const { client, capabilities, openInspector, refreshSidebarData, announce } = useApp();
+  const { client, currentAccount, capabilities, openInspector, refreshSidebarData, announce } =
+    useApp();
   const [items, setItems] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [tagName, setTagName] = useState('');
+  const [language, setLanguage] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editTagName, setEditTagName] = useState('');
+  const [editLanguage, setEditLanguage] = useState('');
+  const [editDiscoverable, setEditDiscoverable] = useState(true);
 
   const load = useCallback(async () => {
     if (!client) return;
+    if (!capabilities.collections || !currentAccount?.id) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const list = await client.getCollections();
+      const list = await client.getCollections(currentAccount.id);
       setItems(list);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to load collections');
+      setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [client]);
+  }, [client, capabilities.collections, currentAccount?.id, announce]);
 
   useEffect(() => {
     void load();
@@ -37,16 +54,53 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       const created = await client.createCollection({
         name: name.trim(),
         description: description.trim(),
+        tag_name: tagName.trim().replace(/^#/, '') || undefined,
+        language: language.trim() || undefined,
         discoverable: true,
       });
       setItems((prev) => [created, ...prev]);
       setName('');
       setDescription('');
+      setTagName('');
+      setLanguage('');
       setCreating(false);
       await refreshSidebarData();
       announce(`Created collection “${created.name}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to create collection');
+    }
+  };
+
+  const startEdit = (col: Collection) => {
+    if (editingId === col.id) {
+      setEditingId(null);
+      return;
+    }
+    setEditingId(col.id);
+    setEditName(col.name);
+    setEditDescription(col.description ?? '');
+    setEditTagName(col.tag?.name ?? '');
+    setEditLanguage(col.language ?? '');
+    setEditDiscoverable(col.discoverable ?? true);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, colId: string) => {
+    e.preventDefault();
+    if (!client || !editName.trim()) return;
+    try {
+      const updated = await client.updateCollection(colId, {
+        name: editName.trim(),
+        description: editDescription.trim(),
+        tag_name: editTagName.trim().replace(/^#/, '') || undefined,
+        language: editLanguage.trim() || undefined,
+        discoverable: editDiscoverable,
+      });
+      setItems((prev) => prev.map((c) => (c.id === colId ? updated : c)));
+      setEditingId(null);
+      await refreshSidebarData();
+      announce(`Updated collection “${updated.name}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to update collection');
     }
   };
 
@@ -136,6 +190,35 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10 }}>
+            <div>
+              <label htmlFor="col-tag" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Topic hashtag (optional)
+              </label>
+              <input
+                id="col-tag"
+                type="text"
+                className="input"
+                placeholder="e.g. Accessibility"
+                value={tagName}
+                onChange={(e) => setTagName(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="col-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                Language
+              </label>
+              <input
+                id="col-lang"
+                type="text"
+                className="input"
+                placeholder="en"
+                maxLength={8}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              />
+            </div>
+          </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
               Cancel
@@ -171,25 +254,102 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label={`Delete collection ${col.name}`}
-                  onClick={async () => {
-                    await client?.deleteCollection(col.id);
-                    setItems((prev) => prev.filter((c) => c.id !== col.id));
-                    await refreshSidebarData();
-                    announce(`Deleted collection “${col.name}”`);
-                  }}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label={`Edit collection ${col.name}`}
+                    onClick={() => startEdit(col)}
+                  >
+                    <Pencil size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label={`Delete collection ${col.name}`}
+                    onClick={async () => {
+                      if (!window.confirm(`Delete collection “${col.name}”? This cannot be undone.`)) {
+                        return;
+                      }
+                      try {
+                        await client?.deleteCollection(col.id);
+                        setItems((prev) => prev.filter((c) => c.id !== col.id));
+                        await refreshSidebarData();
+                        announce(`Deleted collection “${col.name}”`);
+                      } catch (err) {
+                        announce(err instanceof Error ? err.message : 'Failed to delete collection');
+                      }
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
+
+              {editingId === col.id && (
+                <form
+                  onSubmit={(e) => void handleSaveEdit(e, col.id)}
+                  className="profile-note-box"
+                  style={{ marginTop: 10 }}
+                >
+                  <input
+                    type="text"
+                    className="input"
+                    required
+                    aria-label="Collection name"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                  />
+                  <textarea
+                    className="textarea"
+                    style={{ minHeight: 60 }}
+                    aria-label="Collection description"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px', gap: 8 }}>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Hashtag (optional)"
+                      aria-label="Collection hashtag"
+                      value={editTagName}
+                      onChange={(e) => setEditTagName(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="en"
+                      maxLength={8}
+                      aria-label="Collection language"
+                      value={editLanguage}
+                      onChange={(e) => setEditLanguage(e.target.value)}
+                    />
+                  </div>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={editDiscoverable}
+                      onChange={(e) => setEditDiscoverable(e.target.checked)}
+                    />
+                    Discoverable on profile &amp; search
+                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditingId(null)}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()}>
+                      Save changes
+                    </button>
+                  </div>
+                </form>
+              )}
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <Users size={14} aria-hidden="true" />
-                  {col.items_count} / {capabilities.maxItemsPerCollection} accounts
+                  {col.item_count ?? col.items_count ?? 0} / {capabilities.maxItemsPerCollection} accounts
+                  {col.tag?.name && <span className="cap-chip">#{col.tag.name}</span>}
                 </span>
                 <button
                   type="button"

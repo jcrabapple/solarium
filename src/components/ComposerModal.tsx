@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BarChart2,
+  CalendarClock,
   Crosshair,
   Film,
   Image as ImageIcon,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { countMastodonCharacters, htmlToPlainText } from '../utils/html';
+import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
@@ -57,10 +58,12 @@ export const ComposerModal: React.FC = () => {
     client,
     capabilities,
     currentAccount,
+    serverPreferences,
     customEmojis,
     prefs,
     composer,
     closeComposer,
+    setScheduledModalOpen,
     bumpTimeline,
     announce,
   } = useApp();
@@ -72,18 +75,36 @@ export const ComposerModal: React.FC = () => {
   const emojiWrapRef = useRef<HTMLDivElement>(null);
   const emojiSearchRef = useRef<HTMLInputElement>(null);
 
+  const defaultVisibility: Visibility =
+    (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
+    currentAccount?.source?.privacy ??
+    'public';
+  const defaultQuotePolicy: QuoteApprovalPolicy =
+    (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
+    currentAccount?.source?.quote_policy ??
+    'public';
+  const defaultLanguage = String(
+    serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? '',
+  );
+  const defaultSensitive = Boolean(
+    serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive,
+  );
+
   const [text, setText] = useState('');
   const [spoilerText, setSpoilerText] = useState('');
   const [showCW, setShowCW] = useState(false);
-  const [visibility, setVisibility] = useState<Visibility>(currentAccount?.source?.privacy ?? 'public');
-  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
-    currentAccount?.source?.quote_policy ?? 'public',
-  );
+  const [visibility, setVisibility] = useState<Visibility>(defaultVisibility);
+  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(defaultQuotePolicy);
+  const [postLanguage, setPostLanguage] = useState(defaultLanguage);
   const [media, setMedia] = useState<DraftMedia[]>([]);
+  const [sensitiveMedia, setSensitiveMedia] = useState(defaultSensitive);
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [pollExpiresIn, setPollExpiresIn] = useState(86400);
   const [pollMultiple, setPollMultiple] = useState(false);
+  const [pollHideTotals, setPollHideTotals] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
   const [loadingSource, setLoadingSource] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -194,9 +215,14 @@ export const ComposerModal: React.FC = () => {
       setShowCW(Boolean(target.spoiler_text));
       setVisibility(target.visibility);
       setQuotePolicy(currentAccount?.source?.quote_policy ?? 'public');
+      setPostLanguage(target.language ?? defaultLanguage);
+      setSensitiveMedia(Boolean(target.sensitive));
       setMedia(initMedia);
       setShowPoll(false);
       setPollOptions(['', '']);
+      setPollHideTotals(false);
+      setScheduleOpen(false);
+      setScheduledAt('');
       setEmojiOpen(false);
       setAltConfirmOpen(false);
       setActiveFocusId(null);
@@ -252,20 +278,25 @@ export const ComposerModal: React.FC = () => {
         composer.initialVisibility ??
           (composer.directTo ? 'direct' : undefined) ??
           composer.replyTo?.visibility ??
-          currentAccount?.source?.privacy ??
-          'public',
+          defaultVisibility,
       );
-      setQuotePolicy(composer.initialQuotePolicy ?? currentAccount?.source?.quote_policy ?? 'public');
+      setQuotePolicy(composer.initialQuotePolicy ?? defaultQuotePolicy);
+      setPostLanguage(defaultLanguage);
+      setSensitiveMedia(defaultSensitive);
       setMedia([]);
+      setScheduleOpen(false);
+      setScheduledAt('');
       if (composer.initialPoll && composer.initialPoll.options.length >= 2) {
         setShowPoll(true);
-        setPollOptions(composer.initialPoll.options.slice(0, 4));
+        setPollOptions(composer.initialPoll.options.slice(0, capabilities.maxPollOptions));
         setPollExpiresIn(composer.initialPoll.expiresIn ?? 86400);
         setPollMultiple(Boolean(composer.initialPoll.multiple));
+        setPollHideTotals(false);
       } else {
         setShowPoll(false);
         setPollOptions(['', '']);
         setPollMultiple(false);
+        setPollHideTotals(false);
       }
       setEmojiOpen(false);
       setAltConfirmOpen(false);
@@ -286,7 +317,7 @@ export const ComposerModal: React.FC = () => {
       cancelled = true;
       window.clearTimeout(focusTimer);
     };
-  }, [composer, client, currentAccount?.acct, currentAccount?.source?.privacy, currentAccount?.source?.quote_policy]);
+  }, [composer, client, currentAccount?.acct, defaultVisibility, defaultQuotePolicy, defaultLanguage, defaultSensitive, capabilities.maxPollOptions]);
 
   const visibleEmojis = useMemo(() => {
     const pickerList = customEmojis.filter((e) => e.visible_in_picker !== false);
@@ -404,21 +435,46 @@ export const ComposerModal: React.FC = () => {
         );
       }
       const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
-      await client.createStatus({
+      const isSensitive = sensitiveMedia || (showCW && Boolean(spoilerText.trim()));
+      const basePayload = {
         status: text.trim(),
         in_reply_to_id: composer.replyTo?.id,
         quoted_status_id: composer.quoteStatus?.id,
         quote_approval_policy:
           visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         spoiler_text: showCW && spoilerText.trim() ? spoilerText.trim() : undefined,
-        sensitive: showCW && Boolean(spoilerText.trim()),
+        sensitive: isSensitive,
         visibility,
+        language: postLanguage.trim() || undefined,
         media_ids: media.length ? media.map((m) => m.id) : undefined,
         poll:
           showPoll && cleanPollOptions.length >= 2
-            ? { options: cleanPollOptions, expires_in: pollExpiresIn, multiple: pollMultiple }
+            ? {
+                options: cleanPollOptions,
+                expires_in: pollExpiresIn,
+                multiple: pollMultiple,
+                hide_totals: pollHideTotals || undefined,
+              }
             : undefined,
-      });
+      };
+
+      if (scheduleOpen) {
+        const targetTime = new Date(scheduledAt);
+        if (!scheduledAt || Number.isNaN(targetTime.getTime()) || targetTime.getTime() < Date.now() + 5 * 60_000) {
+          announce('Scheduled time must be at least 5 minutes in the future.');
+          setSubmitting(false);
+          return;
+        }
+        const scheduled = await client.scheduleStatus({
+          ...basePayload,
+          scheduled_at: targetTime.toISOString(),
+        });
+        closeComposer();
+        announce(`Post scheduled for ${formatFullDate(scheduled.scheduled_at)}`);
+        return;
+      }
+
+      await client.createStatus(basePayload);
       bumpTimeline();
       closeComposer();
       announce(
@@ -476,7 +532,7 @@ export const ComposerModal: React.FC = () => {
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
               ? 'Edit Post'
@@ -488,9 +544,24 @@ export const ComposerModal: React.FC = () => {
                     ? `Reply to @${composer.replyTo.account.username}`
                     : 'New Post'}
           </h2>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={attemptClose}>
-            <X size={18} aria-hidden="true" />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {!isEditing && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  closeComposer();
+                  setScheduledModalOpen(true);
+                }}
+              >
+                <CalendarClock size={14} aria-hidden="true" />
+                Scheduled
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={attemptClose}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {composer.redraftNotice && (
@@ -688,6 +759,9 @@ export const ComposerModal: React.FC = () => {
                           setAltConfirmOpen(false);
                           if (activeFocusId === m.id) setActiveFocusId(null);
                           setMedia((prev) => prev.filter((item) => item.id !== m.id));
+                          if (!isEditing) {
+                            void client?.deleteMedia(m.id).catch(() => {});
+                          }
                         }}
                       >
                         <Trash2 size={15} aria-hidden="true" />
@@ -814,7 +888,7 @@ export const ComposerModal: React.FC = () => {
                 />
               ))}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {pollOptions.length < 4 && (
+                {pollOptions.length < capabilities.maxPollOptions && (
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -830,11 +904,26 @@ export const ComposerModal: React.FC = () => {
                   value={pollExpiresIn}
                   onChange={(e) => setPollExpiresIn(Number(e.target.value))}
                 >
-                  <option value={3600}>1 hour</option>
-                  <option value={21600}>6 hours</option>
-                  <option value={86400}>1 day</option>
-                  <option value={259200}>3 days</option>
-                  <option value={604800}>7 days</option>
+                  {[
+                    [300, '5 minutes'],
+                    [1800, '30 minutes'],
+                    [3600, '1 hour'],
+                    [21600, '6 hours'],
+                    [86400, '1 day'],
+                    [259200, '3 days'],
+                    [604800, '7 days'],
+                    [2419200, '28 days'],
+                  ]
+                    .filter(
+                      ([sec]) =>
+                        Number(sec) >= capabilities.minPollExpiration &&
+                        Number(sec) <= capabilities.maxPollExpiration,
+                    )
+                    .map(([sec, label]) => (
+                      <option key={sec} value={sec}>
+                        {label}
+                      </option>
+                    ))}
                 </select>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
                   <input
@@ -844,7 +933,46 @@ export const ComposerModal: React.FC = () => {
                   />
                   Multiple choice
                 </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={pollHideTotals}
+                    onChange={(e) => setPollHideTotals(e.target.checked)}
+                  />
+                  Hide totals until ended
+                </label>
               </div>
+            </div>
+          )}
+
+          {scheduleOpen && !isEditing && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '8px 10px',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface-elevated)',
+              }}
+            >
+              <CalendarClock size={15} color="var(--accent-text)" aria-hidden="true" />
+              <label htmlFor="composer-schedule-at" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Publish at:
+              </label>
+              <input
+                id="composer-schedule-at"
+                type="datetime-local"
+                className="input"
+                style={{ width: 'auto', flex: 1 }}
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+              />
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Must be &ge; 5 min ahead
+              </span>
             </div>
           )}
 
@@ -887,6 +1015,18 @@ export const ComposerModal: React.FC = () => {
             >
               CW
             </button>
+            {!isEditing && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-pressed={scheduleOpen}
+                onClick={() => setScheduleOpen((v) => !v)}
+                title="Schedule post for later"
+              >
+                <CalendarClock size={14} aria-hidden="true" />
+                Schedule
+              </button>
+            )}
 
             <div className="emoji-picker-wrap" ref={emojiWrapRef}>
               <button
@@ -985,6 +1125,18 @@ export const ComposerModal: React.FC = () => {
               </select>
             )}
 
+            <input
+              type="text"
+              className="input"
+              style={{ width: 54, padding: '5px 8px', fontSize: '0.82rem', textAlign: 'center' }}
+              aria-label="Post language code"
+              title="Post language (ISO 639-1, e.g. en, es, fr)"
+              placeholder="en"
+              maxLength={8}
+              value={postLanguage}
+              onChange={(e) => setPostLanguage(e.target.value)}
+            />
+
             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span
                 style={{
@@ -1001,8 +1153,24 @@ export const ComposerModal: React.FC = () => {
                 className="btn btn-primary"
                 disabled={submitting || loadingSource || remaining < 0 || (!text.trim() && media.length === 0)}
               >
-                {isEditing ? <Save size={15} aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-                {submitting ? (isEditing ? 'Saving…' : 'Publishing…') : isEditing ? 'Save Edit' : 'Publish'}
+                {isEditing ? (
+                  <Save size={15} aria-hidden="true" />
+                ) : scheduleOpen ? (
+                  <CalendarClock size={15} aria-hidden="true" />
+                ) : (
+                  <Send size={15} aria-hidden="true" />
+                )}
+                {submitting
+                  ? isEditing
+                    ? 'Saving…'
+                    : scheduleOpen
+                      ? 'Scheduling…'
+                      : 'Publishing…'
+                  : isEditing
+                    ? 'Save Edit'
+                    : scheduleOpen
+                      ? 'Schedule'
+                      : 'Publish'}
               </button>
             </div>
           </div>

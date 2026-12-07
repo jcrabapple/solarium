@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import type { StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/timeline';
@@ -134,7 +135,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
   // Live streaming for Home (shared user stream) / Local / Federated on real servers
   useEffect(() => {
-    const handleEvent = (ev: { type: 'update' | 'notification' | 'delete' | 'status.update'; payload: unknown }) => {
+    const handleEvent = (ev: { type: StreamEventType; payload: unknown }) => {
       if (ev.type === 'update') {
         const incoming = ev.payload as Status;
         if (!matchesTimelineFilters(incoming, filterOptsRef.current)) return;
@@ -142,7 +143,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           (s) => s.id === incoming.id || (incoming.reblog && (s.id === incoming.reblog.id || s.reblog?.id === incoming.reblog.id)),
         );
         if (alreadyLoaded) return;
-        setQueuedNew((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]));
+        if (prefs.newPostsBehavior === 'auto') {
+          setPages((prev) => {
+            if (prev.length === 0) return [[incoming]];
+            return [[incoming, ...prev[0]], ...prev.slice(1)];
+          });
+        } else {
+          setQueuedNew((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]));
+        }
       } else if (ev.type === 'status.update') {
         const edited = ev.payload as Status;
         setPages((prev) =>
@@ -166,11 +174,28 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     if (kind === 'home') {
       return subscribeUserStream(handleEvent);
     }
-    if (!client?.connectStream) return;
+    if (!client?.connectStream || !prefs.streamingEnabled) return;
     if (kind !== 'local' && kind !== 'federated') return;
     const stream = kind === 'local' ? 'public:local' : 'public';
     return client.connectStream(stream, handleEvent);
-  }, [client, kind, subscribeUserStream]);
+  }, [client, kind, subscribeUserStream, prefs.streamingEnabled, prefs.newPostsBehavior]);
+
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!prefs.infiniteScroll || !nextMaxId || loading || loadingMore) return;
+    const el = loadMoreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void load(nextMaxId);
+        }
+      },
+      { rootMargin: '200px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [prefs.infiniteScroll, nextMaxId, loading, loadingMore, load]);
 
   const entries = useMemo(
     () =>
@@ -221,7 +246,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
         const st = selectableStatuses[currentIdx];
         const actual = st.reblog ?? st;
-        const canBoost = actual.visibility !== 'direct' && actual.visibility !== 'private';
+        const canBoost =
+          actual.visibility !== 'direct' &&
+          (actual.visibility !== 'private' || actual.account.id === currentAccount?.id);
         const canQuote =
           capabilities.quoteAuthoring &&
           actual.quote_approval?.current_user !== 'denied' &&
@@ -460,7 +487,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       )}
 
       {!loading && nextMaxId && (
-        <div style={{ padding: 20, textAlign: 'center' }}>
+        <div ref={loadMoreRef} style={{ padding: 20, textAlign: 'center' }}>
           <button
             type="button"
             className="btn"

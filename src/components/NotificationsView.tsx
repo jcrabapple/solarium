@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  Account,
   GroupedNotificationsResults,
   NotificationPolicy,
   NotificationPolicyRule,
@@ -22,7 +23,7 @@ import type {
   NotificationType,
 } from '../api/types';
 import { useApp } from '../state/AppContext';
-import { formatRelativeTime, htmlToPlainText } from '../utils/html';
+import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
 
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
@@ -63,10 +64,11 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 }
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, openInspector, markNotificationsRead, announce } = useApp();
-  const [tab, setTab] = useState<NotifTab>('all');
+  const { client, capabilities, prefs, openInspector, markNotificationsRead, announce } = useApp();
+  const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
+  const [followRequests, setFollowRequests] = useState<Account[]>([]);
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -78,13 +80,15 @@ export const NotificationsView: React.FC = () => {
     try {
       const types =
         tab === 'mentions' ? ['mention'] : tab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
-      const [g, reqs, pol] = await Promise.all([
+      const [g, reqs, fReqs, pol] = await Promise.all([
         client.getGroupedNotifications({ types, limit: 30 }),
         capabilities.notificationRequests ? client.getNotificationRequests() : Promise.resolve([]),
+        client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
         capabilities.notificationRequests ? client.getNotificationPolicy().catch(() => null) : Promise.resolve(null),
       ]);
       setGrouped(g);
       setRequests(reqs);
+      setFollowRequests(fReqs.items);
       setPolicy(pol);
       setHasMore(g.notification_groups.length >= 25);
 
@@ -154,11 +158,34 @@ export const NotificationsView: React.FC = () => {
     }
   };
 
+  const handleAuthorizeFollow = async (acc: Account) => {
+    if (!client) return;
+    try {
+      await client.authorizeFollowRequest(acc.id);
+      setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+      announce(`Accepted follow request from @${acc.username}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not accept follow request');
+    }
+  };
+
+  const handleRejectFollow = async (acc: Account) => {
+    if (!client) return;
+    try {
+      await client.rejectFollowRequest(acc.id);
+      setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+      announce(`Declined follow request from @${acc.username}`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not reject follow request');
+    }
+  };
+
+  const totalRequestCount = requests.length + followRequests.length;
   const tabItems: Array<[NotifTab, string]> = [
     ['all', 'All'],
     ['mentions', 'Mentions'],
     ['quotes', 'Quotes'],
-    ['requests', `Requests (${requests.length})`],
+    ['requests', `Requests (${totalRequestCount})`],
     ['policy', 'Filter Policy'],
   ];
 
@@ -176,6 +203,7 @@ export const NotificationsView: React.FC = () => {
           className="btn btn-sm"
           onClick={async () => {
             if (!client) return;
+            if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
             await client.clearNotifications();
             await load();
             announce('Cleared notifications');
@@ -224,54 +252,129 @@ export const NotificationsView: React.FC = () => {
             Loading notifications…
           </div>
         ) : tab === 'requests' ? (
-          requests.length === 0 ? (
-            <div className="empty-state">No pending notification requests.</div>
+          totalRequestCount === 0 ? (
+            <div className="empty-state">No pending follow or notification requests.</div>
           ) : (
             <div>
-              {requests.map((req) => (
-                <div key={req.id} className="notif-row" style={{ alignItems: 'center' }}>
-                  <img src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700 }}>
-                      <AccountName name={req.account.display_name || req.account.username} emojis={req.account.emojis} />
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      @{req.account.acct} • {req.notifications_count} filtered notification{req.notifications_count > 1 ? 's' : ''}
-                    </div>
-                    {req.last_status && (
-                      <div style={{ marginTop: 4, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                        {htmlToPlainText(req.last_status.content).slice(0, 140)}
+              {followRequests.length > 0 && (
+                <div>
+                  <div
+                    style={{
+                      padding: '10px 20px 6px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                      color: 'var(--text-muted)',
+                      borderBottom: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    Follow Requests ({followRequests.length})
+                  </div>
+                  {followRequests.map((acc) => (
+                    <div key={`freq-${acc.id}`} className="notif-row" style={{ alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        style={{ padding: 0, flexShrink: 0 }}
+                        onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
+                        aria-label={`View profile of @${acc.username}`}
+                      >
+                        <img src={acc.avatar_static || acc.avatar} alt="" className="avatar" />
+                      </button>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700 }}>
+                          <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                          @{acc.acct} requested to follow you
+                        </div>
                       </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={async () => {
-                        await client?.acceptNotificationRequest(req.id);
-                        setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                        announce(`Accepted notifications from @${req.account.username}`);
-                      }}
-                    >
-                      <Check size={14} aria-hidden="true" />
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={async () => {
-                        await client?.dismissNotificationRequest(req.id);
-                        setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                        announce('Dismissed notification request');
-                      }}
-                    >
-                      <X size={14} aria-hidden="true" />
-                      Dismiss
-                    </button>
-                  </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => void handleAuthorizeFollow(acc)}
+                        >
+                          <Check size={14} aria-hidden="true" />
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void handleRejectFollow(acc)}
+                        >
+                          <X size={14} aria-hidden="true" />
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {requests.length > 0 && (
+                <div>
+                  {followRequests.length > 0 && (
+                    <div
+                      style={{
+                        padding: '10px 20px 6px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: 'var(--text-muted)',
+                        borderBottom: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      Filtered Notification Requests ({requests.length})
+                    </div>
+                  )}
+                  {requests.map((req) => (
+                    <div key={req.id} className="notif-row" style={{ alignItems: 'center' }}>
+                      <img src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700 }}>
+                          <AccountName name={req.account.display_name || req.account.username} emojis={req.account.emojis} />
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                          @{req.account.acct} • {req.notifications_count} filtered notification{req.notifications_count > 1 ? 's' : ''}
+                        </div>
+                        {req.last_status && (
+                          <div style={{ marginTop: 4, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                            {htmlToPlainText(req.last_status.content).slice(0, 140)}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={async () => {
+                            await client?.acceptNotificationRequest(req.id);
+                            setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                            announce(`Accepted notifications from @${req.account.username}`);
+                          }}
+                        >
+                          <Check size={14} aria-hidden="true" />
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            await client?.dismissNotificationRequest(req.id);
+                            setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                            announce('Dismissed notification request');
+                          }}
+                        >
+                          <X size={14} aria-hidden="true" />
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )
         ) : tab === 'policy' ? (
@@ -386,7 +489,7 @@ export const NotificationsView: React.FC = () => {
                         />
                       ))}
                       <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {formatRelativeTime(grp.latest_page_notification_at)}
+                        {formatPostTimestamp(grp.latest_page_notification_at, prefs.timeFormat)}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.92rem' }}>
@@ -408,6 +511,31 @@ export const NotificationsView: React.FC = () => {
                         </>
                       )}
                     </div>
+                    {grp.type === 'follow_request' &&
+                      firstActor &&
+                      followRequests.some((r) => r.id === firstActor.id) && (
+                        <div
+                          style={{ display: 'flex', gap: 6, marginTop: 8 }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => void handleAuthorizeFollow(firstActor)}
+                          >
+                            <Check size={13} aria-hidden="true" />
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => void handleRejectFollow(firstActor)}
+                          >
+                            <X size={13} aria-hidden="true" />
+                            Reject
+                          </button>
+                        </div>
+                      )}
                     {status && (
                       <div
                         style={{

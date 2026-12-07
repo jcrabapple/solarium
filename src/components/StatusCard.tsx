@@ -6,6 +6,7 @@ import {
   Bookmark,
   CornerDownRight,
   ExternalLink,
+  Flag,
   Globe,
   Hash,
   History,
@@ -25,8 +26,8 @@ import {
   Unlock,
   VolumeX,
 } from 'lucide-react';
-import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation } from '../api/types';
-import { formatCompactNumber, formatFullDate, formatRelativeTime, htmlToPlainText, safeHostname } from '../utils/html';
+import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
+import { formatCompactNumber, formatFullDate, formatPostTimestamp, htmlToPlainText, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -73,6 +74,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     navigate,
     openInspector,
     openComposer,
+    openReportModal,
     bumpTimeline,
     announce,
   } = useApp();
@@ -153,6 +155,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   const isOwnPost = Boolean(canInteract && currentAccount && currentAccount.id === localStatus.account.id);
   const canTranslate = Boolean(client && capabilities.translation && localStatus.content.trim().length > 0);
   const preferredLang = (
+    prefs.translationTargetLang ||
     currentAccount?.source?.language ||
     (typeof navigator !== 'undefined' ? navigator.language : 'en') ||
     'en'
@@ -161,8 +164,14 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     .toLowerCase();
   const postLang = localStatus.language?.split('-')[0].toLowerCase() || null;
   const showInlineTranslate = Boolean(
-    canTranslate && postLang && postLang !== preferredLang && !translation,
+    canTranslate &&
+      !translation &&
+      (prefs.alwaysOfferTranslate || (postLang && postLang !== preferredLang)),
   );
+  const canBoost =
+    canInteract &&
+    localStatus.visibility !== 'direct' &&
+    (localStatus.visibility !== 'private' || isOwnPost);
   const canQuote =
     canInteract &&
     capabilities.quoteAuthoring &&
@@ -187,14 +196,24 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     }
   };
 
-  const handleBoost = async (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const performBoost = async (visibilityOverride?: Visibility) => {
     if (!client?.isAuthenticated || busyAction) return;
+    if (
+      !localStatus.reblogged &&
+      prefs.confirmBeforeBoost &&
+      !window.confirm(`Boost this post by @${localStatus.account.acct}?`)
+    ) {
+      return;
+    }
     setBusyAction('boost');
     try {
       const target = await ensureLocalStatus();
       if (!target) return;
-      const next = await client.reblogStatus(target.id, !target.reblogged);
+      const next = await client.reblogStatus(
+        target.id,
+        !target.reblogged,
+        !target.reblogged ? (visibilityOverride ?? prefs.defaultBoostVisibility) : undefined,
+      );
       const actualNext = next.reblog ?? next;
       syncUpdate(actualNext);
       announce(actualNext.reblogged ? 'Boosted post' : 'Unboosted post', false);
@@ -203,6 +222,11 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleBoost = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    await performBoost();
   };
 
   const handleBookmark = async (e: React.MouseEvent) => {
@@ -349,7 +373,10 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
     try {
-      await client.muteAccount(localStatus.account.id, true);
+      await client.muteAccount(localStatus.account.id, true, {
+        notifications: prefs.defaultMuteNotifications,
+        duration: prefs.defaultMuteDuration,
+      });
       onAccountHidden?.(localStatus.account.id);
       announce(`Muted @${localStatus.account.acct}`);
     } catch (err) {
@@ -547,12 +574,12 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
                     >
                       <time dateTime={localStatus.created_at}>
-                        {formatRelativeTime(localStatus.created_at)}
+                        {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
                       </time>
                     </a>
                   ) : (
                     <time dateTime={localStatus.created_at}>
-                      {formatRelativeTime(localStatus.created_at)}
+                      {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
                     </time>
                   )}
 
@@ -596,6 +623,20 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                           >
                             <Languages size={14} aria-hidden="true" />
                             <span>{translation ? 'Show original' : 'Translate post'}</span>
+                          </button>
+                        )}
+                        {canBoost && !localStatus.reblogged && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="status-menu-item"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void performBoost('unlisted');
+                            }}
+                          >
+                            <Repeat2 size={14} aria-hidden="true" />
+                            <span>Boost as unlisted</span>
                           </button>
                         )}
                         {canInteract && (
@@ -645,6 +686,18 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                             <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleBlockAuthor()}>
                               <ShieldBan size={14} aria-hidden="true" />
                               <span>Block @{localStatus.account.username}</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="status-menu-item is-danger"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                openReportModal({ account: localStatus.account, status: localStatus });
+                              }}
+                            >
+                              <Flag size={14} aria-hidden="true" />
+                              <span>Report @{localStatus.account.username}…</span>
                             </button>
                           </>
                         )}
@@ -805,7 +858,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
               <button
                 type="button"
                 className={`action-btn ${localStatus.reblogged ? 'is-boosted' : ''}`}
-                disabled={!canInteract || localStatus.visibility === 'direct' || localStatus.visibility === 'private'}
+                disabled={!canBoost}
                 aria-pressed={Boolean(localStatus.reblogged)}
                 aria-label={`Boost (${localStatus.reblogs_count})`}
                 onClick={handleBoost}

@@ -17,7 +17,7 @@ function focalPosition(att: MediaAttachment): string | undefined {
 }
 
 export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = false }) => {
-  const { openLightbox } = useApp();
+  const { openLightbox, prefs } = useApp();
   const [revealed, setRevealed] = useState(!sensitive);
   const [activeAltId, setActiveAltId] = useState<string | null>(null);
 
@@ -58,6 +58,7 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
                 src={att.url}
                 poster={att.preview_url ?? undefined}
                 controls
+                autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
                 loop={att.type === 'gifv'}
                 muted={att.type === 'gifv'}
                 aria-label={att.description || 'Video attachment'}
@@ -118,12 +119,23 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
         ))}
       </div>
 
-      {activeAltItem?.description && (
-        <div className="alt-popover" role="region" aria-label="Image description">
-          <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>ALT:</strong>
-          {activeAltItem.description}
-        </div>
-      )}
+      {prefs.alwaysShowAltText
+        ? attachments
+            .filter((a) => Boolean(a.description))
+            .map((a, idx) => (
+              <div key={`alt-${a.id}`} className="alt-popover" role="region" aria-label="Image description">
+                <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>
+                  {attachments.length > 1 ? `ALT ${idx + 1}:` : 'ALT:'}
+                </strong>
+                {a.description}
+              </div>
+            ))
+        : activeAltItem?.description && (
+            <div className="alt-popover" role="region" aria-label="Image description">
+              <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>ALT:</strong>
+              {activeAltItem.description}
+            </div>
+          )}
     </div>
   );
 };
