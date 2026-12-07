@@ -59,6 +59,7 @@ export interface UserPreferences {
   defaultNotifTab: DefaultNotifTab;
   defaultMuteDuration: number;
   defaultMuteNotifications: boolean;
+  pinTrending: boolean;
 }
 
 export type RouteState =
@@ -147,6 +148,7 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultNotifTab: 'all',
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
+  pinTrending: false,
 };
 
 const SESSIONS_KEY = 'solarium:sessions:v1';

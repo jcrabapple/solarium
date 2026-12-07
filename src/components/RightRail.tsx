@@ -7,6 +7,7 @@ import {
   Hash,
   Keyboard,
   Moon,
+  Pin,
   Search,
   Send,
   Server,
@@ -60,7 +61,13 @@ export const RightRail: React.FC = () => {
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
-  const [trendingOpen, setTrendingOpen] = useState(false);
+  const [trendingOpen, setTrendingOpen] = useState<boolean>(() => prefs.pinTrending);
+
+  useEffect(() => {
+    if (prefs.pinTrending) {
+      setTrendingOpen(true);
+    }
+  }, [prefs.pinTrending]);
 
   // Focus search with `/`
   useEffect(() => {
@@ -339,25 +346,49 @@ export const RightRail: React.FC = () => {
             </div>
           </section>
 
-          {/* Trending Hashtags & Links (collapsible, collapsed by default) */}
+          {/* Trending Hashtags & Links (collapsible, collapsed unless pinned) */}
           {(tags.length > 0 || links.length > 0) && (
             <section className="rail-section is-collapsible" style={{ marginTop: 0 }} aria-label="Trending topics">
-              <button
-                type="button"
-                className="rail-collapse-btn"
-                aria-expanded={trendingOpen}
-                aria-controls="right-rail-trending"
-                onClick={() => setTrendingOpen((v) => !v)}
-              >
-                <span className="rail-collapse-label">
-                  <TrendingUp size={13} aria-hidden="true" />
-                  <span>Trending</span>
-                </span>
-                <span className="rail-collapse-meta">
+              <div className="rail-collapse-header">
+                <button
+                  type="button"
+                  className="rail-collapse-btn"
+                  aria-expanded={trendingOpen}
+                  aria-controls="right-rail-trending"
+                  onClick={() => setTrendingOpen((v) => !v)}
+                >
+                  <span className="rail-collapse-label">
+                    <TrendingUp size={13} aria-hidden="true" />
+                    <span>Trending</span>
+                  </span>
                   <span className="rail-count-pill">{tags.length + links.length}</span>
-                  {trendingOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-                </span>
-              </button>
+                </button>
+                {trendingOpen && (
+                  <button
+                    type="button"
+                    className={`rail-pin-btn ${prefs.pinTrending ? 'is-pinned' : ''}`}
+                    aria-pressed={prefs.pinTrending}
+                    aria-label={prefs.pinTrending ? 'Unpin open by default' : 'Pin open by default'}
+                    title={prefs.pinTrending ? 'Pinned open (click to unpin)' : 'Pin open by default'}
+                    onClick={() => {
+                      const nextPinned = !prefs.pinTrending;
+                      updatePrefs({ pinTrending: nextPinned });
+                      announce(nextPinned ? 'Trending pinned open' : 'Trending unpinned');
+                    }}
+                  >
+                    <Pin size={12} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="rail-collapse-chevron"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  onClick={() => setTrendingOpen((v) => !v)}
+                >
+                  {trendingOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+              </div>
 
               {trendingOpen && (
                 <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

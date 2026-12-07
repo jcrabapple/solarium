@@ -183,4 +183,43 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(screen.getByRole('button', { name: /Sunroom Dusk \(Default\)/i }));
     expect(document.documentElement.dataset.theme).toBe('sunroom');
   });
+
+  it('shows a pin button when Trending is expanded and keeps Trending expanded by default when pinned', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    // Collapsed by default; pin button is not shown while collapsed
+    const trendingToggle = screen.getByRole('button', { name: /Trending/i });
+    expect(trendingToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Pin open by default/i })).not.toBeInTheDocument();
+
+    // Expanding reveals the pin button
+    await user.click(trendingToggle);
+    expect(trendingToggle).toHaveAttribute('aria-expanded', 'true');
+    const pinBtn = screen.getByRole('button', { name: /Pin open by default/i });
+    expect(pinBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Pinning persists the preference and remains open on reload
+    await user.click(pinBtn);
+    const unpinBtn = screen.getByRole('button', { name: /Unpin open by default/i });
+    expect(unpinBtn).toHaveAttribute('aria-pressed', 'true');
+
+    unmount();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Trending/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Unpin open by default/i })).toHaveAttribute('aria-pressed', 'true');
+
+    // Unpinning clears the default pin
+    await user.click(screen.getByRole('button', { name: /Unpin open by default/i }));
+    expect(screen.getByRole('button', { name: /Pin open by default/i })).toHaveAttribute('aria-pressed', 'false');
+  });
 });
