@@ -58,8 +58,8 @@ function makeSceneImage(title: string, subtitle: string, c1: string, c2: string,
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
 const DEMO_INSTANCE: InstanceV2 = {
-  domain: 'solis.demo',
-  title: 'Solis Demo Federation',
+  domain: 'solarium.demo',
+  title: 'Solarium Demo Federation',
   version: '5.0.2',
   source_url: 'https://github.com/mastodon/mastodon',
   description:
@@ -97,7 +97,7 @@ const DEMO_INSTANCE: InstanceV2 = {
 const ME: CredentialAccount = {
   id: 'me',
   username: 'alex',
-  acct: 'alex@solis.demo',
+  acct: 'alex@solarium.demo',
   display_name: 'Alex Rivera',
   locked: false,
   bot: false,
@@ -105,7 +105,7 @@ const ME: CredentialAccount = {
   indexable: true,
   created_at: '2023-03-14T10:00:00Z',
   note: '<p>Design engineer &amp; open-web tinkerer. Building accessible interfaces and exploring the <a href="#tag-fediverse" class="mention hashtag">#<span>Fediverse</span></a>.</p>',
-  url: 'https://solis.demo/@alex',
+  url: 'https://solarium.demo/@alex',
   avatar: makeAvatar('AR', '#C85A32', '#6D2E46'),
   avatar_static: makeAvatar('AR', '#C85A32', '#6D2E46'),
   header: makeSceneImage('Studio Desk', 'Warm light & coffee', '#2C221E', '#7B3F2E', '#D88C6A'),
@@ -743,7 +743,7 @@ function createInitialData() {
     reblog: null,
     account: ACCOUNTS.elena,
     media_attachments: [],
-    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solis.demo', url: '#account-me' }],
+    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solarium.demo', url: '#account-me' }],
     tags: [],
     emojis: [],
     card: null,
@@ -770,7 +770,7 @@ function createInitialData() {
     reblog: null,
     account: ACCOUNTS.kai,
     media_attachments: [],
-    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solis.demo', url: '#account-me' }],
+    mentions: [{ id: 'me', username: 'alex', acct: 'alex@solarium.demo', url: '#account-me' }],
     tags: [],
     emojis: [],
     card: null,
@@ -907,7 +907,7 @@ function createInitialData() {
 }
 
 export class DemoMastodonClient implements IMastodonClient {
-  readonly instance = 'solis.demo';
+  readonly instance = 'solarium.demo';
   readonly isAuthenticated = true;
   readonly mode = 'demo' as const;
 
@@ -952,18 +952,18 @@ export class DemoMastodonClient implements IMastodonClient {
   ]);
   private customEmojis: CustomEmoji[] = [
     {
-      shortcode: 'solis_sun',
+      shortcode: 'solarium_sun',
       url: makeAvatar('☀', '#D97706', '#C85A32'),
       static_url: makeAvatar('☀', '#D97706', '#C85A32'),
       visible_in_picker: true,
-      category: 'Solis',
+      category: 'Solarium',
     },
     {
       shortcode: 'fedi_heart',
       url: makeAvatar('♥', '#E11D48', '#9D174D'),
       static_url: makeAvatar('♥', '#E11D48', '#9D174D'),
       visible_in_picker: true,
-      category: 'Solis',
+      category: 'Solarium',
     },
     {
       shortcode: 'a11y_spark',
@@ -1366,8 +1366,8 @@ export class DemoMastodonClient implements IMastodonClient {
       spoiler_text: params.spoiler_text ?? '',
       visibility: params.visibility ?? 'public',
       language: params.language ?? 'en',
-      uri: `https://solis.demo/users/alex/statuses/${id}`,
-      url: `https://solis.demo/@alex/${id}`,
+      uri: `https://solarium.demo/users/alex/statuses/${id}`,
+      url: `https://solarium.demo/@alex/${id}`,
       replies_count: 0,
       reblogs_count: 0,
       favourites_count: 0,

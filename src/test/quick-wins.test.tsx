@@ -5,7 +5,7 @@ import { App } from '../App';
 import { pointerToMastodonFocus } from '../components/ComposerModal';
 import { detectCapabilities } from '../api/capabilities';
 
-describe('Solis Quick-Win Features', () => {
+describe('Solarium Quick-Win Features', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -80,8 +80,8 @@ describe('Solis Quick-Win Features', () => {
     await user.type(textarea, 'Drafting with custom emoji');
     await user.click(within(composerDialog).getByRole('button', { name: /Insert custom emoji/i }));
     const emojiDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
-    await user.click(within(emojiDialog).getByRole('button', { name: /Insert :solis_sun:/i }));
-    expect(textarea.value).toContain(':solis_sun:');
+    await user.click(within(emojiDialog).getByRole('button', { name: /Insert :solarium_sun:/i }));
+    expect(textarea.value).toContain(':solarium_sun:');
     await user.click(within(composerDialog).getByRole('button', { name: /^Publish$/i }));
 
     await waitFor(() => {

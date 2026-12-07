@@ -1,8 +1,8 @@
 {
-  "name": "solis-mastodon",
+  "name": "solarium-mastodon",
   "version": "1.0.0",
   "private": false,
-  "description": "Solis — A modern, stylish, accessible open-source web client for Mastodon 5.0 inspired by Elk and Phanpy.",
+  "description": "Solarium — A modern, stylish, accessible open-source web client for Mastodon 5.0 inspired by Elk and Phanpy.",
   "license": "MIT",
   "type": "module",
   "scripts": {

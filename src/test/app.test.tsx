@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 
-describe('Solis Mastodon 5.0 Client UI', () => {
+describe('Solarium Mastodon 5.0 Client UI', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -14,7 +14,7 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     render(<App />);
 
     // Welcome screen
-    expect(screen.getByText(/A calm, stylish home for the Fediverse/i)).toBeInTheDocument();
+    expect(screen.getByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     // Center timeline + Left & Right rails
@@ -68,11 +68,11 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     });
     await user.keyboard('{Enter}');
     expect((textbox as HTMLTextAreaElement).value).toContain('@elena@typo.social ');
-    await user.type(textbox, 'Hello from Solis on Mastodon 5.0!');
+    await user.type(textbox, 'Hello from Solarium on Mastodon 5.0!');
     await user.click(within(dialog).getByRole('button', { name: /^Publish$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Hello from Solis on Mastodon 5.0!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Hello from Solarium on Mastodon 5.0!/i)).toBeInTheDocument();
     });
 
     // Navigate to Topics on main nav, verify highlighted matched topic pills, filter hashtags, and save default
@@ -149,5 +149,38 @@ describe('Solis Mastodon 5.0 Client UI', () => {
     await user.click(moreBtns[1]);
     expect(screen.getByRole('menuitem', { name: /Mute @elena/i })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /Block @elena/i })).toBeInTheDocument();
+  });
+
+  it('defaults to Sunroom Dusk theme and allows switching between Sunroom Daylight and all legacy themes', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(document.documentElement.dataset.theme).toBe('sunroom');
+    expect(document.documentElement.dataset.accent).toBe('amber');
+
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('button', { name: /^Settings$/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Settings & Accessibility/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Sunroom Daylight/i }));
+    expect(document.documentElement.dataset.theme).toBe('sunroom-light');
+
+    await user.click(screen.getByRole('button', { name: /Deep Ink Dark/i }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: /Warm Paper Light/i }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    await user.click(screen.getByRole('button', { name: /High Contrast \(AAA\)/i }));
+    expect(document.documentElement.dataset.theme).toBe('high-contrast');
+
+    await user.click(screen.getByRole('button', { name: /Sunroom Dusk \(Default\)/i }));
+    expect(document.documentElement.dataset.theme).toBe('sunroom');
   });
 });

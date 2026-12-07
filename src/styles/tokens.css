@@ -31,7 +31,51 @@
   --text-scale: 1.12;
 }
 
-/* Deep Ink Dark Theme (default) */
+/* Sunroom Dusk Theme (medium-dark & sunny, default) */
+:root[data-theme='sunroom'] {
+  --bg-canvas: #1f1c17;
+  --bg-surface: #28231c;
+  --bg-surface-elevated: #312b22;
+  --bg-surface-hover: #3a3328;
+  --bg-header: rgba(31, 28, 23, 0.88);
+  --border-subtle: rgba(255, 224, 160, 0.12);
+  --border-strong: rgba(255, 224, 160, 0.24);
+  --text-primary: #f6f0e2;
+  --text-secondary: #d4c8b2;
+  --text-muted: #b2a38a;
+  --badge-bg: rgba(255, 220, 140, 0.11);
+  --boost-color: #4fd1a5;
+  --fav-color: #fbbf24;
+  --quote-color: #d8b4fe;
+  --danger-color: #fca5a5;
+  --warn-bg: rgba(245, 180, 60, 0.14);
+  --warn-border: rgba(245, 180, 60, 0.42);
+  color-scheme: dark;
+}
+
+/* Sunroom Daylight Theme (sunlit conservatory light) */
+:root[data-theme='sunroom-light'] {
+  --bg-canvas: #fcf7e8;
+  --bg-surface: #fffdf6;
+  --bg-surface-elevated: #f6edd6;
+  --bg-surface-hover: #efe3c4;
+  --bg-header: rgba(252, 247, 232, 0.9);
+  --border-subtle: rgba(120, 82, 24, 0.13);
+  --border-strong: rgba(120, 82, 24, 0.25);
+  --text-primary: #231a10;
+  --text-secondary: #4d3d2a;
+  --text-muted: #665138;
+  --badge-bg: rgba(180, 118, 22, 0.1);
+  --boost-color: #056a4d;
+  --fav-color: #9a4506;
+  --quote-color: #6d28d9;
+  --danger-color: #b91c1c;
+  --warn-bg: rgba(217, 147, 38, 0.13);
+  --warn-border: rgba(180, 83, 9, 0.36);
+  color-scheme: light;
+}
+
+/* Deep Ink Dark Theme */
 :root[data-theme='dark'] {
   --bg-canvas: #0f1116;
   --bg-surface: #161922;
@@ -105,19 +149,21 @@
   --accent-soft: rgba(200, 85, 53, 0.17);
   --accent-fg: #ffffff;
 }
-:root[data-theme='light'][data-accent='terracotta'] {
-  --accent-text: #b04122;
+:root[data-theme='light'][data-accent='terracotta'],
+:root[data-theme='sunroom-light'][data-accent='terracotta'] {
+  --accent-text: #a83b1d;
 }
 
 :root[data-accent='indigo'] {
   --accent: #5558e6;
   --accent-strong: #4346cf;
-  --accent-text: #9096ff;
+  --accent-text: #9ea4ff;
   --accent-soft: rgba(85, 88, 230, 0.17);
   --accent-fg: #ffffff;
 }
-:root[data-theme='light'][data-accent='indigo'] {
-  --accent-text: #4346cf;
+:root[data-theme='light'][data-accent='indigo'],
+:root[data-theme='sunroom-light'][data-accent='indigo'] {
+  --accent-text: #3e41c7;
 }
 
 :root[data-accent='forest'] {
@@ -127,30 +173,33 @@
   --accent-soft: rgba(30, 130, 96, 0.17);
   --accent-fg: #ffffff;
 }
-:root[data-theme='light'][data-accent='forest'] {
-  --accent-text: #146b4e;
+:root[data-theme='light'][data-accent='forest'],
+:root[data-theme='sunroom-light'][data-accent='forest'] {
+  --accent-text: #126348;
 }
 
 :root[data-accent='plum'] {
   --accent: #8f44b8;
   --accent-strong: #75309b;
-  --accent-text: #cf8ef0;
+  --accent-text: #d69af5;
   --accent-soft: rgba(143, 68, 184, 0.17);
   --accent-fg: #ffffff;
 }
-:root[data-theme='light'][data-accent='plum'] {
-  --accent-text: #7b30a4;
+:root[data-theme='light'][data-accent='plum'],
+:root[data-theme='sunroom-light'][data-accent='plum'] {
+  --accent-text: #752b9c;
 }
 
 :root[data-accent='amber'] {
-  --accent: #d99326;
-  --accent-strong: #be7b14;
-  --accent-text: #f2b44b;
-  --accent-soft: rgba(217, 147, 38, 0.18);
-  --accent-fg: #111318;
+  --accent: #e09a26;
+  --accent-strong: #c58214;
+  --accent-text: #f5be58;
+  --accent-soft: rgba(224, 154, 38, 0.19);
+  --accent-fg: #1b160d;
 }
-:root[data-theme='light'][data-accent='amber'] {
-  --accent-text: #925406;
+:root[data-theme='light'][data-accent='amber'],
+:root[data-theme='sunroom-light'][data-accent='amber'] {
+  --accent-text: #8a4d04;
 }
 
 :root[data-theme='high-contrast'] {

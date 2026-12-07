@@ -135,17 +135,17 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     }) as typeof fetch;
 
     await beginMastodonOAuth('dmv.community');
-    expect(sessionStorage.getItem('solis:oauth:pending')).toBeTruthy();
+    expect(sessionStorage.getItem('solarium:oauth:pending')).toBeTruthy();
 
     await expect(completeMastodonOAuth('code-123', null)).rejects.toThrow(/state missing/i);
-    expect(sessionStorage.getItem('solis:oauth:pending')).toBeNull();
+    expect(sessionStorage.getItem('solarium:oauth:pending')).toBeNull();
 
     const authUrl = await beginMastodonOAuth('dmv.community');
     const state = new URL(authUrl).searchParams.get('state');
     expect(state).toBeTruthy();
 
     await expect(completeMastodonOAuth('code-123', 'tampered')).rejects.toThrow(/state/i);
-    expect(sessionStorage.getItem('solis:oauth:pending')).toBeNull();
+    expect(sessionStorage.getItem('solarium:oauth:pending')).toBeNull();
 
     const validAuthUrl = await beginMastodonOAuth('dmv.community');
     const validState = new URL(validAuthUrl).searchParams.get('state');
@@ -193,7 +193,7 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     // 3. Schedule a post and cancel it in Scheduled Posts modal
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const compDialog = screen.getByRole('dialog', { name: /New Post/i });
-    await user.type(within(compDialog).getByPlaceholderText(/What’s on your mind/i), 'Future Solis post');
+    await user.type(within(compDialog).getByPlaceholderText(/What’s on your mind/i), 'Future Solarium post');
     await user.click(within(compDialog).getByRole('button', { name: /^Schedule$/i }));
     const schedInput = within(compDialog).getByLabelText(/Publish at:/i) as HTMLInputElement;
     const future = new Date(Date.now() + 2 * 60 * 60_000);
@@ -222,10 +222,10 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
 
     await user.click(screen.getByRole('button', { name: /Manage scheduled posts/i }));
     const schedModal = await screen.findByRole('dialog', { name: /Scheduled Posts/i });
-    expect(await within(schedModal).findByText('Future Solis post')).toBeInTheDocument();
+    expect(await within(schedModal).findByText('Future Solarium post')).toBeInTheDocument();
     await user.click(within(schedModal).getByRole('button', { name: /Cancel post/i }));
     await waitFor(() => {
-      expect(within(schedModal).queryByText('Future Solis post')).not.toBeInTheDocument();
+      expect(within(schedModal).queryByText('Future Solarium post')).not.toBeInTheDocument();
     });
     await user.click(within(schedModal).getByRole('button', { name: /Close scheduled posts/i }));
 
@@ -234,12 +234,12 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     const editProfDialog = await screen.findByRole('dialog', { name: /Edit Profile/i });
     const displayNameInput = within(editProfDialog).getByLabelText(/Display name/i);
     await user.clear(displayNameInput);
-    await user.type(displayNameInput, 'Alex Solis');
+    await user.type(displayNameInput, 'Alex Solarium');
     await user.click(within(editProfDialog).getByRole('button', { name: /Save profile/i }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Edit Profile/i })).not.toBeInTheDocument();
     });
-    expect(screen.getByText('Alex Solis')).toBeInTheDocument();
+    expect(screen.getByText('Alex Solarium')).toBeInTheDocument();
 
     // Filters v2 tab
     await user.click(screen.getByRole('tab', { name: /^Filters$/i }));

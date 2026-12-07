@@ -145,7 +145,7 @@ export const SettingsView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'solis-preferences.json';
+    a.download = 'solarium-preferences.json';
     a.click();
     URL.revokeObjectURL(url);
     announce('Exported preferences JSON');
@@ -231,6 +231,8 @@ export const SettingsView: React.FC = () => {
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {(
                     [
+                      ['sunroom', 'Sunroom Dusk (Default)'],
+                      ['sunroom-light', 'Sunroom Daylight'],
                       ['dark', 'Deep Ink Dark'],
                       ['light', 'Warm Paper Light'],
                       ['high-contrast', 'High Contrast (AAA)'],
@@ -530,7 +532,7 @@ export const SettingsView: React.FC = () => {
                   className="btn btn-ghost btn-sm"
                   style={{ color: 'var(--danger-color)', marginLeft: 'auto' }}
                   onClick={() => {
-                    if (!window.confirm('Reset all Solis preferences to defaults?')) return;
+                    if (!window.confirm('Reset all Solarium preferences to defaults?')) return;
                     resetPrefs();
                     announce('Preferences reset to defaults');
                   }}

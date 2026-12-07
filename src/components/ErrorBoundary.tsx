@@ -21,7 +21,7 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error) {
     // Keep error visible in dev tools without crashing the browser tab
-    console.error('[Solis ErrorBoundary]', error);
+    console.error('[Solarium ErrorBoundary]', error);
   }
 
   render() {

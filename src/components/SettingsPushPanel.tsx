@@ -81,7 +81,7 @@ export const SettingsPushPanel: React.FC = () => {
         let subPayload: { endpoint: string; keys: { p256dh: string; auth: string } };
         if (isDemo) {
           subPayload = {
-            endpoint: 'https://push.solis.demo/subscriptions/demo-browser',
+            endpoint: 'https://push.solarium.demo/subscriptions/demo-browser',
             keys: { p256dh: 'DEMO_P256DH', auth: 'DEMO_AUTH' },
           };
         } else {
@@ -179,7 +179,7 @@ export const SettingsPushPanel: React.FC = () => {
         return;
       }
       await showLocalTestNotification(
-        'Solis Test Notification',
+        'Solarium Test Notification',
         `Browser push notifications are working for @${currentAccount?.acct ?? 'your account'}.`,
       );
       announce('Sent test browser notification');
@@ -241,7 +241,7 @@ export const SettingsPushPanel: React.FC = () => {
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {pushEnabled
                   ? `Active (${enabledCount} alert types enabled)`
-                  : 'Receive desktop or mobile alerts even when Solis is in the background'}
+                  : 'Receive desktop or mobile alerts even when Solarium is in the background'}
               </div>
             </div>
             <button

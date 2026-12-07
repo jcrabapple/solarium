@@ -20,7 +20,7 @@ import { ReportModal } from './components/ReportModal';
 import { ScheduledPostsModal } from './components/ScheduledPostsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 
-const SolisWorkspace: React.FC = () => {
+const SolariumWorkspace: React.FC = () => {
   const {
     activeSession,
     currentAccount,
@@ -192,7 +192,7 @@ const SolisWorkspace: React.FC = () => {
               <span className="brand-sun" style={{ width: 26, height: 26, borderRadius: 8 }} aria-hidden="true">
                 <Sun size={15} />
               </span>
-              <span>Solis</span>
+              <span>Solarium</span>
             </button>
 
             <button
@@ -305,7 +305,7 @@ const SolisWorkspace: React.FC = () => {
 export const App: React.FC = () => (
   <ErrorBoundary>
     <AppProvider>
-      <SolisWorkspace />
+      <SolariumWorkspace />
     </AppProvider>
   </ErrorBoundary>
 );

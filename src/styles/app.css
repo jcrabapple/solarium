@@ -17,11 +17,29 @@ body {
   min-height: 100%;
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+  caret-color: var(--accent-text);
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+:root[data-theme='sunroom'] body {
+  background-image: radial-gradient(ellipse 85% 48% at 50% -12%, rgba(245, 190, 88, 0.11), transparent 72%);
+  background-attachment: fixed;
+}
+
+:root[data-theme='sunroom-light'] body {
+  background-image: radial-gradient(ellipse 85% 48% at 50% -12%, rgba(245, 196, 81, 0.22), transparent 72%);
+  background-attachment: fixed;
 }
 
 a {
   color: var(--accent-text);
   text-decoration: none;
+  text-underline-offset: 2px;
 }
 a:hover {
   text-decoration: underline;
@@ -1405,13 +1423,13 @@ button {
   gap: 5px;
 }
 
-@keyframes solis-spin {
+@keyframes solarium-spin {
   to {
     transform: rotate(360deg);
   }
 }
 .spin-icon {
-  animation: solis-spin 0.9s linear infinite;
+  animation: solarium-spin 0.9s linear infinite;
 }
 
 .thread-remote-banner {

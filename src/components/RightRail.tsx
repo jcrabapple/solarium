@@ -143,21 +143,22 @@ export const RightRail: React.FC = () => {
   );
 
   const cycleTheme = () => {
-    const next: ThemeMode =
-      prefs.theme === 'dark'
-        ? 'light'
-        : prefs.theme === 'light'
-          ? 'high-contrast'
-          : 'dark';
+    const order: ThemeMode[] = ['sunroom', 'sunroom-light', 'dark', 'light', 'high-contrast'];
+    const idx = order.indexOf(prefs.theme);
+    const next = order[(idx + 1) % order.length];
     updatePrefs({ theme: next });
   };
 
   const nextThemeLabel =
-    prefs.theme === 'dark'
-      ? 'Light'
-      : prefs.theme === 'light'
-        ? 'High Contrast'
-        : 'Dark';
+    prefs.theme === 'sunroom'
+      ? 'Sunroom Light'
+      : prefs.theme === 'sunroom-light'
+        ? 'Deep Dark'
+        : prefs.theme === 'dark'
+          ? 'Paper Light'
+          : prefs.theme === 'light'
+            ? 'High Contrast'
+            : 'Sunroom Dusk';
 
   return (
     <>
@@ -197,12 +198,12 @@ export const RightRail: React.FC = () => {
           {/* Instant Search */}
           <div className="search-box">
             <Search size={15} aria-hidden="true" />
-            <label htmlFor="solis-search" className="sr-only">
+            <label htmlFor="solarium-search" className="sr-only">
               Search posts, people, and hashtags
             </label>
             <input
               ref={searchInputRef}
-              id="solis-search"
+              id="solarium-search"
               type="search"
               className="input"
               placeholder="Search people, #tags, posts (/)"
@@ -409,7 +410,7 @@ export const RightRail: React.FC = () => {
               onClick={cycleTheme}
               title={`Switch theme to ${nextThemeLabel}`}
             >
-              {prefs.theme === 'dark' ? (
+              {prefs.theme === 'sunroom' || prefs.theme === 'dark' ? (
                 <Sun size={14} aria-hidden="true" />
               ) : prefs.theme === 'light' ? (
                 <Contrast size={14} aria-hidden="true" />

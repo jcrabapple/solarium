@@ -164,16 +164,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   return (
     <main className="auth-page">
       <div className="auth-shell">
-        <section className="auth-hero" aria-label="About Solis">
+        <section className="auth-hero" aria-label="About Solarium">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="brand-sun" style={{ width: 38, height: 38, borderRadius: 11 }} aria-hidden="true">
               <Sun size={22} />
             </span>
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700 }}>Solis</span>
+            <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700 }}>Solarium</span>
             <span className="version-pill">Mastodon 5.0 • API v12</span>
           </div>
 
-          <h1>A calm, stylish home for the Fediverse.</h1>
+          <h1>A calm, sunlit room for the Fediverse.</h1>
           <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.98rem' }}>
             Inspired by{' '}
             <a href="https://github.com/elk-zone/elk" target="_blank" rel="noopener noreferrer">

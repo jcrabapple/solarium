@@ -4,8 +4,8 @@ import { detectCapabilities } from '../api/capabilities';
 describe('Mastodon 5.0 capability negotiation', () => {
   it('enables full Mastodon 5.0 (API v12) feature set when api_versions.mastodon >= 12', () => {
     const caps = detectCapabilities({
-      domain: 'solis.demo',
-      title: 'Solis Demo',
+      domain: 'solarium.demo',
+      title: 'Solarium Demo',
       version: '5.0.0',
       description: '',
       api_versions: { mastodon: 12 },

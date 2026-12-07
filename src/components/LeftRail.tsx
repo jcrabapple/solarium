@@ -112,12 +112,12 @@ export const LeftRail: React.FC = () => {
             type="button"
             className="brand-mark"
             onClick={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
-            aria-label="Solis home"
+            aria-label="Solarium home"
           >
             <span className="brand-sun" aria-hidden="true">
               <Sun size={18} />
             </span>
-            <span>Solis</span>
+            <span>Solarium</span>
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>

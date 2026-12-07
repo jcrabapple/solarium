@@ -262,7 +262,7 @@ export async function showLocalTestNotification(title: string, body: string): Pr
         body,
         icon: '/favicon.svg',
         badge: '/favicon.svg',
-        tag: 'solis-test-notification',
+        tag: 'solarium-test-notification',
       });
       return;
     }

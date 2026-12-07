@@ -206,7 +206,7 @@ describe('Real OAuth session stability (no infinite refetch loop)', () => {
     }) as typeof fetch;
 
     localStorage.setItem(
-      'solis:sessions:v1',
+      'solarium:sessions:v1',
       JSON.stringify([
         {
           id: 'oauth:example.social:42',
@@ -217,7 +217,7 @@ describe('Real OAuth session stability (no infinite refetch loop)', () => {
         },
       ]),
     );
-    localStorage.setItem('solis:active-session:v1', 'oauth:example.social:42');
+    localStorage.setItem('solarium:active-session:v1', 'oauth:example.social:42');
 
     render(<App />);
 

@@ -241,7 +241,8 @@ export function normalizeInstanceHost(input: string): string {
 }
 
 const OAUTH_SCOPES = 'read write follow push';
-const OAUTH_STORAGE_KEY = 'solis:oauth:pending';
+const OAUTH_STORAGE_KEY = 'solarium:oauth:pending';
+const LEGACY_OAUTH_STORAGE_KEY = 'solis:oauth:pending';
 
 interface PendingOAuth {
   instance: string;
@@ -269,7 +270,7 @@ function randomToken(len = 32): string {
 }
 
 /**
- * Registers Solis dynamically with any Mastodon instance and initiates OAuth 2.0 + PKCE.
+ * Registers Solarium dynamically with any Mastodon instance and initiates OAuth 2.0 + PKCE.
  * Supports Mastodon 5.0's `prompt=create` sign-up flow via OAuth.
  */
 export async function beginMastodonOAuth(
@@ -286,7 +287,7 @@ export async function beginMastodonOAuth(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      client_name: 'Solis',
+      client_name: 'Solarium',
       redirect_uris: redirectUri,
       scopes: OAUTH_SCOPES,
       website: window.location.origin,
@@ -332,14 +333,17 @@ export async function completeMastodonOAuth(
   code: string,
   returnedState: string | null,
 ): Promise<{ instance: string; accessToken: string; clientId: string; clientSecret: string }> {
-  const raw = sessionStorage.getItem(OAUTH_STORAGE_KEY);
+  const raw =
+    sessionStorage.getItem(OAUTH_STORAGE_KEY) ?? sessionStorage.getItem(LEGACY_OAUTH_STORAGE_KEY);
   if (!raw) throw new Error('OAuth session expired. Please try signing in again.');
   const pending = JSON.parse(raw) as PendingOAuth;
   if (!returnedState || returnedState !== pending.state) {
     sessionStorage.removeItem(OAUTH_STORAGE_KEY);
+    sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
     throw new Error('OAuth state missing or mismatched. Please retry signing in.');
   }
   sessionStorage.removeItem(OAUTH_STORAGE_KEY);
+  sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
 
   const tokenRes = await fetch(`https://${pending.instance}/oauth/token`, {
     method: 'POST',

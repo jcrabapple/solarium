@@ -1,4 +1,4 @@
-/* Solis Service Worker — Mastodon Web Push receiver */
+/* Solarium Service Worker — Mastodon Web Push receiver */
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -15,10 +15,10 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data.json();
   } catch {
-    payload = { title: 'Solis', body: event.data.text() };
+    payload = { title: 'Solarium', body: event.data.text() };
   }
 
-  const title = payload.title || 'Solis Notification';
+  const title = payload.title || 'Solarium Notification';
   const body = payload.body || '';
   const icon = payload.icon || '/favicon.svg';
   const notifId = payload.notification_id ? String(payload.notification_id) : undefined;
@@ -29,7 +29,7 @@ self.addEventListener('push', (event) => {
       body,
       icon,
       badge: '/favicon.svg',
-      tag: notifId ? `solis-notif-${notifId}` : undefined,
+      tag: notifId ? `solarium-notif-${notifId}` : undefined,
       data: {
         url: '/notifications',
         notification_id: notifId,

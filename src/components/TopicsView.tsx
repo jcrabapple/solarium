@@ -18,13 +18,19 @@ import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 
 function topicsDefaultKey(sessionId: string): string {
+  return `solarium:topics-default:${sessionId}`;
+}
+
+function legacyTopicsDefaultKey(sessionId: string): string {
   return `solis:topics-default:${sessionId}`;
 }
 
 function loadSavedDefaultTags(sessionId: string | null): string[] | null {
   if (!sessionId) return null;
   try {
-    const raw = localStorage.getItem(topicsDefaultKey(sessionId));
+    const raw =
+      localStorage.getItem(topicsDefaultKey(sessionId)) ??
+      localStorage.getItem(legacyTopicsDefaultKey(sessionId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.map((t) => String(t).toLowerCase()) : null;

@@ -27,7 +27,7 @@ import type {
   Visibility,
 } from '../api/types';
 
-export type ThemeMode = 'system' | 'light' | 'dark' | 'high-contrast';
+export type ThemeMode = 'system' | 'sunroom' | 'sunroom-light' | 'light' | 'dark' | 'high-contrast';
 export type AccentName = 'terracotta' | 'indigo' | 'forest' | 'plum' | 'amber';
 export type FontScale = 'sm' | 'md' | 'lg';
 export type TimeFormatMode = 'relative' | '24h' | '12h';
@@ -123,8 +123,8 @@ export interface LightboxState {
 }
 
 const DEFAULT_PREFS: UserPreferences = {
-  theme: 'dark',
-  accent: 'terracotta',
+  theme: 'sunroom',
+  accent: 'amber',
   fontScale: 'md',
   groupBoosts: true,
   hideBoosts: false,
@@ -149,11 +149,19 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteNotifications: true,
 };
 
-const SESSIONS_KEY = 'solis:sessions:v1';
-const ACTIVE_SESSION_KEY = 'solis:active-session:v1';
-const PREFS_KEY = 'solis:prefs:v1';
+const SESSIONS_KEY = 'solarium:sessions:v1';
+const ACTIVE_SESSION_KEY = 'solarium:active-session:v1';
+const PREFS_KEY = 'solarium:prefs:v1';
+
+const LEGACY_SESSIONS_KEY = 'solis:sessions:v1';
+const LEGACY_ACTIVE_SESSION_KEY = 'solis:active-session:v1';
+const LEGACY_PREFS_KEY = 'solis:prefs:v1';
 
 function serverPrefsKey(instance: string): string {
+  return `solarium:prefs:server:${instance}`;
+}
+
+function legacyServerPrefsKey(instance: string): string {
   return `solis:prefs:server:${instance}`;
 }
 
@@ -234,9 +242,9 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function loadStoredJson<T>(key: string, fallback: T): T {
+function loadStoredJson<T>(key: string, fallback: T, legacyKey?: string): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -266,25 +274,32 @@ function countUnreadGroups(
 }
 
 function notifReadStorageKey(sessionKey: string): string {
+  return `solarium:notif-read:${sessionKey}`;
+}
+
+function legacyNotifReadStorageKey(sessionKey: string): string {
   return `solis:notif-read:${sessionKey}`;
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [sessions, setSessions] = useState<AuthSession[]>(() => loadStoredJson(SESSIONS_KEY, []));
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
-    localStorage.getItem(ACTIVE_SESSION_KEY),
+  const [sessions, setSessions] = useState<AuthSession[]>(() =>
+    loadStoredJson(SESSIONS_KEY, [], LEGACY_SESSIONS_KEY),
+  );
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(
+    () => localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY),
   );
   const [globalPrefs, setGlobalPrefs] = useState<UserPreferences>(() => ({
     ...DEFAULT_PREFS,
-    ...loadStoredJson<Partial<UserPreferences>>(PREFS_KEY, {}),
+    ...loadStoredJson<Partial<UserPreferences>>(PREFS_KEY, {}, LEGACY_PREFS_KEY),
   }));
   const [serverPrefsOverride, setServerPrefsOverride] = useState<Partial<UserPreferences> | null>(
     null,
   );
 
   const [route, setRoute] = useState<RouteState>(() => {
-    const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, []);
-    const storedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY);
+    const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, [], LEGACY_SESSIONS_KEY);
+    const storedActiveId =
+      localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
     const active = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
     const authed = active ? active.mode !== 'public' : true;
     return pathToRoute(window.location.pathname, authed);
@@ -359,6 +374,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const stored = loadStoredJson<Partial<UserPreferences> | null>(
       serverPrefsKey(sessionInstance),
       null,
+      legacyServerPrefsKey(sessionInstance),
     );
     setServerPrefsOverride(stored);
   }, [sessionInstance]);
@@ -394,7 +410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const apply = () => {
       let resolvedTheme = prefs.theme;
       if (resolvedTheme === 'system') {
-        resolvedTheme = themeMql.matches ? 'light' : 'dark';
+        resolvedTheme = themeMql.matches ? 'sunroom-light' : 'sunroom';
       }
       const effectiveReduceMotion =
         prefs.reduceMotion || (prefs.followSystemMotion && motionMql.matches);
@@ -402,6 +418,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       root.dataset.accent = prefs.accent;
       root.dataset.fontScale = prefs.fontScale;
       root.dataset.reduceMotion = effectiveReduceMotion ? 'true' : 'false';
+
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        const bgByTheme: Record<Exclude<ThemeMode, 'system'>, string> = {
+          sunroom: '#1f1c17',
+          'sunroom-light': '#fcf7e8',
+          dark: '#0f1116',
+          light: '#f7f4ee',
+          'high-contrast': '#000000',
+        };
+        themeMeta.setAttribute('content', bgByTheme[resolvedTheme] ?? '#1f1c17');
+      }
     };
     apply();
     localStorage.setItem(PREFS_KEY, JSON.stringify(globalPrefs));
@@ -443,10 +471,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sync clean path URLs & browser Back/Forward (including mobile swipe-back on overlays)
   useEffect(() => {
     const hasOAuthParams = new URLSearchParams(window.location.search).has('code');
-    if (!hasOAuthParams && !window.history.state?.solis) {
+    if (!hasOAuthParams && !window.history.state?.solarium) {
       const targetPath = routeToPath(routeRef.current);
       window.history.replaceState(
-        { solis: true, route: routeRef.current, inspectorStack: [], lightbox: false },
+        { solarium: true, route: routeRef.current, inspectorStack: [], lightbox: false },
         '',
         targetPath,
       );
@@ -458,7 +486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       const st = ev.state as {
-        solis?: boolean;
+        solarium?: boolean;
         route?: RouteState;
         inspectorStack?: InspectorTarget[];
         lightbox?: boolean;
@@ -466,7 +494,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setMobileMenuOpen(false);
       setMobileSearchOpen(false);
-      if (st?.solis) {
+      if (st?.solarium) {
         if (st.route) setRoute(st.route);
         setInspectorStack(Array.isArray(st.inspectorStack) ? st.inspectorStack : []);
         if (!st.lightbox) setLightbox(null);
@@ -534,7 +562,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCollections(userCols);
         setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
 
-        const localMarker = localStorage.getItem(notifReadStorageKey(sessionKey));
+        const localMarker =
+          localStorage.getItem(notifReadStorageKey(sessionKey)) ??
+          localStorage.getItem(legacyNotifReadStorageKey(sessionKey));
         let effectiveMarker = serverMarker || localMarker;
         if (serverMarker && localMarker && /^\d+$/.test(serverMarker) && /^\d+$/.test(localMarker)) {
           effectiveMarker = BigInt(localMarker) > BigInt(serverMarker) ? localMarker : serverMarker;
@@ -625,7 +655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
         setActiveSessionId(id);
         setRoute({ view: 'home' });
-        window.history.replaceState({ solis: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
+        window.history.replaceState({ solarium: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
         setAuthModalOpen(false);
         announce(`Signed in as @${account.acct} on ${instance}`);
       } catch (err) {
@@ -641,8 +671,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       demoClientRef.current.verifyCredentials(),
     ]);
     const session: AuthSession = {
-      id: 'demo:solis.demo',
-      instance: 'solis.demo',
+      id: 'demo:solarium.demo',
+      instance: 'solarium.demo',
       accessToken: 'demo-token',
       mode: 'demo',
       account,
@@ -651,7 +681,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessions((prev) => [...prev.filter((s) => s.id !== session.id), session]);
     setActiveSessionId(session.id);
     setRoute({ view: 'home' });
-    window.history.replaceState({ solis: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
+    window.history.replaceState({ solarium: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
     setInspectorStack([]);
     setAuthModalOpen(false);
     announce('Launched interactive Mastodon 5.0 demo workspace');
@@ -677,7 +707,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
       setActiveSessionId(id);
       setRoute({ view: 'local' });
-      window.history.replaceState({ solis: true, route: { view: 'local' }, inspectorStack: [], lightbox: false }, '', '/local');
+      window.history.replaceState({ solarium: true, route: { view: 'local' }, inspectorStack: [], lightbox: false }, '', '/local');
       setInspectorStack([]);
       setAuthModalOpen(false);
       announce(`Browsing public timeline on ${instance}`);
@@ -700,7 +730,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
       setRoute(nextRoute);
       window.history.replaceState(
-        { solis: true, route: nextRoute, inspectorStack: [], lightbox: false },
+        { solarium: true, route: nextRoute, inspectorStack: [], lightbox: false },
         '',
         routeToPath(nextRoute),
       );
@@ -828,10 +858,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUnreadNotifCount(0);
     }
     const nextPath = routeToPath(next);
-    const currentState = window.history.state as { solis?: boolean; solisOverlay?: string } | null;
-    if (window.location.pathname !== nextPath || currentState?.solisOverlay) {
+    const currentState = window.history.state as { solarium?: boolean; solariumOverlay?: string } | null;
+    if (window.location.pathname !== nextPath || currentState?.solariumOverlay) {
       window.history.pushState(
-        { solis: true, route: next, inspectorStack: [], lightbox: false },
+        { solarium: true, route: next, inspectorStack: [], lightbox: false },
         '',
         nextPath,
       );
@@ -848,8 +878,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next = [...prev, target];
       window.history.pushState(
         {
-          solis: true,
-          solisOverlay: 'inspector',
+          solarium: true,
+          solariumOverlay: 'inspector',
           route: routeRef.current,
           inspectorStack: next,
           lightbox: false,
@@ -862,8 +892,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const backInspector = useCallback(() => {
-    const currentState = window.history.state as { solisOverlay?: string } | null;
-    if (currentState?.solisOverlay === 'inspector' && inspectorStackRef.current.length > 0) {
+    const currentState = window.history.state as { solariumOverlay?: string } | null;
+    if (currentState?.solariumOverlay === 'inspector' && inspectorStackRef.current.length > 0) {
       window.history.back();
       return;
     }
@@ -873,8 +903,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const closeInspector = useCallback(() => {
     const prevDepth = inspectorStackRef.current.length;
     setInspectorStack([]);
-    const currentState = window.history.state as { solisOverlay?: string } | null;
-    if (currentState?.solisOverlay === 'inspector' && prevDepth > 0) {
+    const currentState = window.history.state as { solariumOverlay?: string } | null;
+    if (currentState?.solariumOverlay === 'inspector' && prevDepth > 0) {
       ignoringPopRef.current = true;
       window.history.go(-prevDepth);
     }
@@ -896,8 +926,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLightbox({ media, index });
     window.history.pushState(
       {
-        solis: true,
-        solisOverlay: 'lightbox',
+        solarium: true,
+        solariumOverlay: 'lightbox',
         route: routeRef.current,
         inspectorStack: inspectorStackRef.current,
         lightbox: true,
@@ -909,8 +939,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const closeLightbox = useCallback(() => {
     setLightbox(null);
-    const currentState = window.history.state as { solisOverlay?: string } | null;
-    if (currentState?.solisOverlay === 'lightbox') {
+    const currentState = window.history.state as { solariumOverlay?: string } | null;
+    if (currentState?.solariumOverlay === 'lightbox') {
       ignoringPopRef.current = true;
       window.history.back();
     }
