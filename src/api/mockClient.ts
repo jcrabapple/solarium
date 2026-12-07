@@ -6,6 +6,7 @@ import type {
   CollectionWithAccounts,
   Conversation,
   CreateFilterParams,
+  CreatePushSubscriptionParams,
   CreateStatusParams,
   CredentialAccount,
   CustomEmoji,
@@ -38,8 +39,10 @@ import type {
   TrendLink,
   UpdateCredentialsPatch,
   UpdateFilterParams,
+  UpdatePushSubscriptionParams,
   UserAccountPreferences,
   Visibility,
+  WebPushSubscription,
 } from './types';
 
 function makeAvatar(initials: string, bg1: string, bg2: string): string {
@@ -934,6 +937,7 @@ export class DemoMastodonClient implements IMastodonClient {
     },
   ];
   private muteExpirations = new Map<string, string | null>();
+  private pushSubscription: WebPushSubscription | null = null;
   private followedTags: Tag[] = [
     { name: 'Mastodon5', url: '#tag-mastodon5', following: true },
     { name: 'Design', url: '#tag-design', following: true },
@@ -2055,6 +2059,44 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async setNotificationMarker(lastReadId: string): Promise<void> {
     this.notifMarkerId = lastReadId;
+  }
+
+  async getPushSubscription(): Promise<WebPushSubscription | null> {
+    return this.pushSubscription ? structuredClone(this.pushSubscription) : null;
+  }
+
+  async createPushSubscription(
+    params: CreatePushSubscriptionParams,
+  ): Promise<WebPushSubscription> {
+    this.pushSubscription = {
+      id: `push-${Date.now()}`,
+      endpoint: params.subscription.endpoint,
+      standard: params.subscription.standard ?? true,
+      alerts: params.data?.alerts ?? {},
+      server_key: 'DEMO_VAPID_PUBLIC_KEY',
+      policy: params.data?.policy ?? 'all',
+    };
+    return structuredClone(this.pushSubscription);
+  }
+
+  async updatePushSubscription(
+    params: UpdatePushSubscriptionParams,
+  ): Promise<WebPushSubscription> {
+    if (!this.pushSubscription) {
+      throw new Error('No active push subscription');
+    }
+    this.pushSubscription = {
+      ...this.pushSubscription,
+      policy: params.data.policy ?? this.pushSubscription.policy,
+      alerts: params.data.alerts
+        ? { ...this.pushSubscription.alerts, ...params.data.alerts }
+        : this.pushSubscription.alerts,
+    };
+    return structuredClone(this.pushSubscription);
+  }
+
+  async deletePushSubscription(): Promise<void> {
+    this.pushSubscription = null;
   }
 
   async getLists(): Promise<List[]> {

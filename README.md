@@ -13,12 +13,14 @@
   - **OAuth 2.0 + PKCE** dynamic registration + Mastodon 5.0 **`prompt=create`** sign-up flow.
   - **AccountState** lifecycle warnings (`GET /api/v1/accounts/verify_credentials?allow_nonfunctional=true`).
   - **Native Quote Posts (FEP-044f)**: Full rendering for every quote state (`accepted`, `pending`, `revoked`, `deleted`, `unauthorized`, `blocked_account`, `blocked_domain`, `muted_account`), quote authoring (`quoted_status_id`), and per-post/default `quote_approval_policy`.
-  - **Collections (Mastodon 4.6 / 5.0)**: Browse, create, delete, and inspect curated profile collections with `/api/v2/instance` collection limit awareness.
-  - **Grouped Notifications v2** (`/api/v2/notifications` with v1 fallback), **Notification Requests**, **Notification Filter Policy** (`/api/v2/notifications/policy`), and Collection notifications (`added_to_collection`, `collection_update`).
-  - **Server-side Filters v2**, **Link Card Author Attribution**, **Polls**, **Edit History**, **Relay Controls**, and **WebSocket Streaming**.
+  - **Collections (Mastodon 4.6 / 5.0)**: Browse, create, edit, delete, and inspect curated profile collections with consent-based member invitations (`pending`/`accepted` state, item removal, and revoke) and `/api/v2/instance` limit awareness.
+  - **Grouped Notifications v2** (`/api/v2/notifications` with v1 fallback), **Follow Requests** (authorize/reject), **Notification Requests**, **Notification Filter Policy** (`/api/v2/notifications/policy`), and Collection notifications (`added_to_collection`, `collection_update`).
+  - **Browser Web Push Notifications**: Service Worker (`/sw.js`) with standard RFC 8291 VAPID encryption (`POST/PUT/DELETE /api/v1/push/subscription`), delivery policy (`all`, `followed`, `follower`, `none`), and individual toggles for all 17 Mastodon 5.0 notification types.
+  - **Moderation & Content Filters v2**: Full Filters v2 management (contexts, actions, expirations, keywords), post/account reporting with server rules, muted accounts, blocked accounts, and domain blocks.
+  - **Profile Editing, Scheduled Posts & Rich Settings**: Full profile editor (avatar/header upload and ALT text, metadata fields, attribution domains, privacy/discovery toggles), scheduled post queueing and rescheduling, link card author attribution, polls, edit history, WebSocket streaming, per-server preference overrides, and JSON backup/restore.
 - **WCAG 2.2 AA / AAA Accessibility**
   - Deep Ink Dark, Warm Paper Light, and **High-Contrast AAA** themes + 5 accent palettes + typography scaling.
-  - Full keyboard navigation (`j`/`k`, `Enter`/`o`, `n`, `/`, `r`, `b`, `f`, `q`, `Esc`, `?`), skip-to-content link, semantic landmarks, ARIA live announcements, `ALT` badge readers, and `prefers-reduced-motion` support.
+  - Full keyboard navigation (`j`/`k`, `Enter`/`o`, `n`, `/`, `r`, `b`, `f`, `q`, `Esc`, `?`), skip-to-content link, semantic landmarks, ARIA live announcements, `ALT` badge readers (plus optional always-visible captions), and automatic OS `prefers-reduced-motion` support.
 
 ## Quick Start
 

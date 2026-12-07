@@ -5,6 +5,7 @@ import type {
   CollectionWithAccounts,
   Conversation,
   CreateFilterParams,
+  CreatePushSubscriptionParams,
   CreateStatusParams,
   CredentialAccount,
   CustomEmoji,
@@ -38,8 +39,10 @@ import type {
   TrendLink,
   UpdateCredentialsPatch,
   UpdateFilterParams,
+  UpdatePushSubscriptionParams,
   UserAccountPreferences,
   Visibility,
+  WebPushSubscription,
 } from './types';
 
 export type StreamEventType =
@@ -167,6 +170,11 @@ export interface IMastodonClient {
   clearNotifications(): Promise<void>;
   getNotificationMarker(): Promise<string | null>;
   setNotificationMarker(lastReadId: string): Promise<void>;
+
+  getPushSubscription(): Promise<WebPushSubscription | null>;
+  createPushSubscription(params: CreatePushSubscriptionParams): Promise<WebPushSubscription>;
+  updatePushSubscription(params: UpdatePushSubscriptionParams): Promise<WebPushSubscription>;
+  deletePushSubscription(): Promise<void>;
 
   getLists(): Promise<List[]>;
   getAccountLists(accountId: string): Promise<List[]>;
@@ -1205,6 +1213,51 @@ export class RestMastodonClient implements IMastodonClient {
       });
     } catch {
       // marker endpoint optional on some forks
+    }
+  }
+
+  async getPushSubscription(): Promise<WebPushSubscription | null> {
+    if (!this.isAuthenticated) return null;
+    try {
+      return await this.request<WebPushSubscription>('/api/v1/push/subscription');
+    } catch (err) {
+      const status = (err as Error & { status?: number })?.status;
+      if (status === 404) return null;
+      throw err;
+    }
+  }
+
+  createPushSubscription(
+    params: CreatePushSubscriptionParams,
+  ): Promise<WebPushSubscription> {
+    return this.request<WebPushSubscription>('/api/v1/push/subscription', {
+      method: 'POST',
+      body: JSON.stringify({
+        subscription: {
+          ...params.subscription,
+          standard: params.subscription.standard ?? true,
+        },
+        data: params.data,
+      }),
+    });
+  }
+
+  updatePushSubscription(
+    params: UpdatePushSubscriptionParams,
+  ): Promise<WebPushSubscription> {
+    return this.request<WebPushSubscription>('/api/v1/push/subscription', {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    });
+  }
+
+  async deletePushSubscription(): Promise<void> {
+    try {
+      await this.request('/api/v1/push/subscription', { method: 'DELETE' });
+    } catch (err) {
+      const status = (err as Error & { status?: number })?.status;
+      if (status === 404) return;
+      throw err;
     }
   }
 

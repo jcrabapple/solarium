@@ -75,7 +75,7 @@ export type RouteState =
   | { view: 'topics' }
   | { view: 'tag'; tag: string }
   | { view: 'profile'; accountId: string }
-  | { view: 'settings' };
+  | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' };
 
 export type InspectorTarget =
   | { kind: 'thread'; statusId: string }
@@ -315,6 +315,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const demoClientRef = useRef<DemoMastodonClient | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
   const routeRef = useRef<RouteState>(route);
   routeRef.current = route;
@@ -322,9 +323,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   inspectorStackRef.current = inspectorStack;
   const ignoringPopRef = useRef(false);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+    };
+  }, []);
+
   const announce = useCallback((message: string, showToast = true) => {
     setLiveMessage('');
-    window.setTimeout(() => setLiveMessage(message), 20);
+    if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+    liveTimerRef.current = window.setTimeout(() => setLiveMessage(message), 20);
     if (showToast) {
       setToast(message);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);

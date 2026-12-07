@@ -25,8 +25,9 @@ import {
 } from '../state/AppContext';
 import { SettingsFiltersPanel } from './SettingsFiltersPanel';
 import { SettingsModerationPanel } from './SettingsModerationPanel';
+import { SettingsPushPanel } from './SettingsPushPanel';
 
-type SettingsTab = 'preferences' | 'account' | 'filters' | 'moderation';
+type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -36,6 +37,7 @@ export const SettingsView: React.FC = () => {
     syncCurrentAccount,
     serverPreferences,
     capabilities,
+    route,
     prefs,
     updatePrefs,
     hasServerPrefOverride,
@@ -48,8 +50,16 @@ export const SettingsView: React.FC = () => {
     announce,
   } = useApp();
 
-  const [tab, setTab] = useState<SettingsTab>('preferences');
+  const [tab, setTab] = useState<SettingsTab>(
+    route.view === 'settings' && route.tab ? route.tab : 'preferences',
+  );
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (route.view === 'settings' && route.tab) {
+      setTab(route.tab);
+    }
+  }, [route]);
 
   const [defaultPrivacy, setDefaultPrivacy] = useState<Visibility>(
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
@@ -158,6 +168,7 @@ export const SettingsView: React.FC = () => {
   const authed = Boolean(client?.isAuthenticated);
   const tabs: Array<[SettingsTab, string]> = [
     ['preferences', 'Preferences'],
+    ['notifications', 'Notifications & Push'],
     ...(authed
       ? ([
           ['account', 'Account & Defaults'],
@@ -464,61 +475,6 @@ export const SettingsView: React.FC = () => {
               </div>
             </section>
 
-            {/* Notifications & Muting Defaults */}
-            <section className="rail-section" style={{ marginTop: 0 }}>
-              <h2 className="rail-section-title">
-                <span>Notifications &amp; Muting Defaults</span>
-                <Bell size={14} aria-hidden="true" />
-              </h2>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-                <div>
-                  <label htmlFor="pref-notif-tab" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                    Default Notifications tab
-                  </label>
-                  <select
-                    id="pref-notif-tab"
-                    className="select"
-                    value={prefs.defaultNotifTab}
-                    onChange={(e) => updatePrefs({ defaultNotifTab: e.target.value as DefaultNotifTab })}
-                  >
-                    <option value="all">All</option>
-                    <option value="mentions">Mentions</option>
-                    <option value="quotes">Quotes</option>
-                    <option value="requests">Requests</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="pref-mute-dur" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                    Default mute duration
-                  </label>
-                  <select
-                    id="pref-mute-dur"
-                    className="select"
-                    value={prefs.defaultMuteDuration}
-                    onChange={(e) => updatePrefs({ defaultMuteDuration: Number(e.target.value) })}
-                  >
-                    <option value={0}>Indefinitely</option>
-                    <option value={1800}>30 minutes</option>
-                    <option value={3600}>1 hour</option>
-                    <option value={21600}>6 hours</option>
-                    <option value={86400}>24 hours</option>
-                    <option value={604800}>7 days</option>
-                  </select>
-                </div>
-              </div>
-              <div className="toggle-row">
-                <label htmlFor="pref-mute-notifs">Mute notifications from muted accounts by default</label>
-                <button
-                  id="pref-mute-notifs"
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.defaultMuteNotifications}
-                  className="switch-btn"
-                  onClick={() => updatePrefs({ defaultMuteNotifications: !prefs.defaultMuteNotifications })}
-                />
-              </div>
-            </section>
-
             {/* Per-Server Overrides & Backup */}
             <section className="rail-section" style={{ marginTop: 0 }}>
               <h2 className="rail-section-title">
@@ -582,6 +538,67 @@ export const SettingsView: React.FC = () => {
                   <RotateCcw size={14} aria-hidden="true" />
                   Reset defaults
                 </button>
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'notifications' && (
+          <>
+            {authed && <SettingsPushPanel />}
+
+            {/* Notifications & Muting Defaults */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>Notifications &amp; Muting Defaults</span>
+                <Bell size={14} aria-hidden="true" />
+              </h2>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                <div>
+                  <label htmlFor="pref-notif-tab" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default Notifications tab
+                  </label>
+                  <select
+                    id="pref-notif-tab"
+                    className="select"
+                    value={prefs.defaultNotifTab}
+                    onChange={(e) => updatePrefs({ defaultNotifTab: e.target.value as DefaultNotifTab })}
+                  >
+                    <option value="all">All</option>
+                    <option value="mentions">Mentions</option>
+                    <option value="quotes">Quotes</option>
+                    <option value="requests">Requests</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="pref-mute-dur" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Default mute duration
+                  </label>
+                  <select
+                    id="pref-mute-dur"
+                    className="select"
+                    value={prefs.defaultMuteDuration}
+                    onChange={(e) => updatePrefs({ defaultMuteDuration: Number(e.target.value) })}
+                  >
+                    <option value={0}>Indefinitely</option>
+                    <option value={1800}>30 minutes</option>
+                    <option value={3600}>1 hour</option>
+                    <option value={21600}>6 hours</option>
+                    <option value={86400}>24 hours</option>
+                    <option value={604800}>7 days</option>
+                  </select>
+                </div>
+              </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-mute-notifs">Mute notifications from muted accounts by default</label>
+                <button
+                  id="pref-mute-notifs"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.defaultMuteNotifications}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ defaultMuteNotifications: !prefs.defaultMuteNotifications })}
+                />
               </div>
             </section>
           </>

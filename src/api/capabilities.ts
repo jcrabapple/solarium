@@ -46,5 +46,6 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     minPollExpiration: instance?.configuration?.polls?.min_expiration ?? 300,
     maxPollExpiration: instance?.configuration?.polls?.max_expiration ?? 2629746,
     maxProfileFields: instance?.configuration?.accounts?.max_profile_fields ?? 4,
+    vapidPublicKey: instance?.configuration?.vapid?.public_key ?? null,
   };
 }

@@ -82,6 +82,7 @@ export interface CredentialAccount extends Account {
   };
   /** Mastodon 5.0 (API v12) */
   state?: AccountState;
+  role?: { id: string; name: string; color?: string; permissions?: string };
 }
 
 export interface MediaAttachment {
@@ -404,6 +405,9 @@ export interface InstanceV2 {
   languages?: string[];
   configuration?: {
     urls?: { streaming?: string };
+    vapid?: {
+      public_key?: string;
+    };
     accounts?: {
       max_display_name_length?: number;
       max_note_length?: number;
@@ -534,6 +538,61 @@ export interface MastodonCapabilities {
   minPollExpiration: number;
   maxPollExpiration: number;
   maxProfileFields: number;
+  vapidPublicKey: string | null;
+}
+
+export type PushPolicy = 'all' | 'followed' | 'follower' | 'none';
+
+export type PushAlertType =
+  | 'mention'
+  | 'quote'
+  | 'quoted_update'
+  | 'reblog'
+  | 'favourite'
+  | 'follow'
+  | 'follow_request'
+  | 'status'
+  | 'poll'
+  | 'update'
+  | 'added_to_collection'
+  | 'collection_update'
+  | 'moderation_warning'
+  | 'severed_relationships'
+  | 'annual_report'
+  | 'admin.sign_up'
+  | 'admin.report';
+
+export type PushAlerts = Partial<Record<PushAlertType, boolean>>;
+
+export interface WebPushSubscription {
+  id: string;
+  endpoint: string;
+  standard: boolean;
+  alerts: PushAlerts;
+  server_key: string;
+  policy: PushPolicy;
+}
+
+export interface CreatePushSubscriptionParams {
+  subscription: {
+    endpoint: string;
+    standard?: boolean;
+    keys: {
+      p256dh: string;
+      auth: string;
+    };
+  };
+  data?: {
+    policy?: PushPolicy;
+    alerts?: PushAlerts;
+  };
+}
+
+export interface UpdatePushSubscriptionParams {
+  data: {
+    policy?: PushPolicy;
+    alerts?: PushAlerts;
+  };
 }
 
 export interface InstanceRule {

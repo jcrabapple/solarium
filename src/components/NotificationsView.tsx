@@ -3,6 +3,7 @@ import {
   AtSign,
   BarChart2,
   Bell,
+  BellRing,
   Check,
   FolderHeart,
   Pencil,
@@ -64,7 +65,7 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 }
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs, openInspector, markNotificationsRead, announce } = useApp();
+  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce } = useApp();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
@@ -198,20 +199,30 @@ export const NotificationsView: React.FC = () => {
             {capabilities.groupedNotifications ? 'Grouped Notifications v2' : 'Standard Notifications'}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={async () => {
-            if (!client) return;
-            if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
-            await client.clearNotifications();
-            await load();
-            announce('Cleared notifications');
-          }}
-        >
-          <Trash2 size={14} aria-hidden="true" />
-          Clear
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => navigate({ view: 'settings', tab: 'notifications' })}
+          >
+            <BellRing size={14} aria-hidden="true" />
+            Push settings
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              if (!client) return;
+              if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
+              await client.clearNotifications();
+              await load();
+              announce('Cleared notifications');
+            }}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+            Clear
+          </button>
+        </div>
       </header>
 
       <div
