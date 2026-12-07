@@ -222,4 +222,26 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(screen.getByRole('button', { name: /Unpin open by default/i }));
     expect(screen.getByRole('button', { name: /Pin open by default/i })).toHaveAttribute('aria-pressed', 'false');
   });
+
+  it('shows GitHub repo link on the signed-out screen and About Solarium with commit in the left rail', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const signedOutRepoLink = screen.getByRole('link', { name: /GitHub repository/i });
+    expect(signedOutRepoLink).toHaveAttribute('href', 'https://github.com/jcrabapple/solarium');
+
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    const aboutRegion = screen.getByRole('region', { name: /About Solarium/i });
+    const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
+    expect(leftRail).toContainElement(aboutRegion);
+    expect(within(aboutRegion).getByRole('link', { name: /GitHub/i })).toHaveAttribute(
+      'href',
+      'https://github.com/jcrabapple/solarium',
+    );
+    expect(within(aboutRegion).getByText(/^[0-9a-f]{7,}$|^dev$/i)).toBeInTheDocument();
+  });
 });

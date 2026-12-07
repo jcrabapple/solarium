@@ -5,7 +5,9 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  ExternalLink,
   FolderHeart,
+  GitCommitHorizontal,
   Globe,
   Hash,
   Home,
@@ -23,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { APP_COMMIT, GITHUB_REPO_URL, getCommitUrl } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
 
@@ -423,6 +426,40 @@ export const LeftRail: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* About Solarium */}
+      <section className="rail-section rail-about" aria-label="About Solarium">
+        <div className="rail-section-title" style={{ marginBottom: 6 }}>
+          <span>About Solarium</span>
+          <Sun size={13} aria-hidden="true" />
+        </div>
+        <div className="rail-about-row">
+          <span className="rail-about-commit">
+            <GitCommitHorizontal size={13} aria-hidden="true" />
+            {getCommitUrl() ? (
+              <a
+                href={getCommitUrl()!}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`View commit ${APP_COMMIT} on GitHub`}
+              >
+                <code>{APP_COMMIT}</code>
+              </a>
+            ) : (
+              <code>{APP_COMMIT}</code>
+            )}
+          </span>
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rail-about-link"
+          >
+            <span>GitHub</span>
+            <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        </div>
+      </section>
     </aside>
     </>
   );

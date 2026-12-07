@@ -519,6 +519,47 @@ button {
   text-overflow: ellipsis;
 }
 
+.rail-about {
+  margin-top: 10px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.rail-about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rail-about-commit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.rail-about-commit code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--badge-bg);
+  color: var(--text-secondary);
+}
+
+.rail-about-commit a:hover code {
+  color: var(--accent-text);
+}
+
+.rail-about-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
 /* Common Buttons & Inputs */
 .btn {
   display: inline-flex;
@@ -1930,6 +1971,25 @@ button {
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
   font-size: 0.84rem;
+}
+
+.auth-hero-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.auth-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
 }
 
 /* Inline Post Translation */

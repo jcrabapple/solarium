@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Globe, LogIn, Sparkles, Sun, UserPlus, X } from 'lucide-react';
+import { ExternalLink, Globe, LogIn, Sparkles, Sun, UserPlus, X } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 const SUGGESTED_SERVERS = ['mastodon.social', 'hachyderm.io', 'fosstodon.org', 'infosec.exchange'];
@@ -212,6 +213,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
                 Full keyboard nav, High-Contrast theme, ALT readers &amp; reduced motion.
               </div>
             </div>
+          </div>
+
+          <div className="auth-hero-footer">
+            <span>Open source (MIT)</span>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="auth-repo-link"
+            >
+              <span>GitHub repository</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
           </div>
         </section>
 

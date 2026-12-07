@@ -1,8 +1,24 @@
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
+function resolveCommitSha(): string {
+  const envRef = process.env.COMMIT_REF || process.env.GITHUB_SHA || '';
+  if (envRef.trim()) {
+    return envRef.trim().slice(0, 7);
+  }
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim() || 'dev';
+  } catch {
+    return 'dev';
+  }
+}
+
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
+  },
   server: {
     port: 5173,
     host: '127.0.0.1',
