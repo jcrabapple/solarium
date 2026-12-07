@@ -224,5 +224,13 @@ describe('Solarium Quick-Win Features', () => {
     // Return to Thread view via footer button
     await user.click(within(reader).getByRole('button', { name: /View 3 replies in Thread/i }));
     expect(await within(inspector).findByText(/Replies \(5\)/i)).toBeInTheDocument();
+
+    // Both top and bottom Refresh thread buttons are present in Thread Inspector
+    const refreshBtns = within(inspector).getAllByRole('button', { name: /Refresh thread/i });
+    expect(refreshBtns).toHaveLength(2);
+    await user.click(refreshBtns[1]);
+    await waitFor(() => {
+      expect(within(inspector).getByText(/Replies \(2\)/i)).toBeInTheDocument();
+    });
   });
 });

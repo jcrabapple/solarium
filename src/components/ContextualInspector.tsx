@@ -66,6 +66,7 @@ export const ContextualInspector: React.FC = () => {
   } = useApp();
 
   const [loading, setLoading] = useState(false);
+  const [threadRefreshing, setThreadRefreshing] = useState(false);
   const [threadStatus, setThreadStatus] = useState<Status | null>(null);
   const [threadCtx, setThreadCtx] = useState<StatusContext>({ ancestors: [], descendants: [] });
   const [threadViewMode, setThreadViewMode] = useState<'tree' | 'unroll'>('tree');
@@ -107,6 +108,7 @@ export const ContextualInspector: React.FC = () => {
     if (!client || !inspector) return;
     let cancelled = false;
     setLoading(true);
+    setThreadRefreshing(false);
     setCollapsedIds(new Set());
     setFlashedId(null);
     setThreadViewMode('tree');
@@ -202,6 +204,35 @@ export const ContextualInspector: React.FC = () => {
     }
     return null;
   }, [client, threadStatus, threadCtx.ancestors]);
+
+  const handleRefreshThread = useCallback(async () => {
+    if (!client || !inspector || inspector.kind !== 'thread' || threadRefreshing || loading) return;
+    setThreadRefreshing(true);
+    try {
+      const [st, ctx] = await Promise.all([
+        client.getStatus(inspector.statusId),
+        client.getStatusContext(inspector.statusId),
+      ]);
+      const prevTotal = threadCtx.ancestors.length + threadCtx.descendants.length;
+      const nextTotal = ctx.ancestors.length + ctx.descendants.length;
+      const delta = nextTotal - prevTotal;
+
+      setThreadStatus(st);
+      setThreadCtx(ctx);
+      setRemoteStatusOrigins(new Map());
+      setRemoteFetchState({ status: 'idle' });
+      announce(
+        delta > 0
+          ? `Thread refreshed (${delta} new ${delta === 1 ? 'post' : 'posts'})`
+          : 'Thread refreshed',
+        true,
+      );
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not refresh thread', true);
+    } finally {
+      setThreadRefreshing(false);
+    }
+  }, [client, inspector, threadRefreshing, loading, threadCtx.ancestors.length, threadCtx.descendants.length, announce]);
 
   const handleFetchRemoteReplies = useCallback(async () => {
     if (!client || !threadStatus || !remoteTarget || remoteFetchState.status === 'loading') return;
@@ -571,28 +602,45 @@ export const ContextualInspector: React.FC = () => {
                 </button>
               </div>
 
-              {remoteTarget && (
+              <div className="thread-toolbar-actions">
                 <button
                   type="button"
                   className="btn btn-sm thread-remote-btn"
-                  disabled={remoteFetchState.status === 'loading'}
-                  title={`Fetch missing replies directly from ${remoteTarget.ref.host}`}
-                  onClick={() => void handleFetchRemoteReplies()}
+                  disabled={threadRefreshing}
+                  title="Refresh thread to check for new replies"
+                  onClick={() => void handleRefreshThread()}
                 >
-                  {remoteFetchState.status === 'loading' ? (
-                    <RefreshCw size={13} className="spin-icon" aria-hidden="true" />
-                  ) : (
-                    <CloudDownload size={13} aria-hidden="true" />
-                  )}
-                  <span>
-                    {remoteFetchState.status === 'loading'
-                      ? 'Fetching…'
-                      : remoteFetchState.status === 'done'
-                        ? 'Refresh remote'
-                        : 'Fetch remote'}
-                  </span>
+                  <RefreshCw
+                    size={13}
+                    className={threadRefreshing ? 'spin-icon' : undefined}
+                    aria-hidden="true"
+                  />
+                  <span>{threadRefreshing ? 'Refreshing…' : 'Refresh thread'}</span>
                 </button>
-              )}
+
+                {remoteTarget && (
+                  <button
+                    type="button"
+                    className="btn btn-sm thread-remote-btn"
+                    disabled={remoteFetchState.status === 'loading'}
+                    title={`Fetch missing replies directly from ${remoteTarget.ref.host}`}
+                    onClick={() => void handleFetchRemoteReplies()}
+                  >
+                    {remoteFetchState.status === 'loading' ? (
+                      <RefreshCw size={13} className="spin-icon" aria-hidden="true" />
+                    ) : (
+                      <CloudDownload size={13} aria-hidden="true" />
+                    )}
+                    <span>
+                      {remoteFetchState.status === 'loading'
+                        ? 'Fetching…'
+                        : remoteFetchState.status === 'done'
+                          ? 'Refresh remote'
+                          : 'Fetch remote'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {remoteFetchState.status === 'done' && remoteFetchState.host && (
@@ -917,6 +965,23 @@ export const ContextualInspector: React.FC = () => {
                 )}
               </>
             )}
+
+            <div className="thread-bottom-refresh">
+              <button
+                type="button"
+                className="btn btn-sm thread-remote-btn"
+                disabled={threadRefreshing}
+                title="Refresh thread to check for new replies"
+                onClick={() => void handleRefreshThread()}
+              >
+                <RefreshCw
+                  size={13}
+                  className={threadRefreshing ? 'spin-icon' : undefined}
+                  aria-hidden="true"
+                />
+                <span>{threadRefreshing ? 'Refreshing…' : 'Refresh thread'}</span>
+              </button>
+            </div>
           </div>
         ) : inspector.kind === 'profile' && profileAcc ? (
           <div>

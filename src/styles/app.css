@@ -1547,6 +1547,20 @@ button {
   gap: 5px;
 }
 
+.thread-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.thread-bottom-refresh {
+  display: flex;
+  justify-content: center;
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 @keyframes solarium-spin {
   to {
     transform: rotate(360deg);
