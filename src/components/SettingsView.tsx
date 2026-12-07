@@ -168,7 +168,7 @@ export const SettingsView: React.FC = () => {
   const authed = Boolean(client?.isAuthenticated);
   const tabs: Array<[SettingsTab, string]> = [
     ['preferences', 'Preferences'],
-    ['notifications', 'Notifications & Push'],
+    ['notifications', 'Notifications'],
     ...(authed
       ? ([
           ['account', 'Account & Defaults'],

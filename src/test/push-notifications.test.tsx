@@ -140,7 +140,7 @@ describe('Browser Web Push notifications & per-type alert controls', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Settings & Accessibility/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole('tab', { name: /Notifications & Push/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Notifications$/i })).toHaveAttribute('aria-selected', 'true');
 
     // Enable browser push notifications
     const masterSwitch = await screen.findByRole('switch', {
