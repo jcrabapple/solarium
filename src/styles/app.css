@@ -1464,16 +1464,21 @@ button {
   pointer-events: none;
 }
 
+.thread-node:has(> .thread-branch-toggle-row) > .status-card {
+  border-bottom: none;
+  padding-bottom: 6px;
+}
+
 .thread-branch-toggle-row {
-  padding: 0 14px 8px;
+  padding: 4px 14px 12px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .thread-branch-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
   font-size: 0.76rem;
   font-weight: 600;
