@@ -243,5 +243,11 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
       'https://github.com/jcrabapple/solarium',
     );
     expect(within(aboutRegion).getByText(/^[0-9a-f]{7,}$|^dev$/i)).toBeInTheDocument();
+
+    // Left rail profile card displays following and followers counts
+    expect(within(leftRail).getByText('218')).toBeInTheDocument();
+    expect(within(leftRail).getByText('following')).toBeInTheDocument();
+    expect(within(leftRail).getByText('642')).toBeInTheDocument();
+    expect(within(leftRail).getByText('followers')).toBeInTheDocument();
   });
 });

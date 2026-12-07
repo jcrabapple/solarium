@@ -475,9 +475,19 @@ button {
 
 .account-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-width: 0;
+}
+
+.account-profile-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  padding: 0;
 }
 
 .avatar {
@@ -507,9 +517,11 @@ button {
 .account-name {
   font-weight: 700;
   font-size: 0.92rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
 }
 .account-acct {
   font-size: 0.78rem;
@@ -517,6 +529,27 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.account-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.account-stats strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.account-stats-dot {
+  opacity: 0.6;
 }
 
 .rail-about {

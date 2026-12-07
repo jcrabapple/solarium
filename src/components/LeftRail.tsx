@@ -342,37 +342,52 @@ export const LeftRail: React.FC = () => {
       {/* Multi-Account Switcher */}
       <div className="account-card">
         {currentAccount ? (
-          <div className="account-row">
-            <button
-              type="button"
-              onClick={() => navigate({ view: 'profile', accountId: currentAccount.id })}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1, textAlign: 'left', padding: 0 }}
-            >
-              <img
-                src={currentAccount.avatar_static || currentAccount.avatar}
-                alt=""
-                className="avatar avatar-sm"
-              />
-              <div className="account-meta">
-                <div className="account-name">
-                  <AccountName
-                    name={currentAccount.display_name || currentAccount.username}
-                    emojis={currentAccount.emojis}
-                  />
+          <>
+            <div className="account-row">
+              <button
+                type="button"
+                className="account-profile-btn"
+                onClick={() => navigate({ view: 'profile', accountId: currentAccount.id })}
+              >
+                <img
+                  src={currentAccount.avatar_static || currentAccount.avatar}
+                  alt=""
+                  className="avatar avatar-sm"
+                />
+                <div className="account-meta">
+                  <div className="account-name">
+                    <AccountName
+                      name={currentAccount.display_name || currentAccount.username}
+                      emojis={currentAccount.emojis}
+                    />
+                  </div>
+                  <div className="account-acct" title={`@${currentAccount.acct}`}>
+                    @{currentAccount.acct}
+                  </div>
                 </div>
-                <div className="account-acct">@{currentAccount.acct}</div>
-              </div>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-expanded={switcherOpen}
-              aria-label="Switch or add account"
-              onClick={() => setSwitcherOpen((v) => !v)}
-            >
-              <Plus size={16} aria-hidden="true" />
-            </button>
-          </div>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                aria-expanded={switcherOpen}
+                aria-label="Switch or add account"
+                onClick={() => setSwitcherOpen((v) => !v)}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="account-stats">
+              <span>
+                <strong>{currentAccount.following_count.toLocaleString()}</strong> following
+              </span>
+              <span aria-hidden="true" className="account-stats-dot">
+                ·
+              </span>
+              <span>
+                <strong>{currentAccount.followers_count.toLocaleString()}</strong> followers
+              </span>
+            </div>
+          </>
         ) : (
           <div className="account-row">
             <div className="account-meta">
