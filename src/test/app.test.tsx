@@ -114,7 +114,10 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     });
 
     // Open mobile navigation & search drawers cleanly
-    await user.click(screen.getByRole('button', { name: /Open navigation menu and timeline filters/i }));
+    const mobileMenuBtn = screen.getByRole('button', { name: /Open navigation menu and timeline filters/i });
+    expect(mobileMenuBtn.querySelector('.mobile-menu-avatar')).toBeInTheDocument();
+    expect(mobileMenuBtn.querySelector('.mobile-menu-cue')).toBeInTheDocument();
+    await user.click(mobileMenuBtn);
     expect(screen.getByRole('button', { name: /Close navigation menu/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close navigation menu/i }));
 

@@ -166,18 +166,25 @@ const SolariumWorkspace: React.FC = () => {
           <div className="mobile-topbar">
             <button
               type="button"
-              className="btn btn-ghost btn-icon mobile-menu-btn"
+              className={
+                currentAccount
+                  ? 'btn btn-ghost mobile-menu-btn is-avatar-trigger'
+                  : 'btn btn-ghost btn-icon mobile-menu-btn'
+              }
+              title="Open navigation menu and timeline filters"
               aria-label="Open navigation menu and timeline filters"
               aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(true)}
             >
               {currentAccount ? (
-                <img
-                  src={currentAccount.avatar_static || currentAccount.avatar}
-                  alt=""
-                  className="avatar avatar-sm"
-                  style={{ width: 28, height: 28, borderRadius: 8 }}
-                />
+                <>
+                  <img
+                    src={currentAccount.avatar_static || currentAccount.avatar}
+                    alt=""
+                    className="avatar avatar-sm mobile-menu-avatar"
+                  />
+                  <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
+                </>
               ) : (
                 <Menu size={20} aria-hidden="true" />
               )}
