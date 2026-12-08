@@ -158,9 +158,8 @@ const SolariumWorkspace: React.FC = () => {
         Skip to main timeline
       </a>
 
-      <div className="workspace-shell">
-        <div className="app-shell">
-          <LeftRail />
+      <div className="app-shell">
+        <LeftRail />
 
         <main id="main-timeline" className="center-column" tabIndex={-1}>
           {/* Mobile & Tablet Top Bar */}
@@ -289,8 +288,7 @@ const SolariumWorkspace: React.FC = () => {
             <span>Settings</span>
           </button>
         )}
-        </nav>
-      </div>
+      </nav>
 
       <ComposerModal />
       <EditProfileModal />

@@ -869,7 +869,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
-    document.getElementById('main-timeline')?.scrollTo?.({ top: 0, behavior: 'auto' });
   }, []);
 
   const openInspector = useCallback((target: InspectorTarget) => {
