@@ -332,6 +332,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       );
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.getElementById('main-timeline')?.scrollTo?.({ top: 0, behavior: 'smooth' });
       announce(`Loaded ${toPrepend.length} new ${toPrepend.length === 1 ? 'post' : 'posts'}`);
     }
   };
