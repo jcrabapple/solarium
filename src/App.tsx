@@ -204,12 +204,14 @@ const SolariumWorkspace: React.FC = () => {
 
             <button
               type="button"
-              className="btn btn-ghost btn-icon"
+              className="btn btn-ghost mobile-search-btn is-drawer-trigger"
+              title="Open search and server info"
               aria-label="Open search and server info"
               aria-expanded={mobileSearchOpen}
               onClick={() => setMobileSearchOpen(true)}
             >
-              <Search size={19} aria-hidden="true" />
+              <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
+              <Search size={18} aria-hidden="true" />
             </button>
           </div>
 

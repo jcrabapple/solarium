@@ -2549,19 +2549,27 @@ button {
     justify-self: end;
   }
   .mobile-topbar .mobile-menu-btn,
+  .mobile-topbar .mobile-search-btn,
   .mobile-topbar .brand-mark {
     display: inline-flex;
   }
-  .mobile-topbar .mobile-menu-btn.is-avatar-trigger {
+  .mobile-topbar .mobile-menu-btn.is-avatar-trigger,
+  .mobile-topbar .mobile-search-btn.is-drawer-trigger {
     align-items: center;
     gap: 6px;
     height: 36px;
-    padding: 3px 9px 3px 4px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--bg-surface-elevated);
   }
-  .mobile-topbar .mobile-menu-btn.is-avatar-trigger:hover {
+  .mobile-topbar .mobile-menu-btn.is-avatar-trigger {
+    padding: 3px 9px 3px 4px;
+  }
+  .mobile-topbar .mobile-search-btn.is-drawer-trigger {
+    padding: 3px 10px 3px 9px;
+  }
+  .mobile-topbar .mobile-menu-btn.is-avatar-trigger:hover,
+  .mobile-topbar .mobile-search-btn.is-drawer-trigger:hover {
     border-color: var(--border-strong);
     background: var(--bg-surface-hover);
   }

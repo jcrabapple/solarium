@@ -121,7 +121,9 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('button', { name: /Close navigation menu/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close navigation menu/i }));
 
-    await user.click(screen.getByRole('button', { name: /Open search and server info/i }));
+    const mobileSearchBtn = screen.getByRole('button', { name: /Open search and server info/i });
+    expect(mobileSearchBtn.querySelector('.mobile-menu-cue')).toBeInTheDocument();
+    await user.click(mobileSearchBtn);
     expect(screen.getByRole('button', { name: /Close search drawer/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close search drawer/i }));
 
