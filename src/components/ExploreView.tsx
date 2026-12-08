@@ -9,7 +9,7 @@ type ExploreTab = 'posts' | 'tags' | 'links' | 'collections';
 const EXPLORE_TABS: Array<[ExploreTab, string]> = [
   ['posts', 'Trending Posts'],
   ['tags', 'Hashtags'],
-  ['links', 'News & Links'],
+  ['links', 'News'],
   ['collections', 'Collections'],
 ];
 
