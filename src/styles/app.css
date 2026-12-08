@@ -1439,6 +1439,21 @@ button {
   padding-left: 8px;
   border-left-style: dashed;
 }
+.thread-children .thread-children.is-flat-continuation {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+/* Cap deep thread indentation on desktop so long threads keep readable width */
+.thread-children .thread-children .thread-children .thread-children .thread-children {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+.thread-children .thread-children .thread-children .thread-children .thread-children > .thread-node::before,
+.thread-children .thread-children.is-flat-continuation > .thread-node::before {
+  display: none;
+}
 .thread-rail-level-1 {
   border-left-color: var(--accent);
 }
@@ -2680,13 +2695,33 @@ button {
   .inspector-panel {
     min-height: calc(100dvh - 20px);
   }
+  .status-card.is-compact {
+    padding: 12px 10px;
+  }
+  .thread-branch-toggle-row {
+    padding: 4px 10px 12px;
+  }
   .thread-children {
-    margin-left: 8px;
-    padding-left: 7px;
+    margin-left: 6px;
+    padding-left: 6px;
+    border-left-width: 2px;
+  }
+  .thread-children.is-flat-continuation {
+    margin-left: 4px;
+    padding-left: 6px;
   }
   .thread-children > .thread-node::before {
-    left: -7px;
-    width: 7px;
+    left: -6px;
+    width: 6px;
+  }
+  /* Cap mobile thread nesting at 2 indentation rails so deep threads stay readable */
+  .thread-children .thread-children .thread-children {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: none;
+  }
+  .thread-children .thread-children .thread-children > .thread-node::before {
+    display: none;
   }
   .status-card.is-compact .action-btn {
     min-width: 34px;
