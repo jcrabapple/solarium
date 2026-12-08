@@ -45,6 +45,7 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Listening to Deftones — Digital Bath/i })).toBeInTheDocument();
     });
+    expect(screen.getByText(/Listening to:/i)).toBeInTheDocument();
     expect(document.querySelector('img.listening-pill-cover')).not.toBeNull();
   });
 

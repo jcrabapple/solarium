@@ -198,9 +198,15 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
             <Music size={12} />
           </span>
         )}
-        {track.live && <span className="listening-pill-live-dot" aria-hidden="true" />}
+        {variant === 'profile' && track.live && (
+          <span className="listening-pill-live-dot" aria-hidden="true" />
+        )}
         <span className="listening-pill-text">
-          {variant === 'profile' && <span className="listening-pill-prefix">Listening now · </span>}
+          {variant === 'profile' ? (
+            <span className="listening-pill-prefix">Listening now · </span>
+          ) : (
+            <span className="listening-pill-post-prefix">Listening to: </span>
+          )}
           <strong className="listening-pill-artist">{track.artist}</strong>
           <span className="listening-pill-sep"> — </span>
           <span className="listening-pill-track">{track.track}</span>

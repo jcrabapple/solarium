@@ -2831,7 +2831,7 @@ button {
 
 /* FediScrobble post-time & profile listening pills */
 .listening-pill-wrap {
-  margin-top: 8px;
+  margin-top: 14px;
   max-width: 100%;
 }
 
@@ -2915,6 +2915,11 @@ button {
 .listening-pill-prefix {
   color: var(--boost-color);
   font-weight: 600;
+}
+
+.listening-pill-post-prefix {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .listening-pill-artist {
