@@ -34,6 +34,7 @@ import { AccountName, RichText } from './RichText';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
+import { ListeningPill } from './ListeningPill';
 
 interface StatusCardProps {
   status: Status;
@@ -839,6 +840,12 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 )}
               </>
             )}
+
+            <ListeningPill
+              fields={localStatus.account.fields}
+              timestamp={localStatus.created_at}
+              variant="post"
+            />
 
             <div className="status-actions" onClick={(e) => e.stopPropagation()}>
               <button

@@ -17,6 +17,7 @@ import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 import { StatusCard } from './StatusCard';
+import { ListeningPill } from './ListeningPill';
 
 interface ProfileViewProps {
   accountId: string;
@@ -335,6 +336,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
           </div>
         )}
         <RichText html={account.note} emojis={account.emojis} />
+
+        <ListeningPill fields={account.fields} variant="profile" />
 
         <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
           <span><strong style={{ color: 'var(--text-primary)' }}>{account.following_count}</strong> following</span>

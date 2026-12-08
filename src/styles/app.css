@@ -2828,3 +2828,100 @@ button {
   border: 1px solid var(--border-strong);
   background: var(--bg-surface-elevated);
 }
+
+/* FediScrobble post-time & profile listening pills */
+.listening-pill-wrap {
+  margin-top: 8px;
+  max-width: 100%;
+}
+
+.listening-pill-wrap.is-profile {
+  margin-top: 10px;
+}
+
+.listening-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 11px 3px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.listening-pill.is-profile {
+  padding: 5px 12px 5px 6px;
+  font-size: 0.82rem;
+  border-color: var(--border-strong);
+}
+
+.listening-pill:hover {
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.listening-pill-cover {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.listening-pill.is-profile .listening-pill-cover {
+  width: 22px;
+  height: 22px;
+}
+
+.listening-pill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.listening-pill.is-profile .listening-pill-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.listening-pill-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--boost-color);
+  flex-shrink: 0;
+}
+
+.listening-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.listening-pill-prefix {
+  color: var(--boost-color);
+  font-weight: 600;
+}
+
+.listening-pill-artist {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.listening-pill-sep {
+  color: var(--text-muted);
+}
