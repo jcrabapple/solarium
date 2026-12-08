@@ -843,6 +843,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
             <ListeningPill
               fields={localStatus.account.fields}
+              note={localStatus.account.note}
               timestamp={localStatus.created_at}
               variant="post"
             />

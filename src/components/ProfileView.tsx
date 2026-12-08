@@ -337,7 +337,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         )}
         <RichText html={account.note} emojis={account.emojis} />
 
-        <ListeningPill fields={account.fields} variant="profile" />
+        <ListeningPill fields={account.fields} note={account.note} variant="profile" />
 
         <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
           <span><strong style={{ color: 'var(--text-primary)' }}>{account.following_count}</strong> following</span>

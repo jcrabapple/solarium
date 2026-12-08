@@ -11,6 +11,8 @@ const sharedClient = new FediScrobbleClient({ windowSeconds: 300, batchDelayMs: 
 
 interface ListeningPillProps {
   fields: AccountField[] | null | undefined;
+  /** Optional bio HTML (`account.note`) fallback if FediScrobble is linked in the user's bio. */
+  note?: string | null;
   /** Pass `status.created_at` for post-time listening pill, or omit for live profile Now Playing. */
   timestamp?: string | null;
   /** Compact variant for timeline post cards vs. slightly larger profile banner pill. */
@@ -21,11 +23,12 @@ interface ListeningPillProps {
 
 export const ListeningPill: React.FC<ListeningPillProps> = ({
   fields,
+  note,
   timestamp,
   variant = 'post',
   client = sharedClient,
 }) => {
-  const profile = useMemo(() => discoverFediScrobbleProfile(fields), [fields]);
+  const profile = useMemo(() => discoverFediScrobbleProfile(fields, { note }), [fields, note]);
   const [track, setTrack] = useState<ListeningTrack | null>(null);
 
   useEffect(() => {
