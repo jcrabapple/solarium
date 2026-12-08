@@ -840,30 +840,30 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                     </div>
                   </a>
                 )}
-              </>
-            )}
 
-            {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnPosts && (
-              <ListeningPill
-                fields={localStatus.account.fields}
-                note={localStatus.account.note}
-                timestamp={localStatus.created_at}
-                variant="post"
-                status={localStatus}
-                originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
-                showArtwork={prefs.fediscrobbleShowArtwork}
-                requireVerified={prefs.fediscrobbleRequireVerified}
-                followingOnly={prefs.fediscrobbleFollowingOnly}
-                accountId={localStatus.account.id}
-                isKnownFollowing={
-                  isOwnPost ||
-                  mentionDirectory.some((m) => m.account.id === localStatus.account.id && m.following)
-                    ? true
-                    : undefined
-                }
-                sessionKey={activeSession?.id}
-                mastodonClient={client}
-              />
+                {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnPosts && (
+                  <ListeningPill
+                    fields={localStatus.account.fields}
+                    note={localStatus.account.note}
+                    timestamp={localStatus.created_at}
+                    variant="post"
+                    status={localStatus}
+                    originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
+                    showArtwork={prefs.fediscrobbleShowArtwork}
+                    requireVerified={prefs.fediscrobbleRequireVerified}
+                    followingOnly={prefs.fediscrobbleFollowingOnly}
+                    accountId={localStatus.account.id}
+                    isKnownFollowing={
+                      isOwnPost ||
+                      mentionDirectory.some((m) => m.account.id === localStatus.account.id && m.following)
+                        ? true
+                        : undefined
+                    }
+                    sessionKey={activeSession?.id}
+                    mastodonClient={client}
+                  />
+                )}
+              </>
             )}
 
             <div className="status-actions" onClick={(e) => e.stopPropagation()}>

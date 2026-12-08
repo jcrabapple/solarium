@@ -7,7 +7,7 @@ import type { AccountField } from '../api/types';
 const linkedFields: AccountField[] = [
   {
     name: 'Listening',
-    value: '<a href="https://fediscrobble.snakepit.us/users/jason" rel="me">fediscrobble.snakepit.us/users/jason</a>',
+    value: '<a href="https://fediscrobble.app/users/jason" rel="me">fediscrobble.app/users/jason</a>',
     verified_at: '2026-12-08T12:00:00Z',
   },
 ];
@@ -23,7 +23,7 @@ const mockMatchedTrackResponse = () =>
       cover_url: 'https://images.example.com/pony.jpg',
       listened_at: '2026-12-08T17:14:30Z',
       delta_seconds: 30,
-      url: 'https://fediscrobble.snakepit.us/users/jason',
+      url: 'https://fediscrobble.app/users/jason',
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } },
   );
@@ -58,7 +58,7 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
             artist: 'Boards of Canada',
             album: 'Music Has the Right to Children',
             cover_url: null,
-            url: 'https://fediscrobble.snakepit.us/users/jason',
+            url: 'https://fediscrobble.app/users/jason',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -187,6 +187,50 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
     });
     const firstCallUrl = String(mockFetch.mock.calls[0]?.[0] ?? '');
     expect(firstCallUrl).toContain('https://music.example.org/api/v1/actors/alice/at');
+  });
+
+  it('sanitizes non-http(s) javascript: track URLs and blocks bio label bleed onto Mastodon links', async () => {
+    const xssFetch = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            matched: true,
+            live: false,
+            track: 'Safe Track',
+            artist: 'Safe Artist',
+            url: 'javascript:alert(1)',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    const client = new FediScrobbleClient({ fetchImpl: xssFetch, batchDelayMs: 1 });
+
+    // Bio label bleed must NOT trigger fetch against dmv.community
+    const { container: bleedContainer } = render(
+      <ListeningPill
+        fields={[]}
+        note='<p>Creator of FediScrobble. Follow me: <a href="https://dmv.community/@jcrabapple">@jcrabapple</a></p>'
+        timestamp="2026-12-08T17:15:00Z"
+        variant="post"
+        client={client}
+      />,
+    );
+    expect(bleedContainer.firstChild).toBeNull();
+    expect(xssFetch).not.toHaveBeenCalled();
+
+    render(
+      <ListeningPill
+        fields={linkedFields}
+        timestamp="2026-12-08T17:15:00Z"
+        variant="post"
+        client={client}
+      />,
+    );
+    await waitFor(() => {
+      const link = screen.getByRole('link', { name: /Listening to Safe Artist — Safe Track/i });
+      expect(link.getAttribute('href')).toBe('https://fediscrobble.app/users/jason');
+    });
   });
 
   it('renders nothing when account has no FediScrobble metadata field', () => {

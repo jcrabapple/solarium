@@ -171,6 +171,10 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
 
   const label = `${track.artist} — ${track.track}`;
   const titleText = track.album ? `${label} (${track.album})` : label;
+  const safeHref =
+    track.url && /^https?:\/\//i.test(track.url)
+      ? track.url
+      : (profile?.profileUrl ?? '#');
   const safeCover =
     showArtwork && track.cover_url && /^https?:\/\//i.test(track.cover_url) ? track.cover_url : null;
 
@@ -180,7 +184,7 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       <a
-        href={track.url}
+        href={safeHref}
         target="_blank"
         rel="noopener noreferrer"
         className={`listening-pill is-${variant}`}

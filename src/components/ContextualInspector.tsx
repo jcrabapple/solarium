@@ -45,6 +45,7 @@ import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
+import { ListeningPill } from './ListeningPill';
 
 export const ContextualInspector: React.FC = () => {
   const {
@@ -1089,6 +1090,23 @@ export const ContextualInspector: React.FC = () => {
               <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                 <RichText html={profileAcc.note} emojis={profileAcc.emojis} />
               </div>
+              {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnProfiles && (
+                <ListeningPill
+                  fields={profileAcc.fields}
+                  note={profileAcc.note}
+                  variant="profile"
+                  showArtwork={prefs.fediscrobbleShowArtwork}
+                  requireVerified={prefs.fediscrobbleRequireVerified}
+                  followingOnly={prefs.fediscrobbleFollowingOnly}
+                  isKnownFollowing={
+                    currentAccount?.id === profileAcc.id
+                      ? true
+                      : profileRel
+                        ? profileRel.following
+                        : false
+                  }
+                />
+              )}
               <div style={{ display: 'flex', gap: 14, marginTop: 12, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 <span><strong style={{ color: 'var(--text-primary)' }}>{profileAcc.following_count}</strong> following</span>
                 <span><strong style={{ color: 'var(--text-primary)' }}>{profileAcc.followers_count}</strong> followers</span>
