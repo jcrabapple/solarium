@@ -250,6 +250,15 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     await user.click(screen.getByRole('button', { name: /Save filter/i }));
     expect(await screen.findByText('AI Hype')).toBeInTheDocument();
 
+    // Editing a filter renders the Edit form inline at that filter's position (not scrolled away at the top)
+    await user.click(screen.getByRole('button', { name: /Edit filter Spoiler \/ Movie Buzz/i }));
+    const inlineEditHeading = screen.getByText('Edit filter');
+    const inlineEditWrapper = inlineEditHeading.closest('[data-editing-filter-id]');
+    expect(inlineEditWrapper).toBeInTheDocument();
+    expect(inlineEditWrapper?.previousElementSibling).toHaveTextContent(/AI Hype/);
+    await user.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    expect(screen.queryByText('Edit filter')).not.toBeInTheDocument();
+
     // Moderation tab
     await user.click(screen.getByRole('tab', { name: /^Moderation$/i }));
     expect(await screen.findByText('spam.example')).toBeInTheDocument();

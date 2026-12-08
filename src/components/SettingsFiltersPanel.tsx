@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { FilterAction, FilterContext, FilterV2 } from '../api/types';
 import { useApp } from '../state/AppContext';
@@ -36,6 +36,7 @@ export const SettingsFiltersPanel: React.FC = () => {
   const [keywordsText, setKeywordsText] = useState('');
   const [wholeWord, setWholeWord] = useState(true);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const load = useCallback(async () => {
     if (!client?.isAuthenticated) return;
@@ -56,6 +57,17 @@ export const SettingsFiltersPanel: React.FC = () => {
 
   if (!client?.isAuthenticated) return null;
 
+  const focusForm = () => {
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    });
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditingId(null);
+  };
+
   const openCreate = () => {
     setEditingId(null);
     setTitle('');
@@ -65,6 +77,7 @@ export const SettingsFiltersPanel: React.FC = () => {
     setKeywordsText('');
     setWholeWord(true);
     setFormOpen(true);
+    focusForm();
   };
 
   const openEdit = (f: FilterV2) => {
@@ -76,6 +89,7 @@ export const SettingsFiltersPanel: React.FC = () => {
     setKeywordsText(f.keywords.map((k) => k.keyword).join('\n'));
     setWholeWord(f.keywords[0]?.whole_word ?? true);
     setFormOpen(true);
+    focusForm();
   };
 
   const toggleContext = (ctx: FilterContext) => {
@@ -166,6 +180,123 @@ export const SettingsFiltersPanel: React.FC = () => {
     }
   };
 
+  const renderForm = () => (
+    <form
+      ref={formRef}
+      onSubmit={handleSave}
+      className="profile-note-box"
+      style={{ marginBottom: editingId ? 0 : 14 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <strong style={{ fontSize: '0.88rem' }}>{editingId ? 'Edit filter' : 'Create content filter'}</strong>
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          aria-label="Close filter form"
+          onClick={closeForm}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+      <div>
+        <label htmlFor="flt-title" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+          Title
+        </label>
+        <input
+          id="flt-title"
+          type="text"
+          className="input"
+          required
+          placeholder="e.g. Spoilers, Politics"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div>
+          <label htmlFor="flt-action" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+            Action
+          </label>
+          <select
+            id="flt-action"
+            className="select"
+            value={action}
+            onChange={(e) => setAction(e.target.value as FilterAction)}
+          >
+            <option value="warn">Hide with warning</option>
+            <option value="blur">Blur media only</option>
+            <option value="hide">Hide completely</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="flt-expires" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+            Duration
+          </label>
+          <select
+            id="flt-expires"
+            className="select"
+            value={expiresIn}
+            onChange={(e) => setExpiresIn(e.target.value)}
+          >
+            {EXPIRATION_OPTIONS.map(([val, label]) => (
+              <option key={val || 'never'} value={val}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div>
+        <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>Apply in contexts</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          {ALL_CONTEXTS.map(([ctx, label]) => (
+            <label key={ctx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
+              <input
+                type="checkbox"
+                checked={contexts.has(ctx)}
+                onChange={() => toggleContext(ctx)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div>
+        <label htmlFor="flt-keywords" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+          Keywords or phrases (one per line)
+        </label>
+        <textarea
+          id="flt-keywords"
+          className="textarea"
+          style={{ minHeight: 72 }}
+          placeholder={'spoiler\nseason finale'}
+          value={keywordsText}
+          onChange={(e) => setKeywordsText(e.target.value)}
+        />
+      </div>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
+        <input
+          type="checkbox"
+          checked={wholeWord}
+          onChange={(e) => setWholeWord(e.target.checked)}
+        />
+        Match whole words only
+      </label>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+        <button type="button" className="btn btn-sm" onClick={closeForm}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm"
+          disabled={saving || !title.trim() || contexts.size === 0}
+        >
+          {saving ? 'Saving…' : 'Save filter'}
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <section className="rail-section" style={{ marginTop: 0 }}>
       <div className="rail-section-title">
@@ -179,117 +310,7 @@ export const SettingsFiltersPanel: React.FC = () => {
         </button>
       </div>
 
-      {formOpen && (
-        <form onSubmit={handleSave} className="profile-note-box" style={{ marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <strong style={{ fontSize: '0.88rem' }}>{editingId ? 'Edit filter' : 'Create content filter'}</strong>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="Close filter form"
-              onClick={() => setFormOpen(false)}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div>
-            <label htmlFor="flt-title" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-              Title
-            </label>
-            <input
-              id="flt-title"
-              type="text"
-              className="input"
-              required
-              placeholder="e.g. Spoilers, Politics"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <div>
-              <label htmlFor="flt-action" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                Action
-              </label>
-              <select
-                id="flt-action"
-                className="select"
-                value={action}
-                onChange={(e) => setAction(e.target.value as FilterAction)}
-              >
-                <option value="warn">Hide with warning</option>
-                <option value="blur">Blur media only</option>
-                <option value="hide">Hide completely</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="flt-expires" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                Duration
-              </label>
-              <select
-                id="flt-expires"
-                className="select"
-                value={expiresIn}
-                onChange={(e) => setExpiresIn(e.target.value)}
-              >
-                {EXPIRATION_OPTIONS.map(([val, label]) => (
-                  <option key={val || 'never'} value={val}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>Apply in contexts</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-              {ALL_CONTEXTS.map(([ctx, label]) => (
-                <label key={ctx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={contexts.has(ctx)}
-                    onChange={() => toggleContext(ctx)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label htmlFor="flt-keywords" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-              Keywords or phrases (one per line)
-            </label>
-            <textarea
-              id="flt-keywords"
-              className="textarea"
-              style={{ minHeight: 72 }}
-              placeholder={'spoiler\nseason finale'}
-              value={keywordsText}
-              onChange={(e) => setKeywordsText(e.target.value)}
-            />
-          </div>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
-            <input
-              type="checkbox"
-              checked={wholeWord}
-              onChange={(e) => setWholeWord(e.target.checked)}
-            />
-            Match whole words only
-          </label>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <button type="button" className="btn btn-sm" onClick={() => setFormOpen(false)}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={saving || !title.trim() || contexts.size === 0}
-            >
-              {saving ? 'Saving…' : 'Save filter'}
-            </button>
-          </div>
-        </form>
-      )}
+      {formOpen && !editingId && renderForm()}
 
       {loading ? (
         <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading filters…</div>
@@ -299,44 +320,50 @@ export const SettingsFiltersPanel: React.FC = () => {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {filters.map((f) => (
-            <div key={f.id} className="profile-field-row" style={{ gap: 10 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{f.title}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  Action: <strong>{f.filter_action}</strong> • Contexts: {f.context.join(', ')}
-                  {f.expires_at ? ` • Expires ${formatFullDate(f.expires_at)}` : ''}
-                </div>
-                {f.keywords.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
-                    {f.keywords.map((kw) => (
-                      <span key={kw.id} className="cap-chip">
-                        {kw.keyword}
-                      </span>
-                    ))}
+          {filters.map((f) =>
+            formOpen && editingId === f.id ? (
+              <div key={f.id} data-editing-filter-id={f.id}>
+                {renderForm()}
+              </div>
+            ) : (
+              <div key={f.id} className="profile-field-row" style={{ gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{f.title}</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                    Action: <strong>{f.filter_action}</strong> • Contexts: {f.context.join(', ')}
+                    {f.expires_at ? ` • Expires ${formatFullDate(f.expires_at)}` : ''}
                   </div>
-                )}
+                  {f.keywords.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                      {f.keywords.map((kw) => (
+                        <span key={kw.id} className="cap-chip">
+                          {kw.keyword}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label={`Edit filter ${f.title}`}
+                    onClick={() => openEdit(f)}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label={`Delete filter ${f.title}`}
+                    onClick={() => void handleDelete(f)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label={`Edit filter ${f.title}`}
-                  onClick={() => openEdit(f)}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label={`Delete filter ${f.title}`}
-                  onClick={() => void handleDelete(f)}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ))}
+            ),
+          )}
         </div>
       )}
     </section>
