@@ -337,7 +337,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         )}
         <RichText html={account.note} emojis={account.emojis} />
 
-        <ListeningPill fields={account.fields} note={account.note} variant="profile" />
+        {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnProfiles && (
+          <ListeningPill
+            fields={account.fields}
+            note={account.note}
+            variant="profile"
+            showArtwork={prefs.fediscrobbleShowArtwork}
+            requireVerified={prefs.fediscrobbleRequireVerified}
+            followingOnly={prefs.fediscrobbleFollowingOnly}
+            isKnownFollowing={isMe ? true : rel ? rel.following : false}
+          />
+        )}
 
         <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
           <span><strong style={{ color: 'var(--text-primary)' }}>{account.following_count}</strong> following</span>

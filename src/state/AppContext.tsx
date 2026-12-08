@@ -60,6 +60,13 @@ export interface UserPreferences {
   defaultMuteDuration: number;
   defaultMuteNotifications: boolean;
   pinTrending: boolean;
+  fediscrobbleEnabled: boolean;
+  fediscrobbleShowOnPosts: boolean;
+  fediscrobbleOriginalPostsOnly: boolean;
+  fediscrobbleShowOnProfiles: boolean;
+  fediscrobbleShowArtwork: boolean;
+  fediscrobbleRequireVerified: boolean;
+  fediscrobbleFollowingOnly: boolean;
 }
 
 export type RouteState =
@@ -149,6 +156,13 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
   pinTrending: false,
+  fediscrobbleEnabled: true,
+  fediscrobbleShowOnPosts: true,
+  fediscrobbleOriginalPostsOnly: false,
+  fediscrobbleShowOnProfiles: true,
+  fediscrobbleShowArtwork: true,
+  fediscrobbleRequireVerified: false,
+  fediscrobbleFollowingOnly: false,
 };
 
 const SESSIONS_KEY = 'solarium:sessions:v1';

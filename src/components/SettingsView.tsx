@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Download,
   ExternalLink,
+  Music,
   Palette,
   RotateCcw,
   Save,
@@ -475,6 +476,123 @@ export const SettingsView: React.FC = () => {
                   />
                 </div>
               </div>
+            </section>
+
+            {/* FediScrobble Listening Pills */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <h2 className="rail-section-title">
+                <span>FediScrobble Listening Pills</span>
+                <Music size={14} aria-hidden="true" />
+              </h2>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.45 }}>
+                Shows what people were listening to when they posted, plus live Now Playing on profiles, using
+                FediScrobble links on their profile. Requests go directly to each author’s linked FediScrobble
+                server and are never sent for direct messages.
+              </p>
+
+              <div className="toggle-row">
+                <label htmlFor="pref-fediscrobble-enabled">Enable FediScrobble listening pills</label>
+                <button
+                  id="pref-fediscrobble-enabled"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.fediscrobbleEnabled}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ fediscrobbleEnabled: !prefs.fediscrobbleEnabled })}
+                />
+              </div>
+
+              {prefs.fediscrobbleEnabled && (
+                <>
+                  <div className="toggle-row">
+                    <label htmlFor="pref-fediscrobble-posts">Show listening pills on posts</label>
+                    <button
+                      id="pref-fediscrobble-posts"
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.fediscrobbleShowOnPosts}
+                      className="switch-btn"
+                      onClick={() => updatePrefs({ fediscrobbleShowOnPosts: !prefs.fediscrobbleShowOnPosts })}
+                    />
+                  </div>
+
+                  {prefs.fediscrobbleShowOnPosts && (
+                    <div className="toggle-row">
+                      <label htmlFor="pref-fediscrobble-original-only">
+                        Only show on new posts (hide on replies and quote posts)
+                      </label>
+                      <button
+                        id="pref-fediscrobble-original-only"
+                        type="button"
+                        role="switch"
+                        aria-checked={prefs.fediscrobbleOriginalPostsOnly}
+                        className="switch-btn"
+                        onClick={() =>
+                          updatePrefs({ fediscrobbleOriginalPostsOnly: !prefs.fediscrobbleOriginalPostsOnly })
+                        }
+                      />
+                    </div>
+                  )}
+
+                  <div className="toggle-row">
+                    <label htmlFor="pref-fediscrobble-profiles">Show live “Listening now” on profiles</label>
+                    <button
+                      id="pref-fediscrobble-profiles"
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.fediscrobbleShowOnProfiles}
+                      className="switch-btn"
+                      onClick={() =>
+                        updatePrefs({ fediscrobbleShowOnProfiles: !prefs.fediscrobbleShowOnProfiles })
+                      }
+                    />
+                  </div>
+
+                  <div className="toggle-row">
+                    <label htmlFor="pref-fediscrobble-artwork">Show album cover artwork</label>
+                    <button
+                      id="pref-fediscrobble-artwork"
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.fediscrobbleShowArtwork}
+                      className="switch-btn"
+                      onClick={() => updatePrefs({ fediscrobbleShowArtwork: !prefs.fediscrobbleShowArtwork })}
+                    />
+                  </div>
+
+                  <div className="toggle-row">
+                    <label htmlFor="pref-fediscrobble-following-only">
+                      Only show for accounts I follow (and myself)
+                    </label>
+                    <button
+                      id="pref-fediscrobble-following-only"
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.fediscrobbleFollowingOnly}
+                      className="switch-btn"
+                      onClick={() =>
+                        updatePrefs({ fediscrobbleFollowingOnly: !prefs.fediscrobbleFollowingOnly })
+                      }
+                    />
+                  </div>
+
+                  <div className="toggle-row">
+                    <label htmlFor="pref-fediscrobble-verified-only">
+                      Only trust verified profile links (rel=&quot;me&quot;)
+                    </label>
+                    <button
+                      id="pref-fediscrobble-verified-only"
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.fediscrobbleRequireVerified}
+                      className="switch-btn"
+                      onClick={() =>
+                        updatePrefs({ fediscrobbleRequireVerified: !prefs.fediscrobbleRequireVerified })
+                      }
+                    />
+                  </div>
+                </>
+              )}
             </section>
 
             {/* Per-Server Overrides & Backup */}
