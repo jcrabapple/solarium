@@ -46,6 +46,7 @@ interface StatusCardProps {
   topicTags?: string[];
   remoteOrigin?: string | null;
   onResolveRemote?: (status: Status) => Promise<Status | null>;
+  onReply?: (status: Status) => void;
   onStatusChange?: (updated: Status) => void;
   onStatusDelete?: (statusId: string) => void;
   onAccountHidden?: (accountId: string) => void;
@@ -62,6 +63,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   topicTags,
   remoteOrigin = null,
   onResolveRemote,
+  onReply,
   onStatusChange,
   onStatusDelete,
   onAccountHidden,
@@ -874,7 +876,12 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                 aria-label={`Reply (${localStatus.replies_count})`}
                 onClick={async () => {
                   const target = await ensureLocalStatus();
-                  if (target) openComposer({ replyTo: target });
+                  if (!target) return;
+                  if (onReply) {
+                    onReply(target);
+                  } else {
+                    openInspector({ kind: 'thread', statusId: target.id, focusReply: true });
+                  }
                 }}
               >
                 <MessageCircle size={19} aria-hidden="true" />

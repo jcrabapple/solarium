@@ -65,6 +65,7 @@ export const ComposerModal: React.FC = () => {
     closeComposer,
     setScheduledModalOpen,
     bumpTimeline,
+    notifyReplyCreated,
     announce,
   } = useApp();
 
@@ -474,8 +475,12 @@ export const ComposerModal: React.FC = () => {
         return;
       }
 
-      await client.createStatus(basePayload);
-      bumpTimeline();
+      const created = await client.createStatus(basePayload);
+      if (composer.replyTo && visibility !== 'direct') {
+        notifyReplyCreated(created, composer.replyTo.id);
+      } else {
+        bumpTimeline();
+      }
       closeComposer();
       announce(
         visibility === 'direct'

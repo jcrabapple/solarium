@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
-  BarChart2,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -10,18 +9,19 @@ import {
   Clock,
   CloudDownload,
   Copy,
+  Expand,
   ExternalLink,
   Flag,
   FolderHeart,
   GitBranch,
   Globe,
   History,
-  Image as ImageIcon,
   Mail,
   Maximize2,
   MessageCircle,
   RefreshCw,
   Search,
+  Send,
   ShieldBan,
   UserCheck,
   UserMinus,
@@ -29,9 +29,25 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { Account, CollectionWithAccounts, Relationship, Status, StatusContext, StatusEdit } from '../api/types';
+import type {
+  Account,
+  CollectionWithAccounts,
+  CredentialAccount,
+  QuoteApprovalPolicy,
+  Relationship,
+  Status,
+  StatusContext,
+  StatusEdit,
+  Visibility,
+} from '../api/types';
 import { useApp } from '../state/AppContext';
-import { formatFullDate, formatRelativeTime, htmlToPlainText, safeHostname } from '../utils/html';
+import {
+  countMastodonCharacters,
+  formatFullDate,
+  formatRelativeTime,
+  htmlToPlainText,
+  safeHostname,
+} from '../utils/html';
 import {
   buildDescendantTree,
   extractUnrolledThread,
@@ -42,14 +58,40 @@ import {
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
 import { MediaGrid } from './MediaGrid';
+import { MentionTextarea } from './MentionTextarea';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
 
+const REPLY_VISIBILITY_LABELS: Record<Visibility, string> = {
+  public: 'Public',
+  unlisted: 'Unlisted',
+  private: 'Followers',
+  direct: 'Direct',
+};
+
+function buildReplyMentionPrefix(target: Status, currentAccount: CredentialAccount | null): string {
+  const seen = new Set<string>();
+  const handles: string[] = [];
+  const myAcct = currentAccount?.acct.toLowerCase();
+  const addHandle = (acct: string) => {
+    const lower = acct.toLowerCase();
+    if (seen.has(lower)) return;
+    seen.add(lower);
+    handles.push(`@${acct}`);
+  };
+  addHandle(target.account.acct);
+  for (const m of target.mentions) {
+    if (m.acct.toLowerCase() !== myAcct) addHandle(m.acct);
+  }
+  return `${handles.join(' ')} `;
+}
+
 export const ContextualInspector: React.FC = () => {
   const {
     client,
+    capabilities,
     currentAccount,
     prefs,
     inspector,
@@ -62,6 +104,8 @@ export const ContextualInspector: React.FC = () => {
     refreshSidebarData,
     timelineVersion,
     bumpTimeline,
+    notifyReplyCreated,
+    subscribeReplyCreated,
     navigate,
     announce,
   } = useApp();
@@ -82,6 +126,10 @@ export const ContextualInspector: React.FC = () => {
   const [unrollCwOpen, setUnrollCwOpen] = useState<Set<string>>(new Set());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [flashedId, setFlashedId] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<Status | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replySending, setReplySending] = useState(false);
+  const [inlineFocusTick, setInlineFocusTick] = useState(0);
 
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
@@ -95,18 +143,48 @@ export const ContextualInspector: React.FC = () => {
   const [colBusy, setColBusy] = useState(false);
 
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
+  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const followPollTimersRef = useRef<number[]>([]);
+  const threadStatusRef = useRef<Status | null>(null);
+  threadStatusRef.current = threadStatus;
+  const threadCtxRef = useRef<StatusContext>(threadCtx);
+  threadCtxRef.current = threadCtx;
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  const inspectorKind = inspector?.kind ?? null;
+  const inspectorTargetId =
+    inspector?.kind === 'thread' || inspector?.kind === 'history'
+      ? inspector.statusId
+      : inspector?.kind === 'profile'
+        ? inspector.accountId
+        : inspector?.kind === 'collection'
+          ? inspector.collectionId
+          : null;
+  const threadFocusReply = inspector?.kind === 'thread' ? Boolean(inspector.focusReply) : false;
+  const threadFocusNonce = inspector?.kind === 'thread' ? (inspector.replyFocusNonce ?? 0) : 0;
+
+  const scrollInspectorToBottom = useCallback(() => {
+    const body = inspectorBodyRef.current;
+    if (body) {
+      body.scrollTop = body.scrollHeight;
+    }
+    const rail = body?.closest('.right-rail') as HTMLElement | null;
+    if (rail) {
+      rail.scrollTop = rail.scrollHeight;
+    }
+  }, []);
 
   const clearFollowPollTimers = useCallback(() => {
     for (const id of followPollTimersRef.current) window.clearTimeout(id);
     followPollTimersRef.current = [];
   }, []);
 
-  useEffect(() => clearFollowPollTimers, [inspector, clearFollowPollTimers]);
+  useEffect(() => clearFollowPollTimers, [inspectorKind, inspectorTargetId, clearFollowPollTimers]);
 
   useEffect(() => {
-    if (!client || !inspector) return;
+    if (!client || !inspectorKind || !inspectorTargetId) return;
     let cancelled = false;
     setLoading(true);
     setThreadRefreshing(false);
@@ -116,34 +194,38 @@ export const ContextualInspector: React.FC = () => {
     setRemoteStatusOrigins(new Map());
     setRemoteFetchState({ status: 'idle' });
     setUnrollCwOpen(new Set());
+    setReplyTarget(null);
+    setReplyText('');
+    lastHandledFocusNonceRef.current = null;
 
     void (async () => {
       try {
-        if (inspector.kind === 'thread') {
+        if (inspectorKind === 'thread') {
           const [st, ctx] = await Promise.all([
-            client.getStatus(inspector.statusId),
-            client.getStatusContext(inspector.statusId),
+            client.getStatus(inspectorTargetId),
+            client.getStatusContext(inspectorTargetId),
           ]);
           if (!cancelled) {
             setThreadStatus(st);
             setThreadCtx(ctx);
+            setReplyTarget(st);
           }
-        } else if (inspector.kind === 'profile') {
+        } else if (inspectorKind === 'profile') {
           const [acc, posts, rels] = await Promise.all([
-            client.getAccount(inspector.accountId),
-            client.getAccountStatuses(inspector.accountId, { exclude_replies: true }),
-            client.getRelationships([inspector.accountId]),
+            client.getAccount(inspectorTargetId),
+            client.getAccountStatuses(inspectorTargetId, { exclude_replies: true }),
+            client.getRelationships([inspectorTargetId]),
           ]);
           if (!cancelled) {
             setProfileAcc(acc);
             setProfilePosts(posts.slice(0, 6));
             setProfileRel(rels[0] ?? null);
           }
-        } else if (inspector.kind === 'history') {
-          const list = await client.getStatusHistory(inspector.statusId);
+        } else if (inspectorKind === 'history') {
+          const list = await client.getStatusHistory(inspectorTargetId);
           if (!cancelled) setEdits(list);
-        } else if (inspector.kind === 'collection') {
-          const detail = await client.getCollection(inspector.collectionId);
+        } else if (inspectorKind === 'collection') {
+          const detail = await client.getCollection(inspectorTargetId);
           if (!cancelled) setCollectionDetail(detail);
         }
       } catch (err) {
@@ -156,7 +238,93 @@ export const ContextualInspector: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [client, inspector, timelineVersion, announce]);
+  }, [client, inspectorKind, inspectorTargetId, timelineVersion, announce]);
+
+  // When opened via Reply from a timeline, prefill mentions and scroll to the bottom reply box
+  useEffect(() => {
+    if (
+      inspectorKind !== 'thread' ||
+      !threadFocusReply ||
+      loading ||
+      !threadStatus ||
+      threadStatus.id !== inspectorTargetId
+    ) {
+      return;
+    }
+    if (lastHandledFocusNonceRef.current === threadFocusNonce) return;
+    lastHandledFocusNonceRef.current = threadFocusNonce;
+    setReplyTarget(threadStatus);
+    setReplyText((prev) => (prev.trim() ? prev : buildReplyMentionPrefix(threadStatus, currentAccount)));
+    setInlineFocusTick((t) => t + 1);
+  }, [inspectorKind, inspectorTargetId, threadFocusReply, threadFocusNonce, loading, threadStatus, currentAccount]);
+
+  // After React commits the inline reply target/text, scroll inspector to bottom and focus input without scrolling window
+  useEffect(() => {
+    if (inlineFocusTick === 0) return;
+    const rafId = window.requestAnimationFrame(() => {
+      scrollInspectorToBottom();
+      const el = replyTextareaRef.current;
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [inlineFocusTick, scrollInspectorToBottom]);
+
+  // Append newly created replies (from inline box or Full editor) into the open thread and stay at bottom
+  useEffect(() => {
+    return subscribeReplyCreated(({ reply, inReplyToId }) => {
+      const currentStatus = threadStatusRef.current;
+      const currentCtx = threadCtxRef.current;
+      if (!currentStatus) return;
+
+      const belongsToThread =
+        currentStatus.id === inReplyToId ||
+        currentCtx.ancestors.some((a) => a.id === inReplyToId) ||
+        currentCtx.descendants.some((d) => d.id === inReplyToId);
+      if (!belongsToThread) return;
+
+      if (currentStatus.id === inReplyToId) {
+        setThreadStatus((prev) =>
+          prev && prev.id === inReplyToId ? { ...prev, replies_count: prev.replies_count + 1 } : prev,
+        );
+      }
+      setThreadCtx((prev) => {
+        const nextAncestors = prev.ancestors.map((a) =>
+          a.id === inReplyToId ? { ...a, replies_count: a.replies_count + 1 } : a,
+        );
+        const updatedDescendants = prev.descendants.map((d) =>
+          d.id === inReplyToId ? { ...d, replies_count: d.replies_count + 1 } : d,
+        );
+        const alreadyPresent = updatedDescendants.some((d) => d.id === reply.id);
+        return {
+          ancestors: nextAncestors,
+          descendants: alreadyPresent ? updatedDescendants : [...updatedDescendants, reply],
+        };
+      });
+
+      window.requestAnimationFrame(() => {
+        scrollInspectorToBottom();
+      });
+    });
+  }, [subscribeReplyCreated, scrollInspectorToBottom]);
+
+  const handleReplyToInThread = useCallback(
+    (target: Status) => {
+      setReplyTarget((prevTarget) => {
+        setReplyText((prevText) => {
+          if (!prevText.trim() || prevTarget?.id !== target.id) {
+            return buildReplyMentionPrefix(target, currentAccount);
+          }
+          return prevText;
+        });
+        return target;
+      });
+      setInlineFocusTick((t) => t + 1);
+    },
+    [currentAccount],
+  );
 
   const registerNodeRef = useCallback((id: string, el: HTMLElement | null) => {
     if (el) nodeRefs.current.set(id, el);
@@ -461,6 +629,41 @@ export const ContextualInspector: React.FC = () => {
     }
   };
 
+  const activeReplyTarget = replyTarget ?? threadStatus;
+  const replyVisibility: Visibility =
+    activeReplyTarget?.visibility ?? currentAccount?.source?.privacy ?? 'public';
+  const replyQuotePolicy: QuoteApprovalPolicy =
+    replyVisibility === 'private' || replyVisibility === 'direct'
+      ? 'nobody'
+      : (currentAccount?.source?.quote_policy ?? 'public');
+  const replyRemaining =
+    capabilities.maxCharacters - countMastodonCharacters(replyText, capabilities.charactersReservedPerUrl);
+
+  const handleInlineReplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client?.isAuthenticated || !activeReplyTarget || !replyText.trim() || replyRemaining < 0 || replySending) {
+      return;
+    }
+    setReplySending(true);
+    try {
+      const created = await client.createStatus({
+        status: replyText.trim(),
+        in_reply_to_id: activeReplyTarget.id,
+        visibility: replyVisibility,
+        quote_approval_policy: replyQuotePolicy,
+        spoiler_text: activeReplyTarget.spoiler_text || undefined,
+        sensitive: Boolean(activeReplyTarget.spoiler_text),
+      });
+      setReplyText('');
+      notifyReplyCreated(created, activeReplyTarget.id);
+      announce('Reply published');
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not publish reply');
+    } finally {
+      setReplySending(false);
+    }
+  };
+
   const maxVisualDepth = typeof window !== 'undefined' && window.innerWidth <= 600 ? 3 : 4;
 
   const renderBranch = (nodes: ThreadNode[], visualDepth: number): React.ReactNode =>
@@ -487,6 +690,7 @@ export const ContextualInspector: React.FC = () => {
             hideTimelineReplyCue
             remoteOrigin={remoteStatusOrigins.get(node.status.id) ?? null}
             onResolveRemote={handleResolveRemoteStatus}
+            onReply={handleReplyToInThread}
             replyingTo={
               node.parent && parentName
                 ? {
@@ -571,7 +775,7 @@ export const ContextualInspector: React.FC = () => {
         </div>
       </header>
 
-      <div className="inspector-body">
+      <div ref={inspectorBodyRef} className="inspector-body">
         {loading ? (
           <div className="empty-state" role="status">
             Loading…
@@ -848,10 +1052,10 @@ export const ContextualInspector: React.FC = () => {
                         const tail = unrolled.posts[unrolled.posts.length - 1] ?? threadStatus;
                         if (remoteStatusOrigins.has(tail.id)) {
                           const resolved = await handleResolveRemoteStatus(tail);
-                          openComposer({ replyTo: resolved ?? threadStatus });
+                          handleReplyToInThread(resolved ?? threadStatus);
                           return;
                         }
-                        openComposer({ replyTo: tail });
+                        handleReplyToInThread(tail);
                       }}
                     >
                       <MessageCircle size={14} aria-hidden="true" />
@@ -890,6 +1094,7 @@ export const ContextualInspector: React.FC = () => {
                             hideTimelineReplyCue
                             remoteOrigin={remoteStatusOrigins.get(a.id) ?? null}
                             onResolveRemote={handleResolveRemoteStatus}
+                            onReply={handleReplyToInThread}
                             replyingTo={
                               prevParent
                                 ? {
@@ -917,6 +1122,7 @@ export const ContextualInspector: React.FC = () => {
                     compact
                     isOp={threadStatus.account.id === opAccountId}
                     hideTimelineReplyCue
+                    onReply={handleReplyToInThread}
                     replyingTo={
                       threadCtx.ancestors.length > 0
                         ? {
@@ -934,23 +1140,6 @@ export const ContextualInspector: React.FC = () => {
                   />
                 </div>
 
-                {client?.isAuthenticated && (
-                  <div className="thread-reply-bar">
-                    <button
-                      type="button"
-                      className="thread-reply-trigger"
-                      onClick={() => openComposer({ replyTo: threadStatus })}
-                    >
-                      <MessageCircle size={16} aria-hidden="true" />
-                      <span>Reply to @{threadStatus.account.username}…</span>
-                      <span className="thread-reply-hints" aria-hidden="true">
-                        <ImageIcon size={14} />
-                        <BarChart2 size={14} />
-                      </span>
-                    </button>
-                  </div>
-                )}
-
                 {/* Branching Descendant Replies */}
                 {descendantTree.length > 0 ? (
                   <div className="thread-descendants" aria-label="Thread replies">
@@ -961,7 +1150,7 @@ export const ContextualInspector: React.FC = () => {
                   </div>
                 ) : (
                   <div style={{ padding: 18, fontSize: '0.84rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                    No replies yet. Start the conversation above.
+                    No replies yet. Start the conversation below.
                   </div>
                 )}
               </>
@@ -983,6 +1172,96 @@ export const ContextualInspector: React.FC = () => {
                 <span>{threadRefreshing ? 'Refreshing…' : 'Refresh thread'}</span>
               </button>
             </div>
+
+            {client?.isAuthenticated && activeReplyTarget && (
+              <section className="thread-inline-reply" aria-label="Reply to thread">
+                <div className="thread-inline-reply-header">
+                  <span className="thread-inline-reply-target">
+                    <MessageCircle size={13} aria-hidden="true" />
+                    <span>
+                      Replying to <strong>@{activeReplyTarget.account.username}</strong>
+                    </span>
+                    {activeReplyTarget.id !== threadStatus.id && (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ fontSize: '0.72rem', padding: '1px 5px', marginLeft: 4 }}
+                        onClick={() => handleReplyToInThread(threadStatus)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{
+                      fontSize: '0.74rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      color: 'var(--accent-text)',
+                      flexShrink: 0,
+                    }}
+                    onClick={() =>
+                      openComposer({
+                        replyTo: activeReplyTarget,
+                        initialText: replyText || undefined,
+                      })
+                    }
+                  >
+                    <Expand size={12} aria-hidden="true" />
+                    Full editor
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => void handleInlineReplySubmit(e)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      void handleInlineReplySubmit(e);
+                    }
+                  }}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                >
+                  <label htmlFor="thread-inline-reply-input" className="sr-only">
+                    Reply to @{activeReplyTarget.account.username}
+                  </label>
+                  <MentionTextarea
+                    id="thread-inline-reply-input"
+                    inputRef={replyTextareaRef}
+                    className="textarea"
+                    style={{ minHeight: 78 }}
+                    placeholder={`Reply to @${activeReplyTarget.account.username}… (@ to mention)`}
+                    value={replyText}
+                    onChange={setReplyText}
+                  />
+                  <div className="thread-inline-reply-footer">
+                    <span
+                      style={{
+                        fontSize: '0.74rem',
+                        color:
+                          replyRemaining < 0
+                            ? 'var(--danger-color)'
+                            : replyRemaining < 40
+                              ? 'var(--fav-color)'
+                              : 'var(--text-muted)',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {REPLY_VISIBILITY_LABELS[replyVisibility]} • {replyRemaining} left
+                    </span>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={!replyText.trim() || replyRemaining < 0 || replySending}
+                    >
+                      <Send size={13} aria-hidden="true" />
+                      {replySending ? 'Replying…' : 'Reply'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
           </div>
         ) : inspector.kind === 'profile' && profileAcc ? (
           <div>

@@ -1383,36 +1383,39 @@ button {
   border-bottom: 1px solid var(--border-strong);
 }
 
-.thread-reply-bar {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-subtle);
+.thread-inline-reply {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.thread-reply-trigger {
-  width: 100%;
+.thread-inline-reply-header {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 13px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface-elevated);
-  color: var(--text-muted);
-  font-size: 0.9rem;
-  text-align: left;
-  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
-.thread-reply-trigger:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-  background: var(--bg-surface-hover);
-}
-.thread-reply-hints {
-  margin-left: auto;
+
+.thread-inline-reply-target {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  opacity: 0.7;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-inline-reply-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .thread-section-label {

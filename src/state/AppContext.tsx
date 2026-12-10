@@ -86,10 +86,15 @@ export type RouteState =
   | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' };
 
 export type InspectorTarget =
-  | { kind: 'thread'; statusId: string }
+  | { kind: 'thread'; statusId: string; focusReply?: boolean; replyFocusNonce?: number }
   | { kind: 'profile'; accountId: string }
   | { kind: 'history'; statusId: string }
   | { kind: 'collection'; collectionId: string };
+
+export interface ReplyCreatedEvent {
+  reply: Status;
+  inReplyToId: string;
+}
 
 export interface ComposerState {
   open: boolean;
@@ -220,6 +225,8 @@ interface AppContextValue {
   closeComposer: () => void;
   timelineVersion: number;
   bumpTimeline: () => void;
+  notifyReplyCreated: (reply: Status, inReplyToId: string) => void;
+  subscribeReplyCreated: (listener: (ev: ReplyCreatedEvent) => void) => () => void;
   refreshSidebarData: () => Promise<void>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
 
@@ -348,6 +355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toastTimerRef = useRef<number | null>(null);
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
+  const replyCreatedListenersRef = useRef<Set<(ev: ReplyCreatedEvent) => void>>(new Set());
+  const replyFocusSeqRef = useRef(0);
   const routeRef = useRef<RouteState>(route);
   routeRef.current = route;
   const inspectorStackRef = useRef<InspectorTarget[]>(inspectorStack);
@@ -890,8 +899,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMobileSearchOpen(false);
     setInspectorStack((prev) => {
       const top = prev[prev.length - 1];
-      if (top && JSON.stringify(top) === JSON.stringify(target)) return prev;
-      const next = [...prev, target];
+      const sameTarget =
+        top &&
+        top.kind === target.kind &&
+        ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
+          (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
+          (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
+          (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
+      if (sameTarget) {
+        if (target.kind === 'thread' && target.focusReply) {
+          return [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
+        }
+        return prev;
+      }
+      const nextTarget: InspectorTarget =
+        target.kind === 'thread' && target.focusReply
+          ? { ...target, replyFocusNonce: target.replyFocusNonce ?? ++replyFocusSeqRef.current }
+          : target;
+      const next = [...prev, nextTarget];
       window.history.pushState(
         {
           solarium: true,
@@ -936,6 +961,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const bumpTimeline = useCallback(() => {
     setTimelineVersion((v) => v + 1);
+  }, []);
+
+  const notifyReplyCreated = useCallback((reply: Status, inReplyToId: string) => {
+    const ev: ReplyCreatedEvent = { reply, inReplyToId };
+    for (const listener of replyCreatedListenersRef.current) {
+      listener(ev);
+    }
+  }, []);
+
+  const subscribeReplyCreated = useCallback((listener: (ev: ReplyCreatedEvent) => void) => {
+    replyCreatedListenersRef.current.add(listener);
+    return () => {
+      replyCreatedListenersRef.current.delete(listener);
+    };
   }, []);
 
   const openLightbox = useCallback((media: MediaAttachment[], index: number) => {
@@ -998,6 +1037,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closeComposer,
     timelineVersion,
     bumpTimeline,
+    notifyReplyCreated,
+    subscribeReplyCreated,
     refreshSidebarData,
     subscribeUserStream,
     lightbox,

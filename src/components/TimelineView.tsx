@@ -26,6 +26,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     openInspector,
     openComposer,
     subscribeUserStream,
+    subscribeReplyCreated,
     announce,
   } = useApp();
 
@@ -180,6 +181,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     return client.connectStream(stream, handleEvent);
   }, [client, kind, subscribeUserStream, prefs.streamingEnabled, prefs.newPostsBehavior]);
 
+  // Increment reply counts in-place without reloading the timeline or losing scroll position
+  useEffect(() => {
+    return subscribeReplyCreated(({ inReplyToId }) => {
+      setPages((prev) =>
+        prev.map((page) =>
+          page.map((s) => {
+            if (s.id === inReplyToId) {
+              return { ...s, replies_count: s.replies_count + 1 };
+            }
+            if (s.reblog?.id === inReplyToId) {
+              return { ...s, reblog: { ...s.reblog, replies_count: s.reblog.replies_count + 1 } };
+            }
+            return s;
+          }),
+        ),
+      );
+    });
+  }, [subscribeReplyCreated]);
+
   const loadMoreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!prefs.infiniteScroll || !nextMaxId || loading || loadingMore) return;
@@ -259,7 +279,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           openInspector({ kind: 'thread', statusId: actual.id });
         } else if (e.key === 'r' && client?.isAuthenticated) {
           e.preventDefault();
-          openComposer({ replyTo: actual });
+          openInspector({ kind: 'thread', statusId: actual.id, focusReply: true });
         } else if (e.key === 'q' && client?.isAuthenticated && canQuote) {
           e.preventDefault();
           openComposer({ quoteStatus: actual });

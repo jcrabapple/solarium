@@ -173,7 +173,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
           className="action-btn boost-action-btn"
           disabled={!canInteract}
           aria-label={`Reply (${orig.replies_count})`}
-          onClick={() => openComposer({ replyTo: orig })}
+          onClick={() => openInspector({ kind: 'thread', statusId: orig.id, focusReply: true })}
         >
           <MessageCircle size={17} aria-hidden="true" />
           <span>{formatCompactNumber(orig.replies_count)}</span>
