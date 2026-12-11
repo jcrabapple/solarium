@@ -62,6 +62,7 @@ export const RightRail: React.FC = () => {
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
   const [trendingOpen, setTrendingOpen] = useState<boolean>(() => prefs.pinTrending);
+  const [drawerViewportBox, setDrawerViewportBox] = useState<{ top: number; height: number } | null>(null);
 
   useEffect(() => {
     if (prefs.pinTrending) {
@@ -143,6 +144,42 @@ export const RightRail: React.FC = () => {
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = typeof window !== 'undefined' && window.innerWidth <= 1180;
 
+  // Track mobile/tablet visualViewport so the right-rail drawer stays cleanly above the on-screen keyboard
+  useEffect(() => {
+    if (!isDrawerOpen) {
+      setDrawerViewportBox(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const sync = () => {
+      if (window.innerWidth <= 1180) {
+        setDrawerViewportBox({ top: vv.offsetTop, height: vv.height });
+      } else {
+        setDrawerViewportBox(null);
+      }
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, [isDrawerOpen]);
+
+  const drawerStyle: React.CSSProperties | undefined =
+    isDrawerOpen && drawerViewportBox
+      ? {
+          top: `${drawerViewportBox.top}px`,
+          height: `${drawerViewportBox.height}px`,
+          bottom: 'auto',
+        }
+      : undefined;
+
   useDialogFocusTrap(
     isDrawerOpen && isCompactViewport,
     railRef,
@@ -182,6 +219,7 @@ export const RightRail: React.FC = () => {
       <aside
         ref={railRef}
         className={`right-rail ${isDrawerOpen ? 'is-drawer-open' : ''}`}
+        style={drawerStyle}
         aria-label={inspector ? 'Contextual inspector' : 'Companion dashboard'}
         tabIndex={isDrawerOpen && isCompactViewport ? -1 : undefined}
       >

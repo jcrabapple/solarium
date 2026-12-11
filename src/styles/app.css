@@ -2506,6 +2506,9 @@ button {
     padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(20px + env(safe-area-inset-bottom, 0px));
     -webkit-overflow-scrolling: touch;
   }
+  .right-rail.is-drawer-open .inspector-panel {
+    min-height: 100%;
+  }
 }
 
 @media (max-width: 820px) {
@@ -2696,7 +2699,7 @@ button {
     padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(16px + env(safe-area-inset-bottom, 0px));
   }
   .inspector-panel {
-    min-height: calc(100dvh - 20px);
+    min-height: 100%;
   }
   .status-card.is-compact {
     padding: 12px 10px;

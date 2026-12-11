@@ -112,4 +112,68 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     });
     expect(within(feed).getAllByRole('article')[0]).toBe(firstCard);
   });
+
+  it('resizes the mobile inspector drawer to visualViewport and keeps the inline reply scrolled above the keyboard', async () => {
+    const user = userEvent.setup();
+    const origInnerWidth = window.innerWidth;
+    const origVisualViewport = window.visualViewport;
+
+    const listeners = new Map<string, Set<EventListener>>();
+    const mockVV = {
+      height: 844,
+      offsetTop: 0,
+      width: 390,
+      addEventListener: (type: string, fn: EventListener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: EventListener) => {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    const emitVV = (type: string) => {
+      for (const fn of listeners.get(type) ?? []) fn(new Event(type));
+    };
+
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(window, 'visualViewport', { value: mockVV, configurable: true });
+
+    try {
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+      });
+
+      const feed = screen.getByRole('feed', { name: 'Home' });
+      const firstCard = within(feed).getAllByRole('article')[0];
+      await user.click(within(firstCard).getByRole('button', { name: /^Reply \(\d+\)$/i }));
+
+      const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
+      const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+      const textarea = within(inlineReplyRegion).getByRole('combobox') as HTMLTextAreaElement;
+      const rightRail = threadRegion.closest('.right-rail') as HTMLElement;
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea);
+      });
+
+      // Simulate mobile software keyboard opening (visualViewport shrinks to 410px)
+      Object.defineProperty(rightRail, 'scrollHeight', { value: 1100, configurable: true });
+      rightRail.scrollTop = 200;
+      mockVV.height = 410;
+      mockVV.offsetTop = 0;
+      emitVV('resize');
+
+      await waitFor(() => {
+        expect(rightRail.style.height).toBe('410px');
+        expect(rightRail.style.bottom).toBe('auto');
+        expect(rightRail.scrollTop).toBe(1100);
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true });
+      Object.defineProperty(window, 'visualViewport', { value: origVisualViewport, configurable: true });
+    }
+  });
 });

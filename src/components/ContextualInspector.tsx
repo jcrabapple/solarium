@@ -272,6 +272,27 @@ export const ContextualInspector: React.FC = () => {
     return () => window.cancelAnimationFrame(rafId);
   }, [inlineFocusTick, scrollInspectorToBottom]);
 
+  // Keep the inline reply field scrolled cleanly above the mobile virtual keyboard
+  useEffect(() => {
+    if (inspectorKind !== 'thread') return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const onViewportChange = () => {
+      if (document.activeElement !== replyTextareaRef.current) return;
+      window.requestAnimationFrame(() => {
+        scrollInspectorToBottom();
+      });
+    };
+
+    vv.addEventListener('resize', onViewportChange);
+    vv.addEventListener('scroll', onViewportChange);
+    return () => {
+      vv.removeEventListener('resize', onViewportChange);
+      vv.removeEventListener('scroll', onViewportChange);
+    };
+  }, [inspectorKind, scrollInspectorToBottom]);
+
   // Append newly created replies (from inline box or Full editor) into the open thread and stay at bottom
   useEffect(() => {
     return subscribeReplyCreated(({ reply, inReplyToId }) => {
@@ -1216,6 +1237,10 @@ export const ContextualInspector: React.FC = () => {
                 </div>
                 <form
                   onSubmit={(e) => void handleInlineReplySubmit(e)}
+                  onFocus={() => {
+                    window.requestAnimationFrame(() => scrollInspectorToBottom());
+                    window.setTimeout(() => scrollInspectorToBottom(), 250);
+                  }}
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                       void handleInlineReplySubmit(e);
