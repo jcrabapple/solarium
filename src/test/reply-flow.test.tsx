@@ -2,6 +2,59 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
+import { AppProvider } from '../state/AppContext';
+import { StatusCard } from '../components/StatusCard';
+import type { Account, Status } from '../api/types';
+
+const testAccount: Account = {
+  id: 'acc-1',
+  username: 'jcrabapple',
+  acct: 'jcrabapple',
+  display_name: 'jcrabapple',
+  locked: false,
+  bot: false,
+  created_at: '2025-01-01T00:00:00Z',
+  note: '',
+  url: 'https://dmv.community/@jcrabapple',
+  avatar: '',
+  avatar_static: '',
+  header: '',
+  header_static: '',
+  followers_count: 1,
+  following_count: 1,
+  statuses_count: 1,
+  emojis: [],
+  fields: [],
+};
+
+function makeReplyStatus(overrides: Partial<Status> = {}): Status {
+  return {
+    id: 'reply-1',
+    created_at: '2026-12-12T02:02:51Z',
+    in_reply_to_id: 'parent-1',
+    in_reply_to_account_id: 'acc-other',
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://dmv.community/users/jcrabapple/statuses/reply-1',
+    url: 'https://dmv.community/@jcrabapple/reply-1',
+    replies_count: 0,
+    reblogs_count: 0,
+    favourites_count: 0,
+    edited_at: null,
+    content: '<p>That was a fantastic scene.</p>',
+    reblog: null,
+    account: testAccount,
+    media_attachments: [],
+    mentions: [],
+    tags: [],
+    emojis: [],
+    card: null,
+    poll: null,
+    ...overrides,
+  };
+}
 
 describe('Timeline reply -> Thread Inspector inline reply flow', () => {
   beforeEach(() => {
@@ -175,5 +228,75 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
       Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true });
       Object.defineProperty(window, 'visualViewport', { value: origVisualViewport, configurable: true });
     }
+  });
+
+  it('prefills @mentions when focusing the inline reply box after opening a thread without clicking Reply, and respects manual clearing', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    const feed = screen.getByRole('feed', { name: 'Home' });
+    const firstCard = within(feed).getAllByRole('article')[0];
+
+    // Open the thread by clicking the post card (not the Reply button)
+    await user.click(firstCard);
+
+    const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
+    const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+    const textarea = within(inlineReplyRegion).getByRole('combobox') as HTMLTextAreaElement;
+
+    // Before focusing the reply box, it stays empty so the Reply button remains disabled
+    expect(textarea.value).toBe('');
+
+    // Focusing the reply box prefills the target @mention
+    await user.click(textarea);
+    await waitFor(() => {
+      expect(textarea.value).toMatch(/^@[\w.@+-]+\s$/);
+    });
+
+    // If the user explicitly clears the mention, blurring and refocusing does not re-insert it
+    await user.clear(textarea);
+    expect(textarea.value).toBe('');
+    await user.tab();
+    await user.click(textarea);
+    expect(textarea.value).toBe('');
+  });
+
+  it('shows a reply indicator on timeline cards even when mentions is empty', () => {
+    const { rerender } = render(
+      <AppProvider>
+        <StatusCard status={makeReplyStatus({ mentions: [], in_reply_to_account_id: 'acc-other' })} />
+      </AppProvider>,
+    );
+    expect(screen.getByText('Replying to a post')).toBeInTheDocument();
+
+    // Self-reply without mentions shows the author's handle
+    rerender(
+      <AppProvider>
+        <StatusCard status={makeReplyStatus({ id: 'reply-2', mentions: [], in_reply_to_account_id: testAccount.id })} />
+      </AppProvider>,
+    );
+    expect(screen.getByText('Replying to @jcrabapple')).toBeInTheDocument();
+
+    // Reply with mentions prefers the mention matching in_reply_to_account_id
+    rerender(
+      <AppProvider>
+        <StatusCard
+          status={makeReplyStatus({
+            id: 'reply-3',
+            in_reply_to_account_id: 'acc-trixter',
+            mentions: [
+              { id: 'acc-other', username: 'other', url: 'https://example.social/@other', acct: 'other@example.social' },
+              { id: 'acc-trixter', username: 'trixter', url: 'https://retro.pizza/@trixter', acct: 'trixter@retro.pizza' },
+            ],
+          })}
+        />
+      </AppProvider>,
+    );
+    expect(screen.getByText('Replying to @trixter and 1 other')).toBeInTheDocument();
   });
 });

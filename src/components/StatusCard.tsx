@@ -504,12 +504,27 @@ export const StatusCard: React.FC<StatusCardProps> = ({
         </div>
       )}
 
-      {!replyingTo && !hideTimelineReplyCue && !boostedBy && localStatus.in_reply_to_id && localStatus.mentions.length > 0 && (
+      {!replyingTo && !hideTimelineReplyCue && !boostedBy && localStatus.in_reply_to_id && (
         <div className="status-context-row">
           <CornerDownRight size={13} aria-hidden="true" />
           <span>
-            Replying to @{localStatus.mentions[0].username}
-            {localStatus.mentions.length > 1 ? ` and ${localStatus.mentions.length - 1} other${localStatus.mentions.length > 2 ? 's' : ''}` : ''}
+            {(() => {
+              if (localStatus.mentions.length > 0) {
+                const primary =
+                  (localStatus.in_reply_to_account_id
+                    ? localStatus.mentions.find((m) => m.id === localStatus.in_reply_to_account_id)
+                    : undefined) ?? localStatus.mentions[0];
+                const others = localStatus.mentions.length - 1;
+                return `Replying to @${primary.username}${others > 0 ? ` and ${others} other${others > 1 ? 's' : ''}` : ''}`;
+              }
+              if (
+                localStatus.in_reply_to_account_id &&
+                localStatus.in_reply_to_account_id === localStatus.account.id
+              ) {
+                return `Replying to @${localStatus.account.username}`;
+              }
+              return 'Replying to a post';
+            })()}
           </span>
         </div>
       )}

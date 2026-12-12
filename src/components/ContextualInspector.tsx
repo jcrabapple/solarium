@@ -152,6 +152,7 @@ export const ContextualInspector: React.FC = () => {
   const threadCtxRef = useRef<StatusContext>(threadCtx);
   threadCtxRef.current = threadCtx;
   const lastHandledFocusNonceRef = useRef<number | null>(null);
+  const prefilledReplyTargetIdRef = useRef<string | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
   const inspectorTargetId =
@@ -197,6 +198,7 @@ export const ContextualInspector: React.FC = () => {
     setReplyTarget(null);
     setReplyText('');
     lastHandledFocusNonceRef.current = null;
+    prefilledReplyTargetIdRef.current = null;
 
     void (async () => {
       try {
@@ -253,6 +255,7 @@ export const ContextualInspector: React.FC = () => {
     }
     if (lastHandledFocusNonceRef.current === threadFocusNonce) return;
     lastHandledFocusNonceRef.current = threadFocusNonce;
+    prefilledReplyTargetIdRef.current = threadStatus.id;
     setReplyTarget(threadStatus);
     setReplyText((prev) => (prev.trim() ? prev : buildReplyMentionPrefix(threadStatus, currentAccount)));
     setInlineFocusTick((t) => t + 1);
@@ -333,6 +336,7 @@ export const ContextualInspector: React.FC = () => {
 
   const handleReplyToInThread = useCallback(
     (target: Status) => {
+      prefilledReplyTargetIdRef.current = target.id;
       setReplyTarget((prevTarget) => {
         setReplyText((prevText) => {
           if (!prevText.trim() || prevTarget?.id !== target.id) {
@@ -676,6 +680,7 @@ export const ContextualInspector: React.FC = () => {
         sensitive: Boolean(activeReplyTarget.spoiler_text),
       });
       setReplyText('');
+      prefilledReplyTargetIdRef.current = null;
       notifyReplyCreated(created, activeReplyTarget.id);
       announce('Reply published');
     } catch (err) {
@@ -1237,7 +1242,23 @@ export const ContextualInspector: React.FC = () => {
                 </div>
                 <form
                   onSubmit={(e) => void handleInlineReplySubmit(e)}
-                  onFocus={() => {
+                  onFocus={(e) => {
+                    if (
+                      (e.target as Node) === replyTextareaRef.current &&
+                      activeReplyTarget &&
+                      !replyText.trim() &&
+                      prefilledReplyTargetIdRef.current !== activeReplyTarget.id
+                    ) {
+                      prefilledReplyTargetIdRef.current = activeReplyTarget.id;
+                      const prefix = buildReplyMentionPrefix(activeReplyTarget, currentAccount);
+                      setReplyText(prefix);
+                      window.requestAnimationFrame(() => {
+                        const el = replyTextareaRef.current;
+                        if (el && document.activeElement === el) {
+                          el.setSelectionRange(prefix.length, prefix.length);
+                        }
+                      });
+                    }
                     window.requestAnimationFrame(() => scrollInspectorToBottom());
                     window.setTimeout(() => scrollInspectorToBottom(), 250);
                   }}
