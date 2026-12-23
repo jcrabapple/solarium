@@ -1,28 +1,78 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import { AppProvider, useApp } from './state/AppContext';
-import { AuthScreen } from './components/AuthScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
-import { NotificationsView } from './components/NotificationsView';
-import { MessagesView } from './components/MessagesView';
-import { TopicsView } from './components/TopicsView';
-import { ProfileView } from './components/ProfileView';
-import { ExploreView } from './components/ExploreView';
-import { ListsView } from './components/ListsView';
-import { SettingsView } from './components/SettingsView';
-import { ComposerModal } from './components/ComposerModal';
-import { EditProfileModal } from './components/EditProfileModal';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { MediaLightbox } from './components/MediaLightbox';
-import { ReportModal } from './components/ReportModal';
-import { ScheduledPostsModal } from './components/ScheduledPostsModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
+
+const AuthScreen = lazy(() =>
+  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen })),
+);
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView })),
+);
+const MessagesView = lazy(() =>
+  import('./components/MessagesView').then((m) => ({ default: m.MessagesView })),
+);
+const TopicsView = lazy(() =>
+  import('./components/TopicsView').then((m) => ({ default: m.TopicsView })),
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView })),
+);
+const ExploreView = lazy(() =>
+  import('./components/ExploreView').then((m) => ({ default: m.ExploreView })),
+);
+const ListsView = lazy(() =>
+  import('./components/ListsView').then((m) => ({ default: m.ListsView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const ComposerModal = lazy(() =>
+  import('./components/ComposerModal').then((m) => ({ default: m.ComposerModal })),
+);
+const EditProfileModal = lazy(() =>
+  import('./components/EditProfileModal').then((m) => ({ default: m.EditProfileModal })),
+);
+const MediaLightbox = lazy(() =>
+  import('./components/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
+);
+const ReportModal = lazy(() =>
+  import('./components/ReportModal').then((m) => ({ default: m.ReportModal })),
+);
+const ScheduledPostsModal = lazy(() =>
+  import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="empty-state" role="status" aria-live="polite">
+    Loading…
+  </div>
+);
+
+const AuthLoadingFallback: React.FC = () => (
+  <main className="auth-page" role="status" aria-live="polite">
+    <div className="empty-state">Loading…</div>
+  </main>
+);
+
+const ModalLoadingFallback: React.FC = () => (
+  <div className="modal-backdrop" role="status" aria-live="polite">
+    <div className="modal-card" style={{ maxWidth: 320, textAlign: 'center' }}>
+      <div className="empty-state">Loading…</div>
+    </div>
+  </div>
+);
 
 const SolariumWorkspace: React.FC = () => {
   const {
     activeSession,
+    client,
     currentAccount,
     lists,
     unreadNotifCount,
@@ -110,7 +160,15 @@ const SolariumWorkspace: React.FC = () => {
   ]);
 
   if (!activeSession) {
-    return <AuthScreen />;
+    return (
+      <Suspense fallback={<AuthLoadingFallback />}>
+        <AuthScreen />
+      </Suspense>
+    );
+  }
+
+  if (!client) {
+    return <AuthLoadingFallback />;
   }
 
   const authed = activeSession.mode !== 'public';
@@ -215,7 +273,7 @@ const SolariumWorkspace: React.FC = () => {
             </button>
           </div>
 
-          {renderCenter()}
+          <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
         </main>
 
         <RightRail />
@@ -290,13 +348,41 @@ const SolariumWorkspace: React.FC = () => {
         )}
       </nav>
 
-      <ComposerModal />
-      <EditProfileModal />
-      <ReportModal />
-      <ScheduledPostsModal />
-      <MediaLightbox />
-      <ShortcutsModal />
-      {authModalOpen && <AuthScreen isModal />}
+      {composer.open && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <ComposerModal />
+        </Suspense>
+      )}
+      {editProfileOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <EditProfileModal />
+        </Suspense>
+      )}
+      {reportTarget && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <ReportModal />
+        </Suspense>
+      )}
+      {scheduledModalOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <ScheduledPostsModal />
+        </Suspense>
+      )}
+      {lightbox && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <MediaLightbox />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <ShortcutsModal />
+        </Suspense>
+      )}
+      {authModalOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <AuthScreen isModal />
+        </Suspense>
+      )}
 
       {toast && (
         <div className="toast" role="status">
