@@ -24,15 +24,31 @@ export const EditProfileModal: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  const [displayName, setDisplayName] = useState('');
-  const [note, setNote] = useState('');
-  const [locked, setLocked] = useState(false);
-  const [bot, setBot] = useState(false);
-  const [discoverable, setDiscoverable] = useState(true);
-  const [indexable, setIndexable] = useState(true);
-  const [hideCollections, setHideCollections] = useState(false);
-  const [attributionDomains, setAttributionDomains] = useState('');
-  const [fields, setFields] = useState<ProfileFieldDraft[]>([]);
+  const [displayName, setDisplayName] = useState(() => currentAccount?.display_name ?? '');
+  const [note, setNote] = useState(() =>
+    currentAccount ? (currentAccount.source?.note ?? htmlToPlainText(currentAccount.note)) : '',
+  );
+  const [locked, setLocked] = useState(() => Boolean(currentAccount?.locked));
+  const [bot, setBot] = useState(() => Boolean(currentAccount?.bot));
+  const [discoverable, setDiscoverable] = useState(
+    () => currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true,
+  );
+  const [indexable, setIndexable] = useState(
+    () => currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true,
+  );
+  const [hideCollections, setHideCollections] = useState(
+    () => Boolean(currentAccount?.source?.hide_collections),
+  );
+  const [attributionDomains, setAttributionDomains] = useState(
+    () => (currentAccount?.source?.attribution_domains ?? []).join(', '),
+  );
+  const [fields, setFields] = useState<ProfileFieldDraft[]>(() => {
+    if (!currentAccount) return [];
+    const srcFields =
+      currentAccount.source?.fields ??
+      currentAccount.fields.map((f) => ({ name: f.name, value: htmlToPlainText(f.value) }));
+    return srcFields.map((f) => ({ name: f.name, value: f.value }));
+  });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarDescription, setAvatarDescription] = useState('');
   const [headerFile, setHeaderFile] = useState<File | null>(null);

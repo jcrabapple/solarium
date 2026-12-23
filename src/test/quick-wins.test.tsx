@@ -44,7 +44,7 @@ describe('Solarium Quick-Win Features', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -75,7 +75,7 @@ describe('Solarium Quick-Win Features', () => {
 
     // 3. Composer Custom Emoji Picker + Publish + Delete & Redraft
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const composerDialog = screen.getByRole('dialog', { name: /New Post/i });
+    const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
     await user.type(textarea, 'Drafting with custom emoji');
     await user.click(within(composerDialog).getByRole('button', { name: /Insert custom emoji/i }));
@@ -107,7 +107,7 @@ describe('Solarium Quick-Win Features', () => {
       expect(screen.getByRole('heading', { name: 'Messages' })).toBeInTheDocument();
     });
     expect(window.location.pathname).toBe('/messages');
-    expect(screen.getByText(/WCAG contrast notes/i)).toBeInTheDocument();
+    expect(await screen.findByText(/WCAG contrast notes/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Mark read/i }));
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: /Mark read/i })).not.toBeInTheDocument();
@@ -156,13 +156,13 @@ describe('Solarium Quick-Win Features', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const dialog = screen.getByRole('dialog', { name: /New Post/i });
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
     const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['fake-png'], 'sunset.png', { type: 'image/png' });
     await user.upload(fileInput, file);
@@ -192,7 +192,7 @@ describe('Solarium Quick-Win Features', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -201,7 +201,7 @@ describe('Solarium Quick-Win Features', () => {
     const firstPost = screen.getAllByRole('article')[0];
     await user.click(firstPost);
     const inspector = await screen.findByRole('region', { name: /Thread Inspector/i });
-    expect(within(inspector).getByText(/Replies \(2\)/i)).toBeInTheDocument();
+    expect(await within(inspector).findByText(/Replies \(2\)/i)).toBeInTheDocument();
 
     // Fetch missing remote replies directly from typo.social
     const fetchBtn = within(inspector).getByRole('button', { name: /Fetch remote/i });

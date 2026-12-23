@@ -160,7 +160,7 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -170,7 +170,7 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     await user.click(moreBtns[0]);
     await user.click(screen.getByRole('menuitem', { name: /Report @elena/i }));
     const reportDialog = await screen.findByRole('dialog', { name: /Report/i });
-    expect(within(reportDialog).getByText(/Be respectful/i)).toBeInTheDocument();
+    expect(await within(reportDialog).findByText(/Be respectful/i)).toBeInTheDocument();
     await user.click(within(reportDialog).getByRole('button', { name: /Submit report/i }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Report/i })).not.toBeInTheDocument();
@@ -181,7 +181,7 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
     });
-    const reqTab = screen.getByRole('tab', { name: /Requests \(2\)/i });
+    const reqTab = await screen.findByRole('tab', { name: /Requests \(2\)/i });
     await user.click(reqTab);
     expect(await screen.findByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
     const acceptBtns = screen.getAllByRole('button', { name: /^Accept$/i });
@@ -192,7 +192,7 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
 
     // 3. Schedule a post and cancel it in Scheduled Posts modal
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const compDialog = screen.getByRole('dialog', { name: /New Post/i });
+    const compDialog = await screen.findByRole('dialog', { name: /New Post/i });
     await user.type(within(compDialog).getByPlaceholderText(/What’s on your mind/i), 'Future Solarium post');
     await user.click(within(compDialog).getByRole('button', { name: /^Schedule$/i }));
     const schedInput = within(compDialog).getByLabelText(/Publish at:/i) as HTMLInputElement;

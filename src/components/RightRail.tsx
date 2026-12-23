@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -20,9 +20,22 @@ import { useApp, type ThemeMode } from '../state/AppContext';
 import { countMastodonCharacters } from '../utils/html';
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
-import { ContextualInspector } from './ContextualInspector';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+
+const ContextualInspector = lazy(() =>
+  import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
+);
+
+const InspectorLoadingFallback: React.FC = () => (
+  <section className="inspector-panel" aria-label="Loading inspector">
+    <div className="inspector-body">
+      <div className="empty-state" role="status" aria-live="polite">
+        Loading…
+      </div>
+    </div>
+  </section>
+);
 
 const VISIBILITY_LABELS: Record<Visibility, string> = {
   public: 'Public',
@@ -219,7 +232,9 @@ export const RightRail: React.FC = () => {
         tabIndex={isDrawerOpen && isCompactViewport ? -1 : undefined}
       >
         {inspector ? (
-          <ContextualInspector />
+          <Suspense fallback={<InspectorLoadingFallback />}>
+            <ContextualInspector />
+          </Suspense>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {mobileSearchOpen && (

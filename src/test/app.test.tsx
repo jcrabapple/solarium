@@ -14,14 +14,14 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     render(<App />);
 
     // Welcome screen
-    expect(screen.getByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
+    expect(await screen.findByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     // Center timeline + Left & Right rails
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
-    expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
+    expect(await screen.findByText(/3 grouped boosts/i)).toBeInTheDocument();
     expect(screen.getByText(/5.0 v12/i)).toBeInTheDocument();
 
     // Verify Timeline Lens, Spaces, and Trending widgets start collapsed by default and expand on click
@@ -42,7 +42,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await waitFor(() => {
       expect(screen.getByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Replies \(2\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Replies \(2\)/i)).toBeInTheDocument();
     // Verify explicit parent reply chips & branch collapse toggle
     const threadRegion = screen.getByRole('region', { name: /Thread Inspector/i });
     expect(within(threadRegion).getByRole('button', { name: /Replying to Samira Osei/i })).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
 
     // Open New Post composer modal, test @mention autocomplete, & publish a post
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const dialog = screen.getByRole('dialog', { name: /New Post/i });
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textbox = within(dialog).getByPlaceholderText(/What’s on your mind/i);
     await user.type(textbox, 'Hi @el');
     await waitFor(() => {
@@ -81,7 +81,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Topics' })).toBeInTheDocument();
     });
-    expect(screen.getByText(/All 5 followed hashtags/i)).toBeInTheDocument();
+    expect(await screen.findByText(/All 5 followed hashtags/i)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: /^Design$/i }).length).toBeGreaterThan(0);
     });
@@ -163,7 +163,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(document.documentElement.dataset.theme).toBe('sunroom');
     expect(document.documentElement.dataset.accent).toBe('amber');
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -193,7 +193,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     const user = userEvent.setup();
     const { unmount } = render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -220,7 +220,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /Trending/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('button', { name: /Trending/i })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Unpin open by default/i })).toHaveAttribute('aria-pressed', 'true');
 
     // Unpinning clears the default pin
@@ -232,7 +232,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const signedOutRepoLink = screen.getByRole('link', { name: /GitHub repository/i });
+    const signedOutRepoLink = await screen.findByRole('link', { name: /GitHub repository/i });
     expect(signedOutRepoLink).toHaveAttribute('href', 'https://github.com/jcrabapple/solarium');
 
     await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));

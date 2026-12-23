@@ -67,7 +67,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     scrollToSpy.mockClear();
 
-    const feed = screen.getByRole('region', { name: 'Home' });
+    const feed = await screen.findByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
     const replyBtn = within(firstCard).getByRole('button', { name: /^Reply (\d+)$/i });
     const initialReplyCount = Number(replyBtn.textContent?.match(/(\d+)/)?.[1] ?? '0');
@@ -88,7 +88,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     expect(screen.queryByRole('dialog', { name: /Reply to/i })).not.toBeInTheDocument();
 
     // Inline reply textarea at the bottom is populated and focused
-    const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+    const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
     const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
 
     // Mock scrollHeight on inspector body and right-rail to verify scroll-to-bottom
@@ -141,7 +141,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
   it('keeps the timeline untouched when replying via Full editor from the Thread Inspector', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
-    const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+    const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
     await user.click(within(inlineReplyRegion).getByRole('button', { name: /Full editor/i }));
 
     const dialog = await screen.findByRole('dialog', { name: /Reply to/i });
@@ -193,7 +193,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     try {
       render(<App />);
-      await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+      await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
       await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
 
       const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
-      const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+      const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
       const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
       const rightRail = threadRegion.closest('.right-rail') as HTMLElement;
 
@@ -233,7 +233,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
   it('prefills @mentions when focusing the inline reply box after opening a thread without clicking Reply, and respects manual clearing', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -246,7 +246,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     await user.click(firstCard);
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
-    const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
+    const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
     const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
 
     // Before focusing the reply box, it stays empty so the Reply button remains disabled

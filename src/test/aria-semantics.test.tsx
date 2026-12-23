@@ -77,7 +77,7 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
   it('renders TimelineView and TopicsView with semantic section regions instead of role="feed"', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
   it('renders MessagesView with native ul/li rows and accessible .sr-only Unread indicator', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -205,14 +205,14 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
   it('keeps native textarea semantics in MentionTextarea and announces suggestion counts and active changes politely', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const dialog = screen.getByRole('dialog', { name: /New Post/i });
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textarea = within(dialog).getByRole('textbox', { name: /Post text/i }) as HTMLTextAreaElement;
 
     expect(textarea.tagName).toBe('TEXTAREA');

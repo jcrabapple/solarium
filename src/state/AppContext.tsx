@@ -9,7 +9,6 @@ import {
   type StreamEventType,
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
-import { DemoMastodonClient } from '../api/mockClient';
 import { pathToRoute, routeToPath } from '../utils/routing';
 import type {
   Account,
@@ -353,7 +352,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [liveMessage, setLiveMessage] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const demoClientRef = useRef<DemoMastodonClient | null>(null);
+  const [demoClient, setDemoClient] = useState<IMastodonClient | null>(null);
+  const demoClientRef = useRef<IMastodonClient | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
@@ -416,16 +416,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const hasServerPrefOverride = serverPrefsOverride !== null;
 
+  useEffect(() => {
+    if (sessionMode !== 'demo' || demoClientRef.current) return;
+    let cancelled = false;
+    void import('../api/mockClient')
+      .then(({ DemoMastodonClient }) => {
+        if (cancelled) return;
+        if (!demoClientRef.current) {
+          demoClientRef.current = new DemoMastodonClient();
+        }
+        setDemoClient(demoClientRef.current);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        announce(err instanceof Error ? err.message : 'Failed to load demo workspace');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionMode, announce]);
+
   const client = useMemo<IMastodonClient | null>(() => {
     if (!sessionKey || !sessionMode || !sessionInstance) return null;
     if (sessionMode === 'demo') {
-      if (!demoClientRef.current) {
-        demoClientRef.current = new DemoMastodonClient();
-      }
-      return demoClientRef.current;
+      return demoClient;
     }
     return new RestMastodonClient(sessionInstance, sessionToken);
-  }, [sessionKey, sessionMode, sessionInstance, sessionToken]);
+  }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
 
@@ -692,11 +709,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [announce]);
 
   const startDemoSession = useCallback(async () => {
-    demoClientRef.current = new DemoMastodonClient();
+    const { DemoMastodonClient } = await import('../api/mockClient');
+    const freshDemoClient = new DemoMastodonClient();
     const [info, account] = await Promise.all([
-      demoClientRef.current.getInstance(),
-      demoClientRef.current.verifyCredentials(),
+      freshDemoClient.getInstance(),
+      freshDemoClient.verifyCredentials(),
     ]);
+    demoClientRef.current = freshDemoClient;
+    setDemoClient(freshDemoClient);
     const session: AuthSession = {
       id: 'demo:solarium.demo',
       instance: 'solarium.demo',
