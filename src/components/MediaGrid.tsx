@@ -106,13 +106,12 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
                 type="button"
                 className="alt-badge-btn"
                 aria-expanded={activeAltId === att.id}
-                aria-label={`Toggle image description for attachment ${idx + 1}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   setActiveAltId((prev) => (prev === att.id ? null : att.id));
                 }}
               >
-                ALT
+                ALT<span className="sr-only"> description for attachment {idx + 1}</span>
               </button>
             )}
           </div>

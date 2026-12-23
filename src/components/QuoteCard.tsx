@@ -37,28 +37,30 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
   }
 
   const target = quote.quoted_status;
+  const authorName = target.account.display_name || target.account.username;
   const openQuoted = () => openInspector({ kind: 'thread', statusId: target.id });
 
   return (
-    <div
+    <section
       className="quote-card"
-      role="button"
-      tabIndex={0}
-      aria-label={`Open quoted post by ${target.account.display_name || target.account.username}`}
+      aria-label={`Quoted post by ${authorName}`}
       onClick={(e) => {
         e.stopPropagation();
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest('a, button, input, textarea, select, [role="button"]')) return;
+        if (window.getSelection()?.toString()) return;
         openQuoted();
-      }}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          e.stopPropagation();
-          openQuoted();
-        }
       }}
       style={{ cursor: 'pointer' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, minWidth: 0 }}>
+      <button
+        type="button"
+        className="quote-card-trigger"
+        onClick={(e) => {
+          e.stopPropagation();
+          openQuoted();
+        }}
+      >
         <img
           src={target.account.avatar_static || target.account.avatar}
           alt=""
@@ -66,14 +68,15 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
           style={{ width: 22, height: 22, borderRadius: 6 }}
         />
         <strong style={{ fontSize: '0.86rem' }}>
-          <AccountName name={target.account.display_name || target.account.username} emojis={target.account.emojis} />
-        </strong>
-        <span className="status-handle" style={{ fontSize: '0.78rem' }}>@{target.account.acct}</span>
+          <AccountName name={authorName} emojis={target.account.emojis} />
+        </strong>{' '}
+        <span className="status-handle" style={{ fontSize: '0.78rem' }}>@{target.account.acct}</span>{' '}
         <span style={{ marginLeft: 'auto', fontSize: '0.76rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           <QuoteIcon size={12} aria-hidden="true" />
           {formatRelativeTime(target.created_at)}
         </span>
-      </div>
+        <span className="sr-only">, open quoted post</span>
+      </button>
       <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
         <RichText html={target.content} emojis={target.emojis} mentions={target.mentions} />
       </div>
@@ -82,6 +85,6 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
           Includes {target.media_attachments.length} media attachment{target.media_attachments.length > 1 ? 's' : ''}
         </div>
       )}
-    </div>
+    </section>
   );
 };

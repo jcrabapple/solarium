@@ -234,10 +234,10 @@ describe('Real OAuth session stability (no infinite refetch loop)', () => {
 
     // Boosting a post unwraps Mastodon's reblog wrapper and keeps the post visible in place
     const user = userEvent.setup();
-    const boostBtn = screen.getByRole('button', { name: /Boost \(0\)/i });
+    const boostBtn = screen.getByRole('button', { name: /^Boost 0$/i });
     await user.click(boostBtn);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Boost \(1\)/i })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: /^Boost 1$/i })).toHaveAttribute('aria-pressed', 'true');
     });
     expect(screen.getByText('Single fetch verified!')).toBeInTheDocument();
   });

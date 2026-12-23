@@ -1036,6 +1036,19 @@ button {
 .quote-card:hover {
   border-color: var(--accent);
 }
+.quote-card-trigger {
+  width: 100%;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  text-align: left;
+  color: inherit;
+}
 .quote-card-placeholder {
   margin-top: 12px;
   padding: 10px 13px;

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Hash, MessageCircle, Quote, Repeat2, Star } from 'lucide-react';
 import type { Status } from '../api/types';
-import { formatCompactNumber, formatRelativeTime } from '../utils/html';
+import { formatRelativeTime } from '../utils/html';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
+import { StatusActionButton } from './StatusActionButton';
 
 interface BoostsCarouselProps {
   items: Status[];
@@ -167,52 +168,44 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
       )}
 
       <div className="boost-slide-actions" onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          className="action-btn boost-action-btn"
+        <StatusActionButton
+          label="Reply"
+          count={orig.replies_count}
+          className="boost-action-btn"
           disabled={!canInteract}
-          aria-label={`Reply (${orig.replies_count})`}
+          icon={<MessageCircle size={17} aria-hidden="true" />}
           onClick={() => openInspector({ kind: 'thread', statusId: orig.id, focusReply: true })}
-        >
-          <MessageCircle size={17} aria-hidden="true" />
-          <span>{formatCompactNumber(orig.replies_count)}</span>
-        </button>
+        />
 
-        <button
-          type="button"
-          className={`action-btn boost-action-btn ${orig.reblogged ? 'is-boosted' : ''}`}
+        <StatusActionButton
+          label="Boost"
+          count={orig.reblogs_count}
+          className={`boost-action-btn ${orig.reblogged ? 'is-boosted' : ''}`.trim()}
           disabled={!canInteract || orig.visibility === 'direct' || orig.visibility === 'private'}
-          aria-pressed={Boolean(orig.reblogged)}
-          aria-label={`Boost (${orig.reblogs_count})`}
+          pressed={Boolean(orig.reblogged)}
+          icon={<Repeat2 size={17} aria-hidden="true" />}
           onClick={handleBoost}
-        >
-          <Repeat2 size={17} aria-hidden="true" />
-          <span>{formatCompactNumber(orig.reblogs_count)}</span>
-        </button>
+        />
 
-        <button
-          type="button"
-          className={`action-btn boost-action-btn ${orig.favourited ? 'is-faved' : ''}`}
+        <StatusActionButton
+          label="Favourite"
+          count={orig.favourites_count}
+          className={`boost-action-btn ${orig.favourited ? 'is-faved' : ''}`.trim()}
           disabled={!canInteract}
-          aria-pressed={Boolean(orig.favourited)}
-          aria-label={`Favourite (${orig.favourites_count})`}
+          pressed={Boolean(orig.favourited)}
+          icon={<Star size={17} fill={orig.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
           onClick={handleFav}
-        >
-          <Star size={17} fill={orig.favourited ? 'currentColor' : 'none'} aria-hidden="true" />
-          <span>{formatCompactNumber(orig.favourites_count)}</span>
-        </button>
+        />
 
         {capabilities.quoteAuthoring && (
-          <button
-            type="button"
-            className="action-btn boost-action-btn"
+          <StatusActionButton
+            label="Quote"
+            className="boost-action-btn"
             disabled={!canQuote}
             title={canQuote ? 'Quote this post' : 'Author disabled quotes on this post'}
-            aria-label="Quote post"
+            icon={<Quote size={16} aria-hidden="true" />}
             onClick={() => openComposer({ quoteStatus: orig })}
-          >
-            <Quote size={16} aria-hidden="true" />
-          </button>
+          />
         )}
       </div>
     </article>

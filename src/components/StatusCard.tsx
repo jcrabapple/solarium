@@ -27,7 +27,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
-import { formatCompactNumber, formatFullDate, formatPostTimestamp, htmlToPlainText, safeHostname } from '../utils/html';
+import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useApp } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -35,6 +35,7 @@ import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
 import { ListeningPill } from './ListeningPill';
+import { StatusActionButton } from './StatusActionButton';
 
 interface StatusCardProps {
   status: Status;
@@ -577,12 +578,11 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       type="button"
                       className="btn-ghost"
                       title="View edit history"
-                      aria-label="View post edit history"
                       style={{ padding: '1px 4px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.74rem' }}
                       onClick={() => openInspector({ kind: 'history', statusId: localStatus.id })}
                     >
                       <History size={12} aria-hidden="true" />
-                      Edited
+                      Edited<span className="sr-only">, view post edit history</span>
                     </button>
                   )}
                   {localStatus.url ? (
@@ -884,11 +884,11 @@ export const StatusCard: React.FC<StatusCardProps> = ({
             )}
 
             <div className="status-actions" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                className="action-btn"
+              <StatusActionButton
+                label="Reply"
+                count={localStatus.replies_count}
                 disabled={!canInteract}
-                aria-label={`Reply (${localStatus.replies_count})`}
+                icon={<MessageCircle size={19} aria-hidden="true" />}
                 onClick={async () => {
                   const target = await ensureLocalStatus();
                   if (!target) return;
@@ -898,52 +898,41 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                     openInspector({ kind: 'thread', statusId: target.id, focusReply: true });
                   }
                 }}
-              >
-                <MessageCircle size={19} aria-hidden="true" />
-                <span>{formatCompactNumber(localStatus.replies_count)}</span>
-              </button>
+              />
 
-              <button
-                type="button"
-                className={`action-btn ${localStatus.reblogged ? 'is-boosted' : ''}`}
+              <StatusActionButton
+                label="Boost"
+                count={localStatus.reblogs_count}
+                className={localStatus.reblogged ? 'is-boosted' : undefined}
                 disabled={!canBoost}
-                aria-pressed={Boolean(localStatus.reblogged)}
-                aria-label={`Boost (${localStatus.reblogs_count})`}
+                pressed={Boolean(localStatus.reblogged)}
+                icon={<Repeat2 size={19} aria-hidden="true" />}
                 onClick={handleBoost}
-              >
-                <Repeat2 size={19} aria-hidden="true" />
-                <span>{formatCompactNumber(localStatus.reblogs_count)}</span>
-              </button>
+              />
 
-              <button
-                type="button"
-                className={`action-btn ${localStatus.favourited ? 'is-faved' : ''}`}
+              <StatusActionButton
+                label="Favourite"
+                count={localStatus.favourites_count}
+                className={localStatus.favourited ? 'is-faved' : undefined}
                 disabled={!canInteract}
-                aria-pressed={Boolean(localStatus.favourited)}
-                aria-label={`Favourite (${localStatus.favourites_count})`}
+                pressed={Boolean(localStatus.favourited)}
+                icon={<Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
                 onClick={handleFav}
-              >
-                <Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />
-                <span>{formatCompactNumber(localStatus.favourites_count)}</span>
-              </button>
+              />
 
               {capabilities.quoteAuthoring && (
-                <button
-                  type="button"
-                  className="action-btn"
+                <StatusActionButton
+                  label="Quote"
+                  count={localStatus.quotes_count}
+                  hideZeroCount
                   disabled={!canQuote}
                   title={canQuote ? 'Quote this post (Mastodon 4.5+/5.0)' : 'Author disabled quotes on this post'}
-                  aria-label="Quote post"
+                  icon={<Quote size={18} aria-hidden="true" />}
                   onClick={async () => {
                     const target = await ensureLocalStatus();
                     if (target) openComposer({ quoteStatus: target });
                   }}
-                >
-                  <Quote size={18} aria-hidden="true" />
-                  {typeof localStatus.quotes_count === 'number' && localStatus.quotes_count > 0 && (
-                    <span>{formatCompactNumber(localStatus.quotes_count)}</span>
-                  )}
-                </button>
+                />
               )}
 
               <button
