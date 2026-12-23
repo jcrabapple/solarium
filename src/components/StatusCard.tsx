@@ -29,7 +29,7 @@ import {
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
 import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
@@ -54,7 +54,7 @@ interface StatusCardProps {
   onSelect?: () => void;
 }
 
-export const StatusCard: React.FC<StatusCardProps> = ({
+const StatusCardInner: React.FC<StatusCardProps> = ({
   status,
   compact = false,
   selected = false,
@@ -77,13 +77,15 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     currentAccount,
     mentionDirectory,
     prefs,
+  } = useAppCore();
+  const {
     navigate,
     openInspector,
     openComposer,
     openReportModal,
     bumpTimeline,
     announce,
-  } = useApp();
+  } = useAppActions();
 
   const boostedBy = status.reblog ? status.account : null;
   const actual = status.reblog ?? status;
@@ -1014,3 +1016,6 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     </article>
   );
 };
+
+export const StatusCard = React.memo(StatusCardInner);
+StatusCard.displayName = 'StatusCard';

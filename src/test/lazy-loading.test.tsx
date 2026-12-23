@@ -82,7 +82,9 @@ describe('Lazy loading, demo session restore, and keyboard shortcuts', () => {
 
     // `/` focuses the search input in RightRail
     await user.keyboard('/');
-    expect(document.activeElement).toBe(screen.getByLabelText(/Search posts, people, and hashtags/i));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByLabelText(/Search posts, people, and hashtags/i));
+    });
     (document.activeElement as HTMLElement).blur();
 
     // Opening a post loads lazy ContextualInspector and Escape closes it

@@ -3,7 +3,7 @@ import { Lock, Quote as QuoteIcon, ShieldAlert } from 'lucide-react';
 import type { Quote } from '../api/types';
 import { formatRelativeTime } from '../utils/html';
 import { AccountName, RichText } from './RichText';
-import { useApp } from '../state/AppContext';
+import { useAppActions } from '../state/AppContext';
 
 const STATE_MESSAGES: Record<string, string> = {
   pending: 'Quoted post is awaiting author approval.',
@@ -21,7 +21,7 @@ interface QuoteCardProps {
 }
 
 export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
-  const { openInspector } = useApp();
+  const { openInspector } = useAppActions();
 
   if (!quote) return null;
 

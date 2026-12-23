@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Volume2 } from 'lucide-react';
 import type { MediaAttachment } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 
 interface MediaGridProps {
   attachments: MediaAttachment[];
@@ -17,7 +17,8 @@ function focalPosition(att: MediaAttachment): string | undefined {
 }
 
 export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = false }) => {
-  const { openLightbox, prefs } = useApp();
+  const { prefs } = useAppCore();
+  const { openLightbox } = useAppActions();
   const [revealed, setRevealed] = useState(!sensitive);
   const [activeAltId, setActiveAltId] = useState<string | null>(null);
 

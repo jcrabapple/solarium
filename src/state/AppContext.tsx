@@ -187,84 +187,99 @@ function legacyServerPrefsKey(instance: string): string {
   return `solis:prefs:server:${instance}`;
 }
 
-interface AppContextValue {
+export interface AppCoreContextValue {
   sessions: AuthSession[];
   activeSession: AuthSession | null;
   client: IMastodonClient | null;
   instanceInfo: InstanceV2 | null;
   capabilities: MastodonCapabilities;
   currentAccount: CredentialAccount | null;
-  syncCurrentAccount: (acc: CredentialAccount) => void;
   serverPreferences: UserAccountPreferences | null;
   lists: List[];
   collections: Collection[];
   customEmojis: CustomEmoji[];
   mentionDirectory: MentionCandidate[];
-  unreadNotifCount: number;
-  unreadMessagesCount: number;
+  prefs: UserPreferences;
+  hasServerPrefOverride: boolean;
+  route: RouteState;
+  timelineVersion: number;
+  authError: string | null;
+}
+
+export interface AppActionsContextValue {
+  syncCurrentAccount: (acc: CredentialAccount) => void;
   setUnreadMessagesCount: React.Dispatch<React.SetStateAction<number>>;
   markNotificationsRead: (latestId?: string) => void;
-  prefs: UserPreferences;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
-  hasServerPrefOverride: boolean;
   setServerPrefOverrideEnabled: (enabled: boolean) => void;
   exportPrefsJson: () => string;
   importPrefsJson: (raw: string) => void;
   resetPrefs: () => void;
-
-  route: RouteState;
   navigate: (next: RouteState) => void;
-
-  inspector: InspectorTarget | null;
-  inspectorHistory: InspectorTarget[];
   openInspector: (target: InspectorTarget) => void;
   backInspector: () => void;
   closeInspector: () => void;
-
-  composer: ComposerState;
   openComposer: (opts?: Omit<ComposerState, 'open'>) => void;
   closeComposer: () => void;
-  timelineVersion: number;
   bumpTimeline: () => void;
   notifyReplyCreated: (reply: Status, inReplyToId: string) => void;
   subscribeReplyCreated: (listener: (ev: ReplyCreatedEvent) => void) => () => void;
   refreshSidebarData: () => Promise<void>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
-
-  lightbox: LightboxState | null;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
-
-  shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
-  authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  mobileMenuOpen: boolean;
   setMobileMenuOpen: (open: boolean) => void;
-  mobileSearchOpen: boolean;
   setMobileSearchOpen: (open: boolean) => void;
-  reportTarget: ReportTarget | null;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
-  editProfileOpen: boolean;
   setEditProfileOpen: (open: boolean) => void;
-  scheduledModalOpen: boolean;
   setScheduledModalOpen: (open: boolean) => void;
-
   startDemoSession: () => Promise<void>;
   startPublicSession: (instance: string) => Promise<void>;
   startOAuthFlow: (instance: string, prompt?: 'login' | 'create') => Promise<void>;
   switchSession: (sessionId: string) => void;
   removeSession: (sessionId: string) => void;
-
-  toast: string | null;
   announce: (message: string, showToast?: boolean) => void;
-  liveMessage: string;
-  authError: string | null;
   clearAuthError: () => void;
 }
 
-const AppContext = createContext<AppContextValue | null>(null);
+export interface AppFeedbackContextValue {
+  toast: string | null;
+  liveMessage: string;
+}
+
+export interface AppUnreadContextValue {
+  unreadNotifCount: number;
+  unreadMessagesCount: number;
+}
+
+export interface AppOverlaysContextValue {
+  inspector: InspectorTarget | null;
+  inspectorHistory: InspectorTarget[];
+  composer: ComposerState;
+  lightbox: LightboxState | null;
+  shortcutsOpen: boolean;
+  authModalOpen: boolean;
+  mobileMenuOpen: boolean;
+  mobileSearchOpen: boolean;
+  reportTarget: ReportTarget | null;
+  editProfileOpen: boolean;
+  scheduledModalOpen: boolean;
+}
+
+export type AppContextValue = AppCoreContextValue &
+  AppActionsContextValue &
+  AppFeedbackContextValue &
+  AppUnreadContextValue &
+  AppOverlaysContextValue;
+
+const AppCoreContext = createContext<AppCoreContextValue | null>(null);
+const AppActionsContext = createContext<AppActionsContextValue | null>(null);
+const AppFeedbackContext = createContext<AppFeedbackContextValue | null>(null);
+const AppUnreadContext = createContext<AppUnreadContextValue | null>(null);
+const AppOverlaysContext = createContext<AppOverlaysContextValue | null>(null);
 
 function loadStoredJson<T>(key: string, fallback: T, legacyKey?: string): T {
   try {
@@ -1023,81 +1038,240 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const value: AppContextValue = {
-    sessions,
-    activeSession,
-    client,
-    instanceInfo,
-    capabilities,
-    currentAccount,
-    syncCurrentAccount,
-    serverPreferences,
-    lists,
-    collections,
-    customEmojis,
-    mentionDirectory,
-    unreadNotifCount,
-    unreadMessagesCount,
-    setUnreadMessagesCount,
-    markNotificationsRead,
-    prefs,
-    updatePrefs,
-    hasServerPrefOverride,
-    setServerPrefOverrideEnabled,
-    exportPrefsJson,
-    importPrefsJson,
-    resetPrefs,
-    route,
-    navigate,
-    inspector: inspectorStack[inspectorStack.length - 1] ?? null,
-    inspectorHistory: inspectorStack,
-    openInspector,
-    backInspector,
-    closeInspector,
-    composer,
-    openComposer,
-    closeComposer,
-    timelineVersion,
-    bumpTimeline,
-    notifyReplyCreated,
-    subscribeReplyCreated,
-    refreshSidebarData,
-    subscribeUserStream,
-    lightbox,
-    openLightbox,
-    closeLightbox,
-    shortcutsOpen,
-    setShortcutsOpen,
-    authModalOpen,
-    setAuthModalOpen,
-    mobileMenuOpen,
-    setMobileMenuOpen,
-    mobileSearchOpen,
-    setMobileSearchOpen,
-    reportTarget,
-    openReportModal: (target: ReportTarget) => setReportTarget(target),
-    closeReportModal: () => setReportTarget(null),
-    editProfileOpen,
-    setEditProfileOpen,
-    scheduledModalOpen,
-    setScheduledModalOpen,
-    startDemoSession,
-    startPublicSession,
-    startOAuthFlow,
-    switchSession,
-    removeSession,
-    toast,
-    announce,
-    liveMessage,
-    authError,
-    clearAuthError: () => setAuthError(null),
-  };
+  const openReportModal = useCallback((target: ReportTarget) => {
+    setReportTarget(target);
+  }, []);
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const closeReportModal = useCallback(() => {
+    setReportTarget(null);
+  }, []);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const coreValue = useMemo<AppCoreContextValue>(
+    () => ({
+      sessions,
+      activeSession,
+      client,
+      instanceInfo,
+      capabilities,
+      currentAccount,
+      serverPreferences,
+      lists,
+      collections,
+      customEmojis,
+      mentionDirectory,
+      prefs,
+      hasServerPrefOverride,
+      route,
+      timelineVersion,
+      authError,
+    }),
+    [
+      sessions,
+      activeSession,
+      client,
+      instanceInfo,
+      capabilities,
+      currentAccount,
+      serverPreferences,
+      lists,
+      collections,
+      customEmojis,
+      mentionDirectory,
+      prefs,
+      hasServerPrefOverride,
+      route,
+      timelineVersion,
+      authError,
+    ],
+  );
+
+  const actionsValue = useMemo<AppActionsContextValue>(
+    () => ({
+      syncCurrentAccount,
+      setUnreadMessagesCount,
+      markNotificationsRead,
+      updatePrefs,
+      setServerPrefOverrideEnabled,
+      exportPrefsJson,
+      importPrefsJson,
+      resetPrefs,
+      navigate,
+      openInspector,
+      backInspector,
+      closeInspector,
+      openComposer,
+      closeComposer,
+      bumpTimeline,
+      notifyReplyCreated,
+      subscribeReplyCreated,
+      refreshSidebarData,
+      subscribeUserStream,
+      openLightbox,
+      closeLightbox,
+      setShortcutsOpen,
+      setAuthModalOpen,
+      setMobileMenuOpen,
+      setMobileSearchOpen,
+      openReportModal,
+      closeReportModal,
+      setEditProfileOpen,
+      setScheduledModalOpen,
+      startDemoSession,
+      startPublicSession,
+      startOAuthFlow,
+      switchSession,
+      removeSession,
+      announce,
+      clearAuthError,
+    }),
+    [
+      syncCurrentAccount,
+      setUnreadMessagesCount,
+      markNotificationsRead,
+      updatePrefs,
+      setServerPrefOverrideEnabled,
+      exportPrefsJson,
+      importPrefsJson,
+      resetPrefs,
+      navigate,
+      openInspector,
+      backInspector,
+      closeInspector,
+      openComposer,
+      closeComposer,
+      bumpTimeline,
+      notifyReplyCreated,
+      subscribeReplyCreated,
+      refreshSidebarData,
+      subscribeUserStream,
+      openLightbox,
+      closeLightbox,
+      setShortcutsOpen,
+      setAuthModalOpen,
+      setMobileMenuOpen,
+      setMobileSearchOpen,
+      openReportModal,
+      closeReportModal,
+      setEditProfileOpen,
+      setScheduledModalOpen,
+      startDemoSession,
+      startPublicSession,
+      startOAuthFlow,
+      switchSession,
+      removeSession,
+      announce,
+      clearAuthError,
+    ],
+  );
+
+  const feedbackValue = useMemo<AppFeedbackContextValue>(
+    () => ({
+      toast,
+      liveMessage,
+    }),
+    [toast, liveMessage],
+  );
+
+  const unreadValue = useMemo<AppUnreadContextValue>(
+    () => ({
+      unreadNotifCount,
+      unreadMessagesCount,
+    }),
+    [unreadNotifCount, unreadMessagesCount],
+  );
+
+  const overlaysValue = useMemo<AppOverlaysContextValue>(
+    () => ({
+      inspector: inspectorStack[inspectorStack.length - 1] ?? null,
+      inspectorHistory: inspectorStack,
+      composer,
+      lightbox,
+      shortcutsOpen,
+      authModalOpen,
+      mobileMenuOpen,
+      mobileSearchOpen,
+      reportTarget,
+      editProfileOpen,
+      scheduledModalOpen,
+    }),
+    [
+      inspectorStack,
+      composer,
+      lightbox,
+      shortcutsOpen,
+      authModalOpen,
+      mobileMenuOpen,
+      mobileSearchOpen,
+      reportTarget,
+      editProfileOpen,
+      scheduledModalOpen,
+    ],
+  );
+
+  return (
+    <AppActionsContext.Provider value={actionsValue}>
+      <AppCoreContext.Provider value={coreValue}>
+        <AppOverlaysContext.Provider value={overlaysValue}>
+          <AppUnreadContext.Provider value={unreadValue}>
+            <AppFeedbackContext.Provider value={feedbackValue}>{children}</AppFeedbackContext.Provider>
+          </AppUnreadContext.Provider>
+        </AppOverlaysContext.Provider>
+      </AppCoreContext.Provider>
+    </AppActionsContext.Provider>
+  );
 };
 
-export function useApp(): AppContextValue {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+export function useAppCore(): AppCoreContextValue {
+  const ctx = useContext(AppCoreContext);
+  if (!ctx) throw new Error('useAppCore must be used inside AppProvider');
   return ctx;
+}
+
+export function useAppActions(): AppActionsContextValue {
+  const ctx = useContext(AppActionsContext);
+  if (!ctx) throw new Error('useAppActions must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppFeedback(): AppFeedbackContextValue {
+  const ctx = useContext(AppFeedbackContext);
+  if (!ctx) throw new Error('useAppFeedback must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppUnread(): AppUnreadContextValue {
+  const ctx = useContext(AppUnreadContext);
+  if (!ctx) throw new Error('useAppUnread must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppOverlays(): AppOverlaysContextValue {
+  const ctx = useContext(AppOverlaysContext);
+  if (!ctx) throw new Error('useAppOverlays must be used inside AppProvider');
+  return ctx;
+}
+
+export function useApp(): AppContextValue {
+  const core = useContext(AppCoreContext);
+  const actions = useContext(AppActionsContext);
+  const feedback = useContext(AppFeedbackContext);
+  const unread = useContext(AppUnreadContext);
+  const overlays = useContext(AppOverlaysContext);
+  if (!core || !actions || !feedback || !unread || !overlays) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return useMemo(
+    () => ({
+      ...core,
+      ...actions,
+      ...feedback,
+      ...unread,
+      ...overlays,
+    }),
+    [core, actions, feedback, unread, overlays],
+  );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useApp } from '../state/AppContext';
+import { useAppCore } from '../state/AppContext';
 
 export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -23,7 +23,7 @@ export function useCharacterShortcut(
   handler: (event: KeyboardEvent) => void,
   enabled = true,
 ): void {
-  const { prefs } = useApp();
+  const { prefs } = useAppCore();
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
 
