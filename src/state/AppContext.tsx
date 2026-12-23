@@ -44,6 +44,7 @@ export interface UserPreferences {
   onlyMedia: boolean;
   reduceMotion: boolean;
   followSystemMotion: boolean;
+  enableKeyboardShortcuts: boolean;
   requireAltReminder: boolean;
   alwaysShowAltText: boolean;
   autoExpandCW: boolean;
@@ -145,6 +146,7 @@ const DEFAULT_PREFS: UserPreferences = {
   onlyMedia: false,
   reduceMotion: false,
   followSystemMotion: true,
+  enableKeyboardShortcuts: true,
   requireAltReminder: true,
   alwaysShowAltText: false,
   autoExpandCW: false,

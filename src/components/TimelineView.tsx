@@ -4,6 +4,7 @@ import type { StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/timeline';
+import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 
@@ -233,87 +234,96 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     [entries],
   );
 
-  // Vim-like keyboard shortcuts for timeline reading (j/k/Enter/r/f/b/q)
+  // Non-character timeline keys (Escape, Enter) remain active even when character shortcuts are disabled
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
-        return;
-      }
+      if (isEditableShortcutTarget(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
         setKbdSelectedId(null);
         return;
       }
-      if (selectableStatuses.length === 0) return;
-
-      const currentIdx = kbdSelectedId
-        ? selectableStatuses.findIndex((s) => s.id === kbdSelectedId)
-        : -1;
-
-      if (e.key === 'j') {
-        e.preventDefault();
-        const nextIdx = Math.min(selectableStatuses.length - 1, currentIdx + 1);
-        const nextId = selectableStatuses[nextIdx]?.id ?? null;
-        setKbdSelectedId(nextId);
-        if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      } else if (e.key === 'k') {
-        e.preventDefault();
-        const nextIdx = Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
-        const nextId = selectableStatuses[nextIdx]?.id ?? null;
-        setKbdSelectedId(nextId);
-        if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
-        const st = selectableStatuses[currentIdx];
-        const actual = st.reblog ?? st;
-        const canBoost =
-          actual.visibility !== 'direct' &&
-          (actual.visibility !== 'private' || actual.account.id === currentAccount?.id);
-        const canQuote =
-          capabilities.quoteAuthoring &&
-          actual.quote_approval?.current_user !== 'denied' &&
-          actual.visibility !== 'private' &&
-          actual.visibility !== 'direct';
-        if (e.key === 'Enter' || e.key === 'o') {
+      if (e.key === 'Enter' && kbdSelectedId) {
+        const st = selectableStatuses.find((s) => s.id === kbdSelectedId);
+        if (st) {
           e.preventDefault();
+          const actual = st.reblog ?? st;
           openInspector({ kind: 'thread', statusId: actual.id });
-        } else if (e.key === 'r' && client?.isAuthenticated) {
-          e.preventDefault();
-          openInspector({ kind: 'thread', statusId: actual.id, focusReply: true });
-        } else if (e.key === 'q' && client?.isAuthenticated && canQuote) {
-          e.preventDefault();
-          openComposer({ quoteStatus: actual });
-        } else if (e.key === 'f' && client?.isAuthenticated) {
-          e.preventDefault();
-          void client.favouriteStatus(actual.id, !actual.favourited).then((updated) => {
-            setPages((prev) =>
-              prev.map((page) =>
-                page.map((s) =>
-                  s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
-                ),
-              ),
-            );
-            announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
-          });
-        } else if (e.key === 'b' && client?.isAuthenticated && canBoost) {
-          e.preventDefault();
-          void client.reblogStatus(actual.id, !actual.reblogged).then((updated) => {
-            const unwrapped = updated.reblog ?? updated;
-            setPages((prev) =>
-              prev.map((page) =>
-                page.map((s) =>
-                  s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
-                ),
-              ),
-            );
-            announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
-          });
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectableStatuses, kbdSelectedId, openInspector, openComposer, client, capabilities.quoteAuthoring, announce]);
+  }, [selectableStatuses, kbdSelectedId, openInspector]);
+
+  // Vim-like single-character keyboard shortcuts for timeline reading (j/k/o/r/f/b/q)
+  useCharacterShortcut((e) => {
+    if (selectableStatuses.length === 0) return;
+
+    const currentIdx = kbdSelectedId
+      ? selectableStatuses.findIndex((s) => s.id === kbdSelectedId)
+      : -1;
+
+    if (e.key === 'j') {
+      e.preventDefault();
+      const nextIdx = Math.min(selectableStatuses.length - 1, currentIdx + 1);
+      const nextId = selectableStatuses[nextIdx]?.id ?? null;
+      setKbdSelectedId(nextId);
+      if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (e.key === 'k') {
+      e.preventDefault();
+      const nextIdx = Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
+      const nextId = selectableStatuses[nextIdx]?.id ?? null;
+      setKbdSelectedId(nextId);
+      if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
+      const st = selectableStatuses[currentIdx];
+      const actual = st.reblog ?? st;
+      const canBoost =
+        actual.visibility !== 'direct' &&
+        (actual.visibility !== 'private' || actual.account.id === currentAccount?.id);
+      const canQuote =
+        capabilities.quoteAuthoring &&
+        actual.quote_approval?.current_user !== 'denied' &&
+        actual.visibility !== 'private' &&
+        actual.visibility !== 'direct';
+      if (e.key === 'o') {
+        e.preventDefault();
+        openInspector({ kind: 'thread', statusId: actual.id });
+      } else if (e.key === 'r' && client?.isAuthenticated) {
+        e.preventDefault();
+        openInspector({ kind: 'thread', statusId: actual.id, focusReply: true });
+      } else if (e.key === 'q' && client?.isAuthenticated && canQuote) {
+        e.preventDefault();
+        openComposer({ quoteStatus: actual });
+      } else if (e.key === 'f' && client?.isAuthenticated) {
+        e.preventDefault();
+        void client.favouriteStatus(actual.id, !actual.favourited).then((updated) => {
+          setPages((prev) =>
+            prev.map((page) =>
+              page.map((s) =>
+                s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
+              ),
+            ),
+          );
+          announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
+        });
+      } else if (e.key === 'b' && client?.isAuthenticated && canBoost) {
+        e.preventDefault();
+        void client.reblogStatus(actual.id, !actual.reblogged).then((updated) => {
+          const unwrapped = updated.reblog ?? updated;
+          setPages((prev) =>
+            prev.map((page) =>
+              page.map((s) =>
+                s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
+              ),
+            ),
+          );
+          announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
+        });
+      }
+    }
+  });
 
   const visibleQueued = useMemo(
     () =>
