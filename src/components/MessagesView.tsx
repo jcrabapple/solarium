@@ -13,6 +13,7 @@ export const MessagesView: React.FC = () => {
     setUnreadMessagesCount,
     timelineVersion,
     announce,
+    confirm,
   } = useApp();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -89,7 +90,13 @@ export const MessagesView: React.FC = () => {
 
   const handleDeleteConversation = async (conv: Conversation) => {
     if (!client?.isAuthenticated) return;
-    if (!window.confirm('Remove this conversation from your inbox? (Individual posts won’t be deleted.)')) return;
+    const confirmed = await confirm({
+      title: 'Remove conversation?',
+      description: 'Remove this conversation from your inbox? Individual posts won’t be deleted.',
+      confirmLabel: 'Remove conversation',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await client.deleteConversation(conv.id);
       setConversations((prev) => prev.filter((c) => c.id !== conv.id));

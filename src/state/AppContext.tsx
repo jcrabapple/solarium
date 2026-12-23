@@ -135,6 +135,25 @@ export interface LightboxState {
   index: number;
 }
 
+export type ConfirmTone = 'default' | 'danger';
+
+export interface ConfirmOptions {
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  tone?: ConfirmTone;
+}
+
+export interface ConfirmDialogState {
+  id: number;
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  tone: ConfirmTone;
+}
+
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'sunroom',
   accent: 'amber',
@@ -236,6 +255,8 @@ export interface AppActionsContextValue {
   closeReportModal: () => void;
   setEditProfileOpen: (open: boolean) => void;
   setScheduledModalOpen: (open: boolean) => void;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  resolveConfirm: (confirmed: boolean) => void;
   startDemoSession: () => Promise<void>;
   startPublicSession: (instance: string) => Promise<void>;
   startOAuthFlow: (instance: string, prompt?: 'login' | 'create') => Promise<void>;
@@ -267,6 +288,7 @@ export interface AppOverlaysContextValue {
   reportTarget: ReportTarget | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
+  confirmDialog: ConfirmDialogState | null;
 }
 
 export type AppContextValue = AppCoreContextValue &
@@ -353,6 +375,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
   const [serverPreferences, setServerPreferences] = useState<UserAccountPreferences | null>(null);
@@ -374,6 +397,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
   const replyCreatedListenersRef = useRef<Set<(ev: ReplyCreatedEvent) => void>>(new Set());
   const replyFocusSeqRef = useRef(0);
+  const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const confirmSeqRef = useRef(0);
   const routeRef = useRef<RouteState>(route);
   routeRef.current = route;
   const inspectorStackRef = useRef<InspectorTarget[]>(inspectorStack);
@@ -384,6 +409,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+      if (confirmResolverRef.current) {
+        const prevResolve = confirmResolverRef.current;
+        confirmResolverRef.current = null;
+        prevResolve(false);
+      }
     };
   }, []);
 
@@ -1046,6 +1076,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReportTarget(null);
   }, []);
 
+  const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
+    if (confirmResolverRef.current) {
+      const prevResolve = confirmResolverRef.current;
+      confirmResolverRef.current = null;
+      prevResolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve;
+      confirmSeqRef.current += 1;
+      setConfirmDialog({
+        id: confirmSeqRef.current,
+        title: options.title,
+        description: options.description,
+        confirmLabel: options.confirmLabel,
+        cancelLabel: options.cancelLabel ?? 'Cancel',
+        tone: options.tone ?? 'default',
+      });
+    });
+  }, []);
+
+  const resolveConfirm = useCallback((confirmed: boolean) => {
+    const resolve = confirmResolverRef.current;
+    confirmResolverRef.current = null;
+    setConfirmDialog(null);
+    resolve?.(confirmed);
+  }, []);
+
   const clearAuthError = useCallback(() => {
     setAuthError(null);
   }, []);
@@ -1120,6 +1177,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      confirm,
+      resolveConfirm,
       startDemoSession,
       startPublicSession,
       startOAuthFlow,
@@ -1158,6 +1217,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      confirm,
+      resolveConfirm,
       startDemoSession,
       startPublicSession,
       startOAuthFlow,
@@ -1197,6 +1258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      confirmDialog,
     }),
     [
       inspectorStack,
@@ -1209,6 +1271,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      confirmDialog,
     ],
   );
 

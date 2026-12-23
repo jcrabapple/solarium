@@ -15,9 +15,12 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+const activeTrapStack: Array<React.RefObject<HTMLElement | null>> = [];
+
 /**
  * Traps Tab/Shift+Tab focus inside an active modal dialog or drawer,
  * moves focus inside on open, and restores focus to the trigger element on close.
+ * Supports nested dialogs by only letting the topmost active trap handle Tab.
  */
 export function useDialogFocusTrap(
   active: boolean,
@@ -29,6 +32,7 @@ export function useDialogFocusTrap(
   useEffect(() => {
     if (!active) return;
 
+    activeTrapStack.push(containerRef);
     previousFocusRef.current = document.activeElement as HTMLElement | null;
 
     const focusTimer = window.setTimeout(() => {
@@ -49,6 +53,7 @@ export function useDialogFocusTrap(
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
+      if (activeTrapStack[activeTrapStack.length - 1] !== containerRef) return;
       const container = containerRef.current;
       if (!container) return;
       const focusables = getFocusableElements(container);
@@ -74,6 +79,8 @@ export function useDialogFocusTrap(
     document.addEventListener('keydown', onKeyDown, true);
 
     return () => {
+      const idx = activeTrapStack.lastIndexOf(containerRef);
+      if (idx !== -1) activeTrapStack.splice(idx, 1);
       window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', onKeyDown, true);
       const prev = previousFocusRef.current;

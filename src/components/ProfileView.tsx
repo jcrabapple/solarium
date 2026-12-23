@@ -36,6 +36,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     openReportModal,
     setEditProfileOpen,
     announce,
+    confirm,
   } = useApp();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
@@ -306,11 +307,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 title={rel.blocking ? 'Unblock account' : 'Block account'}
                 aria-label={rel.blocking ? 'Unblock account' : 'Block account'}
                 onClick={async () => {
-                  if (
-                    !rel.blocking &&
-                    !window.confirm(`Block @${account.acct}? You won’t see their posts or notifications.`)
-                  ) {
-                    return;
+                  if (!rel.blocking) {
+                    const confirmed = await confirm({
+                      title: `Block @${account.acct}?`,
+                      description: 'You won’t see their posts or notifications.',
+                      confirmLabel: 'Block account',
+                      tone: 'danger',
+                    });
+                    if (!confirmed) return;
                   }
                   try {
                     const next = await client.blockAccount(account.id, !rel.blocking);

@@ -108,6 +108,7 @@ export const ContextualInspector: React.FC = () => {
     subscribeReplyCreated,
     navigate,
     announce,
+    confirm,
   } = useApp();
 
   const [loading, setLoading] = useState(false);
@@ -638,11 +639,14 @@ export const ContextualInspector: React.FC = () => {
 
   const handleToggleBlock = async () => {
     if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
-    if (
-      !profileRel.blocking &&
-      !window.confirm(`Block @${profileAcc.acct}? You won’t see their posts or notifications.`)
-    ) {
-      return;
+    if (!profileRel.blocking) {
+      const confirmed = await confirm({
+        title: `Block @${profileAcc.acct}?`,
+        description: 'You won’t see their posts or notifications.',
+        confirmLabel: 'Block account',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
     }
     try {
       const next = await client.blockAccount(profileAcc.id, !profileRel.blocking);
@@ -1528,7 +1532,13 @@ export const ContextualInspector: React.FC = () => {
                     className="btn btn-sm"
                     disabled={colBusy}
                     onClick={async () => {
-                      if (!window.confirm(`Leave collection “${col.name}”?`)) return;
+                      const confirmed = await confirm({
+                        title: `Leave collection “${col.name}”?`,
+                        description: 'Your account will be removed from this curated collection.',
+                        confirmLabel: 'Leave collection',
+                        tone: 'danger',
+                      });
+                      if (!confirmed) return;
                       setColBusy(true);
                       try {
                         await client.revokeCollectionItem(col.id, myItem.id);

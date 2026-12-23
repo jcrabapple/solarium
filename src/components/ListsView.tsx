@@ -20,6 +20,7 @@ export const ListsView: React.FC = () => {
     openInspector,
     refreshSidebarData,
     announce,
+    confirm,
   } = useApp();
 
   const [filter, setFilter] = useState('');
@@ -86,7 +87,13 @@ export const ListsView: React.FC = () => {
 
   const handleDeleteList = async (list: List) => {
     if (!client?.isAuthenticated) return;
-    if (!window.confirm(`Delete list “${list.title}”?`)) return;
+    const confirmed = await confirm({
+      title: `Delete list “${list.title}”?`,
+      description: 'This list will be deleted. Accounts in it will remain followed.',
+      confirmLabel: 'Delete list',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await client.deleteList(list.id);
       if (editingListId === list.id) setEditingListId(null);

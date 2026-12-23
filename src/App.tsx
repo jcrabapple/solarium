@@ -9,6 +9,7 @@ import {
   useAppUnread,
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
@@ -90,6 +91,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     reportTarget,
     editProfileOpen,
     scheduledModalOpen,
+    confirmDialog,
   } = useAppOverlays();
   const {
     closeInspector,
@@ -99,12 +101,18 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     setAuthModalOpen,
     setMobileMenuOpen,
     setMobileSearchOpen,
+    resolveConfirm,
   } = useAppActions();
 
   // Global Escape handler (always active even when character shortcuts are disabled)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (confirmDialog) {
+        e.preventDefault();
+        resolveConfirm(false);
+        return;
+      }
       if (lightbox) {
         closeLightbox();
       } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
@@ -141,10 +149,13 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     reportTarget,
     editProfileOpen,
     scheduledModalOpen,
+    confirmDialog,
+    resolveConfirm,
   ]);
 
   // Global single-character shortcuts (n, ?)
   useCharacterShortcut((e) => {
+    if (confirmDialog) return;
     if (e.key === 'n' && activeSession && activeSession.mode !== 'public') {
       e.preventDefault();
       openComposer();
@@ -456,6 +467,7 @@ export const App: React.FC = () => (
     <AppProvider>
       <GlobalKeyboardShortcuts />
       <SolariumWorkspace />
+      <ConfirmDialog />
       <FeedbackAnnouncer />
     </AppProvider>
   </ErrorBoundary>

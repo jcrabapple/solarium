@@ -7,7 +7,7 @@ import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
 
 export const ReportModal: React.FC = () => {
-  const { client, reportTarget, closeReportModal, announce } = useApp();
+  const { client, reportTarget, confirmDialog, closeReportModal, announce } = useApp();
   const cardRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
 
@@ -39,6 +39,7 @@ export const ReportModal: React.FC = () => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
         closeReportModal();
@@ -46,7 +47,7 @@ export const ReportModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, closeReportModal]);
+  }, [open, confirmDialog, closeReportModal]);
 
   if (!reportTarget || !client?.isAuthenticated) return null;
 
