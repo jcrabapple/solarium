@@ -5,12 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
-  ExternalLink,
   FolderHeart,
-  GitCommitHorizontal,
   Globe,
   Hash,
   Home,
+  Info,
   List as ListIcon,
   LogOut,
   Mail,
@@ -25,7 +24,6 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
-import { APP_COMMIT, GITHUB_REPO_URL, getCommitUrl } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
 
@@ -34,7 +32,6 @@ export const LeftRail: React.FC = () => {
     sessions,
     activeSession,
     currentAccount,
-    capabilities,
     lists,
     collections,
     unreadNotifCount,
@@ -123,9 +120,6 @@ export const LeftRail: React.FC = () => {
             <span>Solarium</span>
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="version-pill" title={`Mastodon API v${capabilities.apiVersion}`}>
-              API v{capabilities.apiVersion}
-            </span>
             <button
               type="button"
               className="btn btn-ghost btn-icon tablet-search-btn"
@@ -442,39 +436,18 @@ export const LeftRail: React.FC = () => {
         )}
       </div>
 
-      {/* About Solarium */}
-      <section className="rail-section rail-about" aria-label="About Solarium">
-        <div className="rail-section-title" style={{ marginBottom: 6 }}>
+      {/* Compact About Solarium footer link */}
+      <div className="rail-about-footer">
+        <button
+          type="button"
+          className="rail-about-trigger"
+          aria-current={route.view === 'settings' && route.tab === 'about' ? 'page' : undefined}
+          onClick={() => navigate({ view: 'settings', tab: 'about' })}
+        >
+          <Info size={13} aria-hidden="true" />
           <span>About Solarium</span>
-          <Sun size={13} aria-hidden="true" />
-        </div>
-        <div className="rail-about-row">
-          <span className="rail-about-commit">
-            <GitCommitHorizontal size={13} aria-hidden="true" />
-            {getCommitUrl() ? (
-              <a
-                href={getCommitUrl()!}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`View commit ${APP_COMMIT} on GitHub`}
-              >
-                <code>{APP_COMMIT}</code>
-              </a>
-            ) : (
-              <code>{APP_COMMIT}</code>
-            )}
-          </span>
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rail-about-link"
-          >
-            <span>GitHub</span>
-            <ExternalLink size={12} aria-hidden="true" />
-          </a>
-        </div>
-      </section>
+        </button>
+      </div>
     </aside>
     </>
   );

@@ -30,7 +30,7 @@ describe('Lazy loading, demo session restore, and keyboard shortcuts', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
       expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
     });
-    expect(screen.getByText(/5\.0 v12/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
   });
 
   it('restores a persisted demo session from legacy solis:* localStorage keys', async () => {
@@ -51,7 +51,7 @@ describe('Lazy loading, demo session restore, and keyboard shortcuts', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
       expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
     });
-    expect(screen.getByText(/5\.0 v12/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 grouped boosts/i)).toBeInTheDocument();
   });
 
   it('supports global keyboard shortcuts (n, ?, /, Escape) with lazy-loaded modals and inspector', async () => {

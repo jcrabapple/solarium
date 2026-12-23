@@ -435,7 +435,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         <div className="state-banner" role="alert">
           <AlertCircle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>Account setup incomplete (Mastodon 5.0 AccountState)</strong>
+            <strong>Account setup incomplete</strong>
             <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
               {!accountState.confirmed
                 ? 'Please confirm your email address to unlock full posting and interaction.'

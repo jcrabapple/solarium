@@ -114,13 +114,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
           <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
             <LogIn size={15} aria-hidden="true" />
-            {busy === 'oauth' ? 'Redirecting…' : 'Sign in (OAuth)'}
+            {busy === 'oauth' ? 'Redirecting…' : 'Sign in'}
           </button>
           <button
             type="button"
             className="btn"
             disabled={Boolean(busy)}
-            title="Uses Mastodon 5.0 OAuth prompt=create onboarding"
+            title="Create a new account on this server"
             onClick={() => void runAction('create')}
           >
             <UserPlus size={15} aria-hidden="true" />
@@ -171,7 +171,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
               <Sun size={22} />
             </span>
             <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700 }}>Solarium</span>
-            <span className="version-pill">Mastodon 5.0 • API v12</span>
+            <span className="version-pill">Mastodon Web Client</span>
           </div>
 
           <h1>A calm, sunlit room for the Fediverse.</h1>
@@ -196,9 +196,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
               </div>
             </div>
             <div className="feature-pill">
-              <strong>Full Mastodon 5.0 API</strong>
+              <strong>Modern Mastodon Features</strong>
               <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
-                Quote Posts, Collections, Grouped Notifs v2, AccountState &amp; OAuth create.
+                Quote posts, curated collections, grouped notifications, and streamlined sign-up.
               </div>
             </div>
             <div className="feature-pill">

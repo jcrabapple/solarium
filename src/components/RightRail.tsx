@@ -10,7 +10,6 @@ import {
   Pin,
   Search,
   Send,
-  Server,
   Sun,
   TrendingUp,
   X,
@@ -47,7 +46,6 @@ const VISIBILITY_LABELS: Record<Visibility, string> = {
 export const RightRail: React.FC = () => {
   const {
     client,
-    instanceInfo,
     capabilities,
     currentAccount,
     prefs,
@@ -375,24 +373,6 @@ export const RightRail: React.FC = () => {
               </form>
             </section>
           )}
-
-          {/* Server & Mastodon 5.0 API v12 Capability Card */}
-          <section className="rail-section" style={{ marginTop: 0 }} aria-label="Connected server capabilities">
-            <div className="rail-section-title">
-              <span>{instanceInfo?.domain || 'Server'}</span>
-              <Server size={13} aria-hidden="true" />
-            </div>
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              Mastodon <strong>{capabilities.serverVersion}</strong> • API v{capabilities.apiVersion}
-            </div>
-            <div className="capability-grid">
-              <span className={`cap-chip ${capabilities.isMastodon5 ? 'is-on' : ''}`}>5.0 v12</span>
-              <span className={`cap-chip ${capabilities.quoteAuthoring ? 'is-on' : ''}`}>Quotes</span>
-              <span className={`cap-chip ${capabilities.collections ? 'is-on' : ''}`}>Collections</span>
-              <span className={`cap-chip ${capabilities.groupedNotifications ? 'is-on' : ''}`}>Notifs v2</span>
-              <span className={`cap-chip ${capabilities.accountState ? 'is-on' : ''}`}>AccountState</span>
-            </div>
-          </section>
 
           {/* Trending Hashtags & Links (collapsible, collapsed unless pinned) */}
           {(tags.length > 0 || links.length > 0) && (

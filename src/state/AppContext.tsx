@@ -83,7 +83,7 @@ export type RouteState =
   | { view: 'topics' }
   | { view: 'tag'; tag: string }
   | { view: 'profile'; accountId: string }
-  | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' };
+  | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about' };
 
 export type InspectorTarget =
   | { kind: 'thread'; statusId: string; focusReply?: boolean; replyFocusNonce?: number }
