@@ -7,6 +7,7 @@ import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
+import { ViewErrorState } from './ViewErrorState';
 
 interface TimelineViewProps {
   kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag';
@@ -27,6 +28,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastFailedMaxIdRef = useRef<string | undefined>(undefined);
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
@@ -76,7 +78,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           setQueuedNew([]);
           setKbdSelectedId(null);
         }
+        lastFailedMaxIdRef.current = undefined;
       } catch (err) {
+        lastFailedMaxIdRef.current = maxId;
         setError(err instanceof Error ? err.message : 'Unable to load timeline');
       } finally {
         setLoading(false);
@@ -463,17 +467,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       )}
 
-      {error && (
-        <div className="state-banner" role="alert">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+      {error && entries.length > 0 && (
+        <ViewErrorState
+          variant="banner"
+          message={error}
+          onRetry={() => void load(lastFailedMaxIdRef.current)}
+        />
       )}
 
       {loading ? (
         <div className="empty-state" role="status" aria-live="polite">
           Loading posts…
         </div>
+      ) : error && entries.length === 0 ? (
+        <ViewErrorState
+          message={error}
+          onRetry={() => void load(lastFailedMaxIdRef.current)}
+        />
       ) : entries.length === 0 ? (
         <div className="empty-state">
           <p style={{ margin: 0, fontWeight: 600 }}>No posts match the current timeline filters.</p>

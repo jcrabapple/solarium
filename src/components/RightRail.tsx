@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import { countMastodonCharacters } from '../utils/html';
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
@@ -68,6 +70,8 @@ export const RightRail: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetryTick, setSearchRetryTick] = useState(0);
   const [searching, setSearching] = useState(false);
 
   const [quickText, setQuickText] = useState('');
@@ -99,27 +103,52 @@ export const RightRail: React.FC = () => {
 
   useEffect(() => {
     if (!client) return;
-    void Promise.all([client.getTrendingTags(), client.getTrendingLinks()]).then(([t, l]) => {
-      setTags(t.slice(0, 5));
-      setLinks(l.slice(0, 3));
-    });
+    let cancelled = false;
+    void Promise.allSettled([client.getTrendingTags(), client.getTrendingLinks()]).then(
+      ([tagsRes, linksRes]) => {
+        if (cancelled) return;
+        setTags(tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : []);
+        setLinks(linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : []);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [client]);
 
   useEffect(() => {
-    if (!client || !query.trim()) {
+    const trimmed = query.trim();
+    if (!client || !trimmed) {
       setSearchResults(null);
+      setSearchError(null);
+      setSearching(false);
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       setSearching(true);
+      setSearchError(null);
       void client
-        .search(query.trim(), { limit: 5 })
-        .then(setSearchResults)
-        .catch(() => setSearchResults(null))
-        .finally(() => setSearching(false));
+        .search(trimmed, { limit: 5 })
+        .then((res) => {
+          if (cancelled) return;
+          setSearchResults(res);
+          setSearchError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setSearchResults(null);
+          setSearchError(extractErrorMessage(err, 'Search failed'));
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
     }, 240);
-    return () => window.clearTimeout(timer);
-  }, [client, query]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [client, query, searchRetryTick]);
 
   const defaultVisibility: Visibility = currentAccount?.source?.privacy ?? 'public';
   const defaultQuotePolicy: QuoteApprovalPolicy =
@@ -275,7 +304,14 @@ export const RightRail: React.FC = () => {
                   Clear
                 </button>
               </div>
-              {searchResults &&
+              {searchError ? (
+                <ViewErrorState
+                  variant="banner"
+                  compact
+                  message={searchError}
+                  onRetry={() => setSearchRetryTick((t) => t + 1)}
+                />
+              ) : searchResults &&
               searchResults.accounts.length === 0 &&
               searchResults.hashtags.length === 0 &&
               searchResults.statuses.length === 0 ? (

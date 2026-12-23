@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AtSign,
   BarChart2,
@@ -24,8 +24,10 @@ import type {
   NotificationType,
 } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
 
@@ -71,14 +73,12 @@ export const NotificationsView: React.FC = () => {
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [followRequests, setFollowRequests] = useState<Account[]>([]);
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
-  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!client?.isAuthenticated) return;
-    setLoading(true);
-    try {
+  const notifState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) throw new Error('Not authenticated');
       const types =
         tab === 'mentions' ? ['mention'] : tab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
       const [g, reqs, fReqs, pol] = await Promise.all([
@@ -87,24 +87,26 @@ export const NotificationsView: React.FC = () => {
         client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
         capabilities.notificationRequests ? client.getNotificationPolicy().catch(() => null) : Promise.resolve(null),
       ]);
-      setGrouped(g);
-      setRequests(reqs);
-      setFollowRequests(fReqs.items);
-      setPolicy(pol);
-      setHasMore(g.notification_groups.length >= 25);
+      return { g, reqs, fReqs, pol };
+    },
+    [client, tab, capabilities.notificationRequests],
+    {
+      enabled: Boolean(client?.isAuthenticated),
+      fallbackError: 'Failed to load notifications',
+      onSuccess: ({ g, reqs, fReqs, pol }) => {
+        setGrouped(g);
+        setRequests(reqs);
+        setFollowRequests(fReqs.items);
+        setPolicy(pol);
+        setHasMore(g.notification_groups.length >= 25);
 
-      const newestId = g.notification_groups[0]?.most_recent_notification_id;
-      markNotificationsRead(newestId);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load notifications');
-    } finally {
-      setLoading(false);
-    }
-  }, [client, tab, capabilities.notificationRequests, markNotificationsRead, announce]);
+        const newestId = g.notification_groups[0]?.most_recent_notification_id;
+        markNotificationsRead(newestId);
+      },
+    },
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const loading = notifState.loading;
 
   const loadOlder = async () => {
     if (!client?.isAuthenticated || !grouped || loadingMore) return;
@@ -214,9 +216,13 @@ export const NotificationsView: React.FC = () => {
             onClick={async () => {
               if (!client) return;
               if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
-              await client.clearNotifications();
-              await load();
-              announce('Cleared notifications');
+              try {
+                await client.clearNotifications();
+                notifState.retry();
+                announce('Cleared notifications');
+              } catch (err) {
+                announce(extractErrorMessage(err, 'Could not clear notifications'));
+              }
             }}
           >
             <Trash2 size={14} aria-hidden="true" />
@@ -262,6 +268,11 @@ export const NotificationsView: React.FC = () => {
           <div className="empty-state" role="status">
             Loading notifications…
           </div>
+        ) : notifState.error ? (
+          <ViewErrorState
+            message={notifState.error}
+            onRetry={notifState.retry}
+          />
         ) : tab === 'requests' ? (
           totalRequestCount === 0 ? (
             <div className="empty-state">No pending follow or notification requests.</div>
@@ -361,9 +372,13 @@ export const NotificationsView: React.FC = () => {
                           type="button"
                           className="btn btn-primary btn-sm"
                           onClick={async () => {
-                            await client?.acceptNotificationRequest(req.id);
-                            setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                            announce(`Accepted notifications from @${req.account.username}`);
+                            try {
+                              await client?.acceptNotificationRequest(req.id);
+                              setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                              announce(`Accepted notifications from @${req.account.username}`);
+                            } catch (err) {
+                              announce(extractErrorMessage(err, 'Could not accept notification request'));
+                            }
                           }}
                         >
                           <Check size={14} aria-hidden="true" />
@@ -373,9 +388,13 @@ export const NotificationsView: React.FC = () => {
                           type="button"
                           className="btn btn-sm"
                           onClick={async () => {
-                            await client?.dismissNotificationRequest(req.id);
-                            setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                            announce('Dismissed notification request');
+                            try {
+                              await client?.dismissNotificationRequest(req.id);
+                              setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                              announce('Dismissed notification request');
+                            } catch (err) {
+                              announce(extractErrorMessage(err, 'Could not dismiss notification request'));
+                            }
                           }}
                         >
                           <X size={14} aria-hidden="true" />
