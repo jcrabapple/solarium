@@ -808,6 +808,35 @@ button {
   flex-shrink: 0;
 }
 
+.status-time-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  line-height: 1;
+}
+.status-time-link:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.status-edited-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  line-height: 1;
+}
+
 .status-menu-wrap {
   position: relative;
   display: inline-flex;

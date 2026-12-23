@@ -55,6 +55,7 @@ export const SettingsView: React.FC = () => {
     route.view === 'settings' && route.tab ? route.tab : 'preferences',
   );
   const importInputRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
     if (route.view === 'settings' && route.tab) {
@@ -195,15 +196,43 @@ export const SettingsView: React.FC = () => {
         </div>
       </header>
 
-      <div className="tabs-bar" role="tablist" aria-label="Settings sections">
+      <div
+        className="tabs-bar"
+        role="tablist"
+        aria-label="Settings sections"
+        onKeyDown={(e) => {
+          const i = tabs.findIndex(([id]) => id === tab);
+          if (i === -1 || tabs.length === 0) return;
+          let nextIdx: number | null = null;
+          if (e.key === 'ArrowRight') {
+            nextIdx = (i + 1) % tabs.length;
+          } else if (e.key === 'ArrowLeft') {
+            nextIdx = (i - 1 + tabs.length) % tabs.length;
+          } else if (e.key === 'Home') {
+            nextIdx = 0;
+          } else if (e.key === 'End') {
+            nextIdx = tabs.length - 1;
+          }
+          if (nextIdx !== null) {
+            e.preventDefault();
+            const nextTab = tabs[nextIdx][0];
+            setTab(nextTab);
+            tabRefs.current[nextTab]?.focus();
+          }
+        }}
+      >
         {tabs.map(([id, label]) => (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[id] = el;
+            }}
             id={`settings-tab-${id}`}
             type="button"
             role="tab"
             aria-selected={tab === id}
             aria-controls={`settings-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
             onClick={() => setTab(id)}
           >
