@@ -325,6 +325,17 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
               <div className="toggle-row">
+                <label htmlFor="pref-keyboard-shortcuts">Enable single-character keyboard shortcuts</label>
+                <button
+                  id="pref-keyboard-shortcuts"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.enableKeyboardShortcuts}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ enableKeyboardShortcuts: !prefs.enableKeyboardShortcuts })}
+                />
+              </div>
+              <div className="toggle-row">
                 <label htmlFor="pref-alt">Remind me when images are missing ALT text</label>
                 <button
                   id="pref-alt"

@@ -17,7 +17,7 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
 ];
 
 export const ShortcutsModal: React.FC = () => {
-  const { shortcutsOpen, setShortcutsOpen } = useApp();
+  const { shortcutsOpen, setShortcutsOpen, prefs, updatePrefs } = useApp();
   const cardRef = useRef<HTMLDivElement>(null);
 
   useDialogFocusTrap(shortcutsOpen, cardRef);
@@ -47,6 +47,41 @@ export const ShortcutsModal: React.FC = () => {
             <X size={18} aria-hidden="true" />
           </button>
         </div>
+        <div
+          className="toggle-row"
+          style={{
+            marginBottom: 12,
+            paddingBottom: 10,
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <label htmlFor="shortcuts-modal-enable">Enable single-character keyboard shortcuts</label>
+          <button
+            id="shortcuts-modal-enable"
+            type="button"
+            role="switch"
+            aria-checked={prefs.enableKeyboardShortcuts}
+            className="switch-btn"
+            onClick={() => updatePrefs({ enableKeyboardShortcuts: !prefs.enableKeyboardShortcuts })}
+          />
+        </div>
+        {!prefs.enableKeyboardShortcuts && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 12,
+              padding: '9px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              fontSize: '0.82rem',
+              color: 'var(--text-secondary)',
+              lineHeight: 1.45,
+            }}
+          >
+            Single-character shortcuts are currently disabled. Escape and Enter remain active.
+          </div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {SHORTCUTS.map((s) => (
             <div key={s.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: '0.88rem' }}>

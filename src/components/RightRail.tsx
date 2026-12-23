@@ -18,6 +18,7 @@ import {
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
 import { countMastodonCharacters } from '../utils/html';
+import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { ContextualInspector } from './ContextualInspector';
 import { MentionTextarea } from './MentionTextarea';
@@ -71,23 +72,17 @@ export const RightRail: React.FC = () => {
   }, [prefs.pinTrending]);
 
   // Focus search with `/`
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (e.key === '/') {
-        e.preventDefault();
-        if (window.innerWidth <= 1180) {
-          setMobileSearchOpen(true);
-          window.setTimeout(() => searchInputRef.current?.focus(), 40);
-        } else {
-          searchInputRef.current?.focus();
-        }
+  useCharacterShortcut((e) => {
+    if (e.key === '/') {
+      e.preventDefault();
+      if (window.innerWidth <= 1180) {
+        setMobileSearchOpen(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 40);
+      } else {
+        searchInputRef.current?.focus();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    }
+  });
 
   useEffect(() => {
     if (!client) return;

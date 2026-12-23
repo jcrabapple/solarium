@@ -19,6 +19,7 @@ import { MediaLightbox } from './components/MediaLightbox';
 import { ReportModal } from './components/ReportModal';
 import { ScheduledPostsModal } from './components/ScheduledPostsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { useCharacterShortcut } from './utils/useCharacterShortcut';
 
 const SolariumWorkspace: React.FC = () => {
   const {
@@ -49,51 +50,33 @@ const SolariumWorkspace: React.FC = () => {
     liveMessage,
   } = useApp();
 
-  // Global keyboard shortcuts (n, ?, Escape)
+  // Global Escape handler (always active even when character shortcuts are disabled)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (lightbox) {
-          closeLightbox();
-        } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
-          // Handled inside respective modal
-          return;
-        } else if (shortcutsOpen) {
-          setShortcutsOpen(false);
-        } else if (authModalOpen) {
-          setAuthModalOpen(false);
-        } else if (mobileMenuOpen) {
-          setMobileMenuOpen(false);
-        } else if (mobileSearchOpen) {
-          setMobileSearchOpen(false);
-        } else if (inspector) {
-          closeInspector();
-        }
+      if (e.key !== 'Escape') return;
+      if (lightbox) {
+        closeLightbox();
+      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
+        // Handled inside respective modal
         return;
-      }
-
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-      if (e.key === 'n' && activeSession && activeSession.mode !== 'public') {
-        e.preventDefault();
-        openComposer();
-      } else if (e.key === '?') {
-        e.preventDefault();
-        setShortcutsOpen(!shortcutsOpen);
+      } else if (shortcutsOpen) {
+        setShortcutsOpen(false);
+      } else if (authModalOpen) {
+        setAuthModalOpen(false);
+      } else if (mobileMenuOpen) {
+        setMobileMenuOpen(false);
+      } else if (mobileSearchOpen) {
+        setMobileSearchOpen(false);
+      } else if (inspector) {
+        closeInspector();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    activeSession,
     lightbox,
     closeLightbox,
     composer.open,
-    openComposer,
     shortcutsOpen,
     setShortcutsOpen,
     authModalOpen,
@@ -108,6 +91,17 @@ const SolariumWorkspace: React.FC = () => {
     editProfileOpen,
     scheduledModalOpen,
   ]);
+
+  // Global single-character shortcuts (n, ?)
+  useCharacterShortcut((e) => {
+    if (e.key === 'n' && activeSession && activeSession.mode !== 'public') {
+      e.preventDefault();
+      openComposer();
+    } else if (e.key === '?') {
+      e.preventDefault();
+      setShortcutsOpen(!shortcutsOpen);
+    }
+  });
 
   if (!activeSession) {
     return <AuthScreen />;
