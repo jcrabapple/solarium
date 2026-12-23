@@ -1285,16 +1285,24 @@ button {
   color: var(--boost-color);
 }
 .boosts-track {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px 0;
   display: flex;
   gap: 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding-bottom: 6px;
   scrollbar-width: thin;
 }
-.boosts-slide {
+.boosts-slide-item {
   flex: 0 0 280px;
   scroll-snap-align: start;
+  display: flex;
+}
+.boosts-slide {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
   padding: 13px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -2169,6 +2177,11 @@ button {
 }
 
 /* Private Messages / Conversations Inbox */
+.conversation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 .conversation-row {
   display: flex;
   gap: 12px;
@@ -2746,7 +2759,7 @@ button {
   .boosts-carousel {
     padding: 12px 14px;
   }
-  .boosts-slide {
+  .boosts-slide-item {
     flex: 0 0 82vw;
     max-width: 300px;
   }

@@ -157,7 +157,7 @@ export const MessagesView: React.FC = () => {
         </div>
       ) : (
         <>
-          <div role="list" aria-label="Private conversations">
+          <ul className="conversation-list" aria-label="Private conversations">
             {conversations.map((conv) => {
               const last = conv.last_status;
               const previewText = last
@@ -167,11 +167,10 @@ export const MessagesView: React.FC = () => {
                 : 'No messages available';
               const participants = conv.accounts;
               return (
-                <article
-                  key={conv.id}
-                  role="listitem"
-                  className={`conversation-row ${conv.unread ? 'is-unread' : ''}`}
-                  tabIndex={0}
+                <li key={conv.id}>
+                  <article
+                    className={`conversation-row ${conv.unread ? 'is-unread' : ''}`}
+                    tabIndex={0}
                   onClick={() => handleOpenConversation(conv)}
                   onKeyDown={(e) => {
                     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -221,7 +220,12 @@ export const MessagesView: React.FC = () => {
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        {conv.unread && <span className="conversation-unread-dot" aria-label="Unread" />}
+                        {conv.unread && (
+                          <>
+                            <span className="conversation-unread-dot" aria-hidden="true" />
+                            <span className="sr-only">Unread</span>
+                          </>
+                        )}
                         {last && (
                           <time
                             dateTime={last.created_at}
@@ -273,9 +277,10 @@ export const MessagesView: React.FC = () => {
                     </div>
                   </div>
                 </article>
+                </li>
               );
             })}
-          </div>
+          </ul>
 
           {nextMaxId && (
             <div style={{ padding: 20, textAlign: 'center' }}>

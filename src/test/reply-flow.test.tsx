@@ -75,7 +75,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     scrollToSpy.mockClear();
 
-    const feed = screen.getByRole('feed', { name: 'Home' });
+    const feed = screen.getByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
     const replyBtn = within(firstCard).getByRole('button', { name: /^Reply \((\d+)\)$/i });
     const initialReplyCount = Number(replyBtn.getAttribute('aria-label')?.match(/\((\d+)\)/)?.[1] ?? '0');
@@ -89,7 +89,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     // Inline reply textarea at the bottom is populated and focused
     const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
-    const textarea = within(inlineReplyRegion).getByRole('combobox') as HTMLTextAreaElement;
+    const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
 
     // Mock scrollHeight on inspector body and right-rail to verify scroll-to-bottom
     const inspectorBody = threadRegion.querySelector('.inspector-body') as HTMLElement;
@@ -147,7 +147,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    const feed = screen.getByRole('feed', { name: 'Home' });
+    const feed = screen.getByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
     await user.click(within(firstCard).getByRole('button', { name: /^Reply \(\d+\)$/i }));
 
@@ -199,13 +199,13 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
         expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
       });
 
-      const feed = screen.getByRole('feed', { name: 'Home' });
+      const feed = screen.getByRole('region', { name: 'Home' });
       const firstCard = within(feed).getAllByRole('article')[0];
       await user.click(within(firstCard).getByRole('button', { name: /^Reply \(\d+\)$/i }));
 
       const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
       const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
-      const textarea = within(inlineReplyRegion).getByRole('combobox') as HTMLTextAreaElement;
+      const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
       const rightRail = threadRegion.closest('.right-rail') as HTMLElement;
 
       await waitFor(() => {
@@ -239,7 +239,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    const feed = screen.getByRole('feed', { name: 'Home' });
+    const feed = screen.getByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
 
     // Open the thread by clicking the post card (not the Reply button)
@@ -247,7 +247,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
-    const textarea = within(inlineReplyRegion).getByRole('combobox') as HTMLTextAreaElement;
+    const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
 
     // Before focusing the reply box, it stays empty so the Reply button remains disabled
     expect(textarea.value).toBe('');

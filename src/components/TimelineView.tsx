@@ -443,7 +443,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           </p>
         </div>
       ) : (
-        <div role="feed" aria-label={title}>
+        <section aria-label={title}>
           {entries.map((entry) => {
             const handleUpdate = (updated: Status) => {
               const actual = updated.reblog ?? updated;
@@ -503,7 +503,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
               </div>
             );
           })}
-        </div>
+        </section>
       )}
 
       {!loading && nextMaxId && (

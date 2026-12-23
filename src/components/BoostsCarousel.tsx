@@ -77,7 +77,6 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
   return (
     <article
       className="boosts-slide"
-      role="listitem"
       tabIndex={0}
       onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
       onKeyDown={(e) => {
@@ -225,7 +224,7 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
  * scannable horizontal strip with direct Reply, Boost, Favourite, and Quote actions.
  */
 export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, topicTagsById, onStatusChange }) => {
-  const trackRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLUListElement>(null);
 
   const scrollTrack = (dir: -1 | 1) => {
     trackRef.current?.scrollBy({ left: dir * 300, behavior: 'smooth' });
@@ -258,19 +257,20 @@ export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, topicTags
         </div>
       </div>
 
-      <div ref={trackRef} className="boosts-track" role="list">
+      <ul ref={trackRef} className="boosts-track">
         {items.map((item) => {
           const origId = (item.reblog ?? item).id;
           return (
-            <BoostSlide
-              key={item.id}
-              item={item}
-              topicTags={topicTagsById?.get(origId)}
-              onStatusChange={onStatusChange}
-            />
+            <li key={item.id} className="boosts-slide-item">
+              <BoostSlide
+                item={item}
+                topicTags={topicTagsById?.get(origId)}
+                onStatusChange={onStatusChange}
+              />
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 };

@@ -246,6 +246,13 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     };
   }, [showMenu, elRef, suggestions.length]);
 
+  const activeSuggestion = showMenu ? suggestions[activeIndex] : undefined;
+  const liveAnnouncement = activeSuggestion
+    ? `${suggestions.length} mention ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} available. ${
+        activeSuggestion.account.display_name || activeSuggestion.account.username
+      } (@${activeSuggestion.account.acct}), ${activeIndex + 1} of ${suggestions.length}.`
+    : '';
+
   return (
     <div className="mention-field">
       <textarea
@@ -257,13 +264,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
         value={value}
         maxLength={maxLength}
         aria-label={ariaLabel}
-        role="combobox"
-        aria-expanded={showMenu}
-        aria-autocomplete="list"
         aria-controls={showMenu ? listboxId : undefined}
-        aria-activedescendant={
-          showMenu && suggestions[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
-        }
         onChange={(e) => {
           onChange(e.target.value);
           syncCaret(e.target);
@@ -348,6 +349,10 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           })}
         </ul>
       )}
+
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
     </div>
   );
 };
