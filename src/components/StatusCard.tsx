@@ -97,6 +97,22 @@ export const StatusCard: React.FC<StatusCardProps> = ({
   const [translation, setTranslation] = useState<Translation | null>(null);
   const [translating, setTranslating] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuPopoverRef = useRef<HTMLDivElement>(null);
+
+  const getEnabledMenuItems = (): HTMLElement[] => {
+    if (!menuPopoverRef.current) return [];
+    return Array.from(
+      menuPopoverRef.current.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not([disabled]):not([aria-disabled="true"])',
+      ),
+    );
+  };
+
+  const closeMenuAndRestoreFocus = () => {
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  };
 
   useEffect(() => {
     setLocalStatus(status.reblog ?? status);
@@ -107,6 +123,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
   useEffect(() => {
     if (!menuOpen) return;
+    getEnabledMenuItems()[0]?.focus();
     const onPointerDown = (e: MouseEvent) => {
       if (!menuWrapRef.current?.contains(e.target as Node)) {
         setMenuOpen(false);
@@ -114,8 +131,9 @@ export const StatusCard: React.FC<StatusCardProps> = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
-        setMenuOpen(false);
+        closeMenuAndRestoreFocus();
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -125,6 +143,37 @@ export const StatusCard: React.FC<StatusCardProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [menuOpen]);
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = getEnabledMenuItems();
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenuAndRestoreFocus();
+      return;
+    }
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % items.length;
+      items[nextIndex]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+      items[nextIndex]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      e.stopPropagation();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      items[items.length - 1]?.focus();
+    }
+  };
 
   const syncUpdate = (updated: Status) => {
     const unwrapped = updated.reblog ?? updated;
@@ -576,9 +625,8 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                   {localStatus.edited_at && (
                     <button
                       type="button"
-                      className="btn-ghost"
+                      className="btn-ghost status-edited-btn"
                       title="View edit history"
-                      style={{ padding: '1px 4px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.74rem' }}
                       onClick={() => openInspector({ kind: 'history', statusId: localStatus.id })}
                     >
                       <History size={12} aria-hidden="true" />
@@ -590,7 +638,7 @@ export const StatusCard: React.FC<StatusCardProps> = ({
                       href={localStatus.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ color: 'inherit' }}
+                      className="status-time-link"
                       title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
                     >
                       <time dateTime={localStatus.created_at}>
@@ -605,17 +653,31 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
                   <div className="status-menu-wrap" ref={menuWrapRef}>
                     <button
+                      ref={menuButtonRef}
                       type="button"
                       className="status-menu-btn"
                       aria-label="More post actions"
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                       onClick={() => setMenuOpen((v) => !v)}
+                      onKeyDown={(e) => {
+                        if (!menuOpen && e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setMenuOpen(true);
+                        }
+                      }}
                     >
                       <MoreHorizontal size={15} aria-hidden="true" />
                     </button>
                     {menuOpen && (
-                      <div className="status-menu-popover" role="menu" aria-label="Post options">
+                      <div
+                        ref={menuPopoverRef}
+                        className="status-menu-popover"
+                        role="menu"
+                        aria-label="Post options"
+                        onKeyDown={handleMenuKeyDown}
+                      >
                         <button type="button" role="menuitem" className="status-menu-item" onClick={() => void handleCopyLink()}>
                           <Link2 size={14} aria-hidden="true" />
                           <span>Copy link</span>

@@ -849,6 +849,37 @@ button {
   text-decoration-thickness: 1px;
 }
 
+.status-time-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  line-height: 1;
+}
+.status-time-link:hover,
+.status-time-link:focus-visible {
+  color: var(--text-primary);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+}
+
+.status-edited-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  line-height: 1;
+}
+
 .status-menu-wrap {
   position: relative;
   display: inline-flex;
