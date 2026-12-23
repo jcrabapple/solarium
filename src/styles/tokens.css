@@ -40,6 +40,7 @@
   --bg-header: rgba(31, 28, 23, 0.88);
   --border-subtle: rgba(255, 224, 160, 0.12);
   --border-strong: rgba(255, 224, 160, 0.24);
+  --border-control: #8c7e68;
   --text-primary: #f6f0e2;
   --text-secondary: #d4c8b2;
   --text-muted: #b2a38a;
@@ -62,6 +63,7 @@
   --bg-header: rgba(252, 247, 232, 0.9);
   --border-subtle: rgba(120, 82, 24, 0.13);
   --border-strong: rgba(120, 82, 24, 0.25);
+  --border-control: #856c47;
   --text-primary: #231a10;
   --text-secondary: #4d3d2a;
   --text-muted: #665138;
@@ -84,6 +86,7 @@
   --bg-header: rgba(15, 17, 22, 0.88);
   --border-subtle: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.17);
+  --border-control: #6e778a;
   --text-primary: #f3f1ec;
   --text-secondary: #b4bccb;
   --text-muted: #8b95a7;
@@ -106,12 +109,13 @@
   --bg-header: rgba(247, 244, 238, 0.9);
   --border-subtle: rgba(28, 25, 23, 0.1);
   --border-strong: rgba(28, 25, 23, 0.2);
+  --border-control: #78726c;
   --text-primary: #1c1917;
   --text-secondary: #4a4642;
   --text-muted: #645e59;
   --badge-bg: rgba(28, 25, 23, 0.06);
   --boost-color: #047857;
-  --fav-color: #b45309;
+  --fav-color: #9a4506;
   --quote-color: #6d28d9;
   --danger-color: #b91c1c;
   --warn-bg: rgba(180, 83, 9, 0.09);
@@ -128,6 +132,7 @@
   --bg-header: rgba(0, 0, 0, 0.96);
   --border-subtle: rgba(255, 255, 255, 0.44);
   --border-strong: #ffffff;
+  --border-control: #ffffff;
   --text-primary: #ffffff;
   --text-secondary: #e5e5e5;
   --text-muted: #d4d4d4;
@@ -143,8 +148,8 @@
 
 /* Accent Palettes — WCAG AA >= 4.5:1 for both filled buttons (--accent / --accent-fg) and text links (--accent-text) */
 :root[data-accent='terracotta'] {
-  --accent: #c85535;
-  --accent-strong: #ad4426;
+  --accent: #ba4b2c;
+  --accent-strong: #9f3c20;
   --accent-text: #f08e73;
   --accent-soft: rgba(200, 85, 53, 0.17);
   --accent-fg: #ffffff;
