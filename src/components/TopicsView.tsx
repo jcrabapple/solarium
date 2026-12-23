@@ -557,7 +557,7 @@ export const TopicsView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div role="feed" aria-label="Topics timeline">
+        <section aria-label="Topics timeline">
           {entries.map((entry) => {
             const handleUpdate = (updated: Status) => {
               const actual = updated.reblog ?? updated;
@@ -607,7 +607,7 @@ export const TopicsView: React.FC = () => {
               />
             );
           })}
-        </div>
+        </section>
       )}
 
       {!loading && statuses.length >= 15 && (

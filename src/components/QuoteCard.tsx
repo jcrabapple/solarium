@@ -38,23 +38,15 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
 
   const target = quote.quoted_status;
   const openQuoted = () => openInspector({ kind: 'thread', statusId: target.id });
+  const authorLabel = target.account.display_name || target.account.username;
 
   return (
     <div
       className="quote-card"
-      role="button"
-      tabIndex={0}
-      aria-label={`Open quoted post by ${target.account.display_name || target.account.username}`}
       onClick={(e) => {
         e.stopPropagation();
+        if ((e.target as HTMLElement).closest('a, button')) return;
         openQuoted();
-      }}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          e.stopPropagation();
-          openQuoted();
-        }
       }}
       style={{ cursor: 'pointer' }}
     >
@@ -66,13 +58,21 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
           style={{ width: 22, height: 22, borderRadius: 6 }}
         />
         <strong style={{ fontSize: '0.86rem' }}>
-          <AccountName name={target.account.display_name || target.account.username} emojis={target.account.emojis} />
+          <AccountName name={authorLabel} emojis={target.account.emojis} />
         </strong>
         <span className="status-handle" style={{ fontSize: '0.78rem' }}>@{target.account.acct}</span>
-        <span style={{ marginLeft: 'auto', fontSize: '0.76rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        <button
+          type="button"
+          className="quote-card-open-btn"
+          aria-label={`Open quoted post by ${authorLabel}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openQuoted();
+          }}
+        >
           <QuoteIcon size={12} aria-hidden="true" />
-          {formatRelativeTime(target.created_at)}
-        </span>
+          <span>{formatRelativeTime(target.created_at)}</span>
+        </button>
       </div>
       <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
         <RichText html={target.content} emojis={target.emojis} mentions={target.mentions} />
