@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import type { StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/timeline';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -16,19 +16,9 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const {
-    client,
-    capabilities,
-    currentAccount,
-    prefs,
-    timelineVersion,
-    inspector,
-    openInspector,
-    openComposer,
-    subscribeUserStream,
-    subscribeReplyCreated,
-    announce,
-  } = useApp();
+  const { client, capabilities, currentAccount, prefs, timelineVersion } = useAppCore();
+  const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce } = useAppActions();
+  const { inspector } = useAppOverlays();
 
   const [pages, setPages] = useState<Status[][]>([]);
   const [nextMaxId, setNextMaxId] = useState<string | null>(null);
@@ -356,6 +346,45 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     }
   };
 
+  const handleUpdate = useCallback((updated: Status) => {
+    const actual = updated.reblog ?? updated;
+    setPages((prev) =>
+      prev.map((page) =>
+        page.map((s) =>
+          s.id === updated.id
+            ? updated
+            : s.id === actual.id
+              ? actual
+              : s.reblog?.id === actual.id
+                ? { ...s, reblog: actual }
+                : s,
+        ),
+      ),
+    );
+  }, []);
+
+  const handleDelete = useCallback((deletedId: string) => {
+    setPages((prev) =>
+      prev
+        .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
+        .filter((page) => page.length > 0),
+    );
+  }, []);
+
+  const handleHideAccount = useCallback((accountId: string) => {
+    setPages((prev) =>
+      prev
+        .map((page) =>
+          page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+        )
+        .filter((page) => page.length > 0),
+    );
+  }, []);
+
+  const handleSelect = useCallback(() => {
+    setKbdSelectedId(null);
+  }, []);
+
   const accountState = currentAccount?.state;
   const nonfunctional = accountState && accountState.functional === false;
 
@@ -445,38 +474,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       ) : (
         <div role="feed" aria-label={title}>
           {entries.map((entry) => {
-            const handleUpdate = (updated: Status) => {
-              const actual = updated.reblog ?? updated;
-              setPages((prev) =>
-                prev.map((page) =>
-                  page.map((s) =>
-                    s.id === updated.id
-                      ? updated
-                      : s.id === actual.id
-                        ? actual
-                        : s.reblog?.id === actual.id
-                          ? { ...s, reblog: actual }
-                          : s,
-                  ),
-                ),
-              );
-            };
-            const handleDelete = (deletedId: string) => {
-              setPages((prev) =>
-                prev
-                  .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
-                  .filter((page) => page.length > 0),
-              );
-            };
-            const handleHideAccount = (accountId: string) => {
-              setPages((prev) =>
-                prev
-                  .map((page) =>
-                    page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
-                  )
-                  .filter((page) => page.length > 0),
-              );
-            };
             if (entry.type === 'boosts-carousel') {
               return <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />;
             }
@@ -495,7 +492,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
                 <StatusCard
                   status={entry.status}
                   selected={isHighlighted}
-                  onSelect={() => setKbdSelectedId(null)}
+                  onSelect={handleSelect}
                   onStatusChange={handleUpdate}
                   onStatusDelete={handleDelete}
                   onAccountHidden={handleHideAccount}

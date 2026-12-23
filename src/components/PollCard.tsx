@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
 import type { Poll } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { AccountName } from './RichText';
 
 interface PollCardProps {
@@ -10,7 +10,8 @@ interface PollCardProps {
 }
 
 export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
-  const { client, announce } = useApp();
+  const { client } = useAppCore();
+  const { announce } = useAppActions();
   const [selected, setSelected] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
 

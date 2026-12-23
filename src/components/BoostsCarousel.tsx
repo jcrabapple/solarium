@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Hash, MessageCircle, Quote, Repeat2, Star } from 'lucide-react';
 import type { Status } from '../api/types';
 import { formatCompactNumber, formatRelativeTime } from '../utils/html';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
 
 interface BoostsCarouselProps {
@@ -17,8 +17,9 @@ interface BoostSlideProps {
   onStatusChange?: (updated: Status) => void;
 }
 
-const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange }) => {
-  const { client, capabilities, navigate, openInspector, openComposer, announce } = useApp();
+const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onStatusChange }) => {
+  const { client, capabilities } = useAppCore();
+  const { navigate, openInspector, openComposer, announce } = useAppActions();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
@@ -218,13 +219,14 @@ const BoostSlide: React.FC<BoostSlideProps> = ({ item, topicTags, onStatusChange
       </div>
     </article>
   );
-};
+});
+BoostSlide.displayName = 'BoostSlide';
 
 /**
  * Phanpy-inspired Boosts Carousel: groups boosts from a timeline batch into a calm,
  * scannable horizontal strip with direct Reply, Boost, Favourite, and Quote actions.
  */
-export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, topicTagsById, onStatusChange }) => {
+const BoostsCarouselInner: React.FC<BoostsCarouselProps> = ({ items, topicTagsById, onStatusChange }) => {
   const trackRef = useRef<HTMLDivElement>(null);
 
   const scrollTrack = (dir: -1 | 1) => {
@@ -274,3 +276,6 @@ export const BoostsCarousel: React.FC<BoostsCarouselProps> = ({ items, topicTags
     </section>
   );
 };
+
+export const BoostsCarousel = React.memo(BoostsCarouselInner);
+BoostsCarousel.displayName = 'BoostsCarousel';

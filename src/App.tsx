@@ -1,6 +1,13 @@
 import React, { useEffect } from 'react';
 import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
-import { AppProvider, useApp } from './state/AppContext';
+import {
+  AppProvider,
+  useAppActions,
+  useAppCore,
+  useAppFeedback,
+  useAppOverlays,
+  useAppUnread,
+} from './state/AppContext';
 import { AuthScreen } from './components/AuthScreen';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
@@ -20,34 +27,29 @@ import { ReportModal } from './components/ReportModal';
 import { ScheduledPostsModal } from './components/ScheduledPostsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 
-const SolariumWorkspace: React.FC = () => {
+const GlobalKeyboardShortcuts: React.FC = () => {
+  const { activeSession } = useAppCore();
   const {
-    activeSession,
-    currentAccount,
-    lists,
-    unreadNotifCount,
-    route,
-    navigate,
     inspector,
-    closeInspector,
     composer,
-    openComposer,
     lightbox,
-    closeLightbox,
     shortcutsOpen,
-    setShortcutsOpen,
     authModalOpen,
-    setAuthModalOpen,
     mobileMenuOpen,
-    setMobileMenuOpen,
     mobileSearchOpen,
-    setMobileSearchOpen,
     reportTarget,
     editProfileOpen,
     scheduledModalOpen,
-    toast,
-    liveMessage,
-  } = useApp();
+  } = useAppOverlays();
+  const {
+    closeInspector,
+    openComposer,
+    closeLightbox,
+    setShortcutsOpen,
+    setAuthModalOpen,
+    setMobileMenuOpen,
+    setMobileSearchOpen,
+  } = useAppActions();
 
   // Global keyboard shortcuts (n, ?, Escape)
   useEffect(() => {
@@ -109,6 +111,103 @@ const SolariumWorkspace: React.FC = () => {
     scheduledModalOpen,
   ]);
 
+  return null;
+};
+
+const MobileMenuButton: React.FC = () => {
+  const { currentAccount } = useAppCore();
+  const { mobileMenuOpen } = useAppOverlays();
+  const { setMobileMenuOpen } = useAppActions();
+
+  return (
+    <button
+      type="button"
+      className={
+        currentAccount
+          ? 'btn btn-ghost mobile-menu-btn is-avatar-trigger'
+          : 'btn btn-ghost btn-icon mobile-menu-btn'
+      }
+      title="Open navigation menu and timeline filters"
+      aria-label="Open navigation menu and timeline filters"
+      aria-expanded={mobileMenuOpen}
+      onClick={() => setMobileMenuOpen(true)}
+    >
+      {currentAccount ? (
+        <>
+          <img
+            src={currentAccount.avatar_static || currentAccount.avatar}
+            alt=""
+            className="avatar avatar-sm mobile-menu-avatar"
+          />
+          <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
+        </>
+      ) : (
+        <Menu size={20} aria-hidden="true" />
+      )}
+    </button>
+  );
+};
+
+const MobileSearchButton: React.FC = () => {
+  const { mobileSearchOpen } = useAppOverlays();
+  const { setMobileSearchOpen } = useAppActions();
+
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost mobile-search-btn is-drawer-trigger"
+      title="Open search and server info"
+      aria-label="Open search and server info"
+      aria-expanded={mobileSearchOpen}
+      onClick={() => setMobileSearchOpen(true)}
+    >
+      <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
+      <Search size={18} aria-hidden="true" />
+    </button>
+  );
+};
+
+const MobileNotifBadge: React.FC = () => {
+  const { unreadNotifCount } = useAppUnread();
+  if (unreadNotifCount <= 0) return null;
+
+  return (
+    <>
+      <span className="sr-only"> ({unreadNotifCount} unread)</span>
+      <span className="mobile-nav-dot" aria-hidden="true">
+        {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+      </span>
+    </>
+  );
+};
+
+const AuthModalHost: React.FC = () => {
+  const { authModalOpen } = useAppOverlays();
+  return authModalOpen ? <AuthScreen isModal /> : null;
+};
+
+const FeedbackAnnouncer: React.FC = () => {
+  const { toast, liveMessage } = useAppFeedback();
+
+  return (
+    <>
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {liveMessage}
+      </div>
+    </>
+  );
+};
+
+const SolariumWorkspace: React.FC = () => {
+  const { activeSession, lists, route } = useAppCore();
+  const { navigate, openComposer } = useAppActions();
+
   if (!activeSession) {
     return <AuthScreen />;
   }
@@ -164,31 +263,7 @@ const SolariumWorkspace: React.FC = () => {
         <main id="main-timeline" className="center-column" tabIndex={-1}>
           {/* Mobile & Tablet Top Bar */}
           <div className="mobile-topbar">
-            <button
-              type="button"
-              className={
-                currentAccount
-                  ? 'btn btn-ghost mobile-menu-btn is-avatar-trigger'
-                  : 'btn btn-ghost btn-icon mobile-menu-btn'
-              }
-              title="Open navigation menu and timeline filters"
-              aria-label="Open navigation menu and timeline filters"
-              aria-expanded={mobileMenuOpen}
-              onClick={() => setMobileMenuOpen(true)}
-            >
-              {currentAccount ? (
-                <>
-                  <img
-                    src={currentAccount.avatar_static || currentAccount.avatar}
-                    alt=""
-                    className="avatar avatar-sm mobile-menu-avatar"
-                  />
-                  <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
-                </>
-              ) : (
-                <Menu size={20} aria-hidden="true" />
-              )}
-            </button>
+            <MobileMenuButton />
 
             <button
               type="button"
@@ -202,17 +277,7 @@ const SolariumWorkspace: React.FC = () => {
               <span>Solarium</span>
             </button>
 
-            <button
-              type="button"
-              className="btn btn-ghost mobile-search-btn is-drawer-trigger"
-              title="Open search and server info"
-              aria-label="Open search and server info"
-              aria-expanded={mobileSearchOpen}
-              onClick={() => setMobileSearchOpen(true)}
-            >
-              <Menu size={15} className="mobile-menu-cue" aria-hidden="true" />
-              <Search size={18} aria-hidden="true" />
-            </button>
+            <MobileSearchButton />
           </div>
 
           {renderCenter()}
@@ -239,14 +304,7 @@ const SolariumWorkspace: React.FC = () => {
             style={{ position: 'relative' }}
           >
             <Bell size={20} aria-hidden="true" />
-            {unreadNotifCount > 0 && (
-              <>
-                <span className="sr-only"> ({unreadNotifCount} unread)</span>
-                <span className="mobile-nav-dot" aria-hidden="true">
-                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                </span>
-              </>
-            )}
+            <MobileNotifBadge />
             <span>Notifs</span>
           </button>
         )}
@@ -296,17 +354,8 @@ const SolariumWorkspace: React.FC = () => {
       <ScheduledPostsModal />
       <MediaLightbox />
       <ShortcutsModal />
-      {authModalOpen && <AuthScreen isModal />}
-
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
-
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {liveMessage}
-      </div>
+      <AuthModalHost />
+      <FeedbackAnnouncer />
     </>
   );
 };
@@ -314,6 +363,7 @@ const SolariumWorkspace: React.FC = () => {
 export const App: React.FC = () => (
   <ErrorBoundary>
     <AppProvider>
+      <GlobalKeyboardShortcuts />
       <SolariumWorkspace />
     </AppProvider>
   </ErrorBoundary>
