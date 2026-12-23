@@ -77,8 +77,8 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     const feed = screen.getByRole('feed', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
-    const replyBtn = within(firstCard).getByRole('button', { name: /^Reply \((\d+)\)$/i });
-    const initialReplyCount = Number(replyBtn.getAttribute('aria-label')?.match(/\((\d+)\)/)?.[1] ?? '0');
+    const replyBtn = within(firstCard).getByRole('button', { name: /^Reply (\d+)$/i });
+    const initialReplyCount = Number(replyBtn.textContent?.match(/(\d+)/)?.[1] ?? '0');
 
     // Click Reply on the timeline card
     await user.click(replyBtn);
@@ -126,7 +126,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     // Reply count on the timeline card updated in-place
     expect(
-      within(firstCard).getByRole('button', { name: new RegExp(`^Reply \\(${initialReplyCount + 1}\\)$`, 'i') }),
+      within(firstCard).getByRole('button', { name: new RegExp(`^Reply ${initialReplyCount + 1}$`, 'i') }),
     ).toBeInTheDocument();
 
     // Closing the inspector returns straight to the untouched timeline
@@ -149,7 +149,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     const feed = screen.getByRole('feed', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
-    await user.click(within(firstCard).getByRole('button', { name: /^Reply \(\d+\)$/i }));
+    await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });
@@ -201,7 +201,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
       const feed = screen.getByRole('feed', { name: 'Home' });
       const firstCard = within(feed).getAllByRole('article')[0];
-      await user.click(within(firstCard).getByRole('button', { name: /^Reply \(\d+\)$/i }));
+      await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
 
       const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
       const inlineReplyRegion = within(threadRegion).getByRole('region', { name: /Reply to thread/i });

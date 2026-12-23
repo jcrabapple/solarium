@@ -54,7 +54,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(screen.getByRole('button', { name: /Close inspector/i }));
 
     // Toggle ALT description reader on media post
-    const altButtons = screen.getAllByRole('button', { name: /Toggle image description/i });
+    const altButtons = screen.getAllByRole('button', { name: /^ALT description for attachment \d+$/i });
     await user.click(altButtons[0]);
     expect(screen.getByRole('region', { name: /Image description/i })).toBeInTheDocument();
 
