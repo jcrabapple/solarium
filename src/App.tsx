@@ -13,6 +13,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
+import { formatDocumentTitle, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 
 const AuthScreen = lazy(() =>
@@ -322,6 +323,14 @@ const FeedbackAnnouncer: React.FC = () => {
 const SolariumWorkspace: React.FC = () => {
   const { activeSession, client, lists, route } = useAppCore();
   const { navigate, openComposer } = useAppActions();
+
+  const documentTitle = activeSession
+    ? routeToTitle(route, { lists })
+    : formatDocumentTitle('Sign in');
+
+  useEffect(() => {
+    document.title = documentTitle;
+  }, [documentTitle, route]);
 
   if (!activeSession) {
     return (
