@@ -226,6 +226,12 @@ function setupAppMocks(
   };
   const shared = {
     client,
+    activeSession: {
+      id: 'oauth:example.social:me',
+      instance: 'example.social',
+      accessToken: 'tok',
+      mode: 'oauth' as const,
+    },
     capabilities: detectCapabilities({
       domain: 'example.social',
       title: 'Example',
@@ -261,6 +267,13 @@ function setupAppMocks(
     markNotificationsRead,
     setUnreadMessagesCount,
     announce,
+    confirm: vi.fn().mockResolvedValue(true),
+    confirmDialog: null,
+    resolveConfirm: vi.fn(),
+    draftCount: 0,
+    draftsModalOpen: false,
+    setDraftsModalOpen: vi.fn(),
+    refreshDraftCount: vi.fn(),
   };
 
   mockUseApp.mockReturnValue(shared);
@@ -496,9 +509,38 @@ describe('Inline error states and retry flows across all seven primary views', (
     expect(await screen.findByText('Recovered timeline post')).toBeInTheDocument();
   });
 
+  it('TimelineView clears stale posts when switching to a failing timeline', async () => {
+    const user = userEvent.setup();
+    const acc = makeAccount('acc-1', 'elena', 'Elena Rostova');
+    const homePost = makeStatus('home-1', acc, '<p>Loaded home post</p>');
+    const localPost = makeStatus('local-1', acc, '<p>Recovered local post</p>');
+    const getTimelinePage = vi.fn().mockImplementation((kind: string) => {
+      if (kind === 'home') return Promise.resolve({ items: [homePost], nextMaxId: null });
+      if (kind === 'local' && getTimelinePage.mock.calls.filter((c) => c[0] === 'local').length === 1) {
+        return Promise.reject(new Error('Local timeline unavailable'));
+      }
+      return Promise.resolve({ items: [localPost], nextMaxId: null });
+    });
+
+    const client = createMockClient({ getTimelinePage });
+    setupAppMocks(client);
+
+    const { rerender } = render(<TimelineView kind="home" title="Home" />);
+    expect(await screen.findByText('Loaded home post')).toBeInTheDocument();
+
+    rerender(<TimelineView kind="local" title="Local Timeline" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Local timeline unavailable');
+    expect(screen.queryByText('Loaded home post')).toBeNull();
+    expect(screen.queryByText(/No posts match the current timeline filters/i)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /Retry/i }));
+    expect(await screen.findByText('Recovered local post')).toBeInTheDocument();
+  });
+
   it('NotificationsView shows retryable ViewErrorState on load failure and catches clear/accept/dismiss rejections', async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     const requester = makeAccount('req-acc', 'samira', 'Samira Osei');
     const notifRequest: NotificationRequest = {

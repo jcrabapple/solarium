@@ -10,6 +10,13 @@ import {
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
 import { pathToRoute, routeToPath } from '../utils/routing';
+import { clearRecentSearches } from '../utils/recentSearches';
+import {
+  countDrafts,
+  deleteDraftsForSession,
+  subscribeDraftChanges,
+  type DraftRecord,
+} from '../utils/drafts';
 import type {
   Account,
   AuthSession,
@@ -69,6 +76,8 @@ export interface UserPreferences {
   fediscrobbleFollowingOnly: boolean;
 }
 
+export type SearchTab = 'all' | 'posts' | 'accounts' | 'hashtags';
+
 export type RouteState =
   | { view: 'home' }
   | { view: 'notifications' }
@@ -76,6 +85,7 @@ export type RouteState =
   | { view: 'local' }
   | { view: 'federated' }
   | { view: 'explore' }
+  | { view: 'search'; query?: string; tab?: SearchTab }
   | { view: 'bookmarks' }
   | { view: 'favourites' }
   | { view: 'lists' }
@@ -83,7 +93,7 @@ export type RouteState =
   | { view: 'topics' }
   | { view: 'tag'; tag: string }
   | { view: 'profile'; accountId: string }
-  | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' };
+  | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about' };
 
 export type InspectorTarget =
   | { kind: 'thread'; statusId: string; focusReply?: boolean; replyFocusNonce?: number }
@@ -112,6 +122,8 @@ export interface ComposerState {
     multiple?: boolean;
   } | null;
   redraftNotice?: string | null;
+  draft?: DraftRecord | null;
+  fromTransfer?: boolean;
 }
 
 export interface StreamEvent {
@@ -133,6 +145,25 @@ export interface MentionCandidate {
 export interface LightboxState {
   media: MediaAttachment[];
   index: number;
+}
+
+export type ConfirmTone = 'default' | 'danger';
+
+export interface ConfirmOptions {
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  tone?: ConfirmTone;
+}
+
+export interface ConfirmDialogState {
+  id: number;
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  tone: ConfirmTone;
 }
 
 const DEFAULT_PREFS: UserPreferences = {
@@ -236,6 +267,10 @@ export interface AppActionsContextValue {
   closeReportModal: () => void;
   setEditProfileOpen: (open: boolean) => void;
   setScheduledModalOpen: (open: boolean) => void;
+  setDraftsModalOpen: (open: boolean) => void;
+  refreshDraftCount: () => Promise<void>;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  resolveConfirm: (confirmed: boolean) => void;
   startDemoSession: () => Promise<void>;
   startPublicSession: (instance: string) => Promise<void>;
   startOAuthFlow: (instance: string, prompt?: 'login' | 'create') => Promise<void>;
@@ -267,6 +302,9 @@ export interface AppOverlaysContextValue {
   reportTarget: ReportTarget | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
+  draftsModalOpen: boolean;
+  draftCount: number;
+  confirmDialog: ConfirmDialogState | null;
 }
 
 export type AppContextValue = AppCoreContextValue &
@@ -341,7 +379,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
     const active = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
     const authed = active ? active.mode !== 'public' : true;
-    return pathToRoute(window.location.pathname, authed);
+    return pathToRoute(window.location.pathname, authed, window.location.search);
   });
   const [inspectorStack, setInspectorStack] = useState<InspectorTarget[]>([]);
   const [composer, setComposer] = useState<ComposerState>({ open: false });
@@ -353,6 +391,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+  const [draftCount, setDraftCount] = useState(0);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
   const [serverPreferences, setServerPreferences] = useState<UserAccountPreferences | null>(null);
@@ -374,6 +415,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
   const replyCreatedListenersRef = useRef<Set<(ev: ReplyCreatedEvent) => void>>(new Set());
   const replyFocusSeqRef = useRef(0);
+  const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const confirmSeqRef = useRef(0);
   const routeRef = useRef<RouteState>(route);
   routeRef.current = route;
   const inspectorStackRef = useRef<InspectorTarget[]>(inspectorStack);
@@ -384,6 +427,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+      if (confirmResolverRef.current) {
+        const prevResolve = confirmResolverRef.current;
+        confirmResolverRef.current = null;
+        prevResolve(false);
+      }
     };
   }, []);
 
@@ -559,7 +607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!st.lightbox) setLightbox(null);
       } else {
         const authed = sessionMode !== 'public';
-        setRoute(pathToRoute(window.location.pathname, authed));
+        setRoute(pathToRoute(window.location.pathname, authed, window.location.search));
         setInspectorStack([]);
         setLightbox(null);
       }
@@ -580,6 +628,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem(ACTIVE_SESSION_KEY);
     }
   }, [sessionKey]);
+
+  const refreshDraftCount = useCallback(async () => {
+    if (!sessionKey || sessionMode === 'public') {
+      setDraftCount(0);
+      return;
+    }
+    const next = await countDrafts(sessionKey);
+    setDraftCount(next);
+  }, [sessionKey, sessionMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionKey || sessionMode === 'public') {
+      setDraftCount(0);
+      return;
+    }
+    void countDrafts(sessionKey).then((n) => {
+      if (!cancelled) setDraftCount(n);
+    });
+    const unsubscribe = subscribeDraftChanges((ev) => {
+      if (ev.sessionId === sessionKey) {
+        void countDrafts(sessionKey).then((n) => {
+          if (!cancelled) setDraftCount(n);
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [sessionKey, sessionMode]);
 
   const refreshSidebarData = useCallback(async () => {
     if (!client || !sessionKey) {
@@ -789,6 +868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!target) return;
       setActiveSessionId(sessionId);
       setInspectorStack([]);
+      setDraftsModalOpen(false);
       const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
       setRoute(nextRoute);
       window.history.replaceState(
@@ -817,6 +897,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           target.accessToken,
         );
       }
+      clearRecentSearches(sessionId);
+      void deleteDraftsForSession(sessionId);
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         if (activeSessionId === sessionId) {
@@ -825,6 +907,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       setInspectorStack([]);
+      setDraftsModalOpen(false);
       announce('Signed out of account');
     },
     [sessions, activeSessionId, announce],
@@ -920,8 +1003,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUnreadNotifCount(0);
     }
     const nextPath = routeToPath(next);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
     const currentState = window.history.state as { solarium?: boolean; solariumOverlay?: string } | null;
-    if (window.location.pathname !== nextPath || currentState?.solariumOverlay) {
+    if (currentUrl !== nextPath || currentState?.solariumOverlay) {
       window.history.pushState(
         { solarium: true, route: next, inspectorStack: [], lightbox: false },
         '',
@@ -1046,6 +1130,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReportTarget(null);
   }, []);
 
+  const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
+    if (confirmResolverRef.current) {
+      const prevResolve = confirmResolverRef.current;
+      confirmResolverRef.current = null;
+      prevResolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve;
+      confirmSeqRef.current += 1;
+      setConfirmDialog({
+        id: confirmSeqRef.current,
+        title: options.title,
+        description: options.description,
+        confirmLabel: options.confirmLabel,
+        cancelLabel: options.cancelLabel ?? 'Cancel',
+        tone: options.tone ?? 'default',
+      });
+    });
+  }, []);
+
+  const resolveConfirm = useCallback((confirmed: boolean) => {
+    const resolve = confirmResolverRef.current;
+    confirmResolverRef.current = null;
+    setConfirmDialog(null);
+    resolve?.(confirmed);
+  }, []);
+
   const clearAuthError = useCallback(() => {
     setAuthError(null);
   }, []);
@@ -1120,6 +1231,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      setDraftsModalOpen,
+      refreshDraftCount,
+      confirm,
+      resolveConfirm,
       startDemoSession,
       startPublicSession,
       startOAuthFlow,
@@ -1158,6 +1273,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      setDraftsModalOpen,
+      refreshDraftCount,
+      confirm,
+      resolveConfirm,
       startDemoSession,
       startPublicSession,
       startOAuthFlow,
@@ -1197,6 +1316,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      draftsModalOpen,
+      draftCount,
+      confirmDialog,
     }),
     [
       inspectorStack,
@@ -1209,6 +1331,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      draftsModalOpen,
+      draftCount,
+      confirmDialog,
     ],
   );
 

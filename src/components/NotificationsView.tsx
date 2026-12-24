@@ -67,7 +67,7 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 }
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce } = useApp();
+  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce, confirm } = useApp();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
@@ -198,7 +198,7 @@ export const NotificationsView: React.FC = () => {
         <div>
           <h1 className="center-header-title">Notifications</h1>
           <div className="center-header-subtitle">
-            {capabilities.groupedNotifications ? 'Grouped Notifications v2' : 'Standard Notifications'}
+            {capabilities.groupedNotifications ? 'Grouped notifications' : 'All notifications'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -215,7 +215,13 @@ export const NotificationsView: React.FC = () => {
             className="btn btn-sm"
             onClick={async () => {
               if (!client) return;
-              if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
+              const confirmed = await confirm({
+                title: 'Clear all notifications?',
+                description: 'This will permanently clear your notification history and cannot be undone.',
+                confirmLabel: 'Clear notifications',
+                tone: 'danger',
+              });
+              if (!confirmed) return;
               try {
                 await client.clearNotifications();
                 notifState.retry();
@@ -411,7 +417,7 @@ export const NotificationsView: React.FC = () => {
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
               <Shield size={18} color="var(--accent-text)" aria-hidden="true" />
-              Notification Filtering Policy (/api/v2/notifications/policy)
+              Notification Filtering Policy
             </div>
             {policy ? (
               (

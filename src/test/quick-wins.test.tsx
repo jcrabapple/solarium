@@ -40,7 +40,6 @@ describe('Solarium Quick-Win Features', () => {
   });
 
   it('supports inline translation, mute conversation, delete & redraft, messages inbox, profile controls, and composer emoji picker', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup();
     render(<App />);
 
@@ -92,6 +91,8 @@ describe('Solarium Quick-Win Features', () => {
     const updatedMoreBtns = screen.getAllByRole('button', { name: /More post actions/i });
     await user.click(updatedMoreBtns[0]);
     await user.click(screen.getByRole('menuitem', { name: /Delete & redraft/i }));
+    const redraftConfirm = await screen.findByRole('alertdialog', { name: /Delete and redraft post\?/i });
+    await user.click(within(redraftConfirm).getByRole('button', { name: /Delete & redraft/i }));
     await waitFor(() => {
       expect(screen.getByRole('dialog', { name: /New Post/i })).toBeInTheDocument();
     });
@@ -147,8 +148,6 @@ describe('Solarium Quick-Win Features', () => {
     await waitFor(() => {
       expect(fediCheckbox).toBeChecked();
     });
-
-    confirmSpy.mockRestore();
   });
 
   it('shows ALT-text reminder gate before publishing media without alt text and supports focal point picker', async () => {

@@ -49,6 +49,9 @@
   --fav-color: #fbbf24;
   --quote-color: #d8b4fe;
   --danger-color: #fca5a5;
+  --danger-bg: #b91c1c;
+  --danger-bg-hover: #991b1b;
+  --danger-fg: #ffffff;
   --warn-bg: rgba(245, 180, 60, 0.14);
   --warn-border: rgba(245, 180, 60, 0.42);
   color-scheme: dark;
@@ -72,6 +75,9 @@
   --fav-color: #9a4506;
   --quote-color: #6d28d9;
   --danger-color: #b91c1c;
+  --danger-bg: #b91c1c;
+  --danger-bg-hover: #991b1b;
+  --danger-fg: #ffffff;
   --warn-bg: rgba(217, 147, 38, 0.13);
   --warn-border: rgba(180, 83, 9, 0.36);
   color-scheme: light;
@@ -95,6 +101,9 @@
   --fav-color: #f59e0b;
   --quote-color: #b49bfa;
   --danger-color: #f87171;
+  --danger-bg: #b91c1c;
+  --danger-bg-hover: #991b1b;
+  --danger-fg: #ffffff;
   --warn-bg: rgba(245, 158, 11, 0.12);
   --warn-border: rgba(245, 158, 11, 0.35);
   color-scheme: dark;
@@ -118,6 +127,9 @@
   --fav-color: #9a4506;
   --quote-color: #6d28d9;
   --danger-color: #b91c1c;
+  --danger-bg: #b91c1c;
+  --danger-bg-hover: #991b1b;
+  --danger-fg: #ffffff;
   --warn-bg: rgba(180, 83, 9, 0.09);
   --warn-border: rgba(180, 83, 9, 0.35);
   color-scheme: light;
@@ -141,6 +153,9 @@
   --fav-color: #facc15;
   --quote-color: #c4b5fd;
   --danger-color: #ff6b6b;
+  --danger-bg: #ff6b6b;
+  --danger-bg-hover: #ff8787;
+  --danger-fg: #000000;
   --warn-bg: #2b2000;
   --warn-border: #facc15;
   color-scheme: dark;
