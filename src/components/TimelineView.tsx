@@ -18,7 +18,7 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const { client, capabilities, currentAccount, prefs, timelineVersion } = useAppCore();
+  const { client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } = useAppCore();
   const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce } = useAppActions();
   const { inspector } = useAppOverlays();
 
@@ -50,6 +50,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     onlyMedia: prefs.onlyMedia,
   };
 
+  const waitingForCapabilities =
+    (prefs.hideBoosts || prefs.hideReplies) && capabilitiesReady === false;
   const serverExcludeReblogs = capabilities.timelineExclusions && prefs.hideBoosts;
   const serverExcludeReplies = capabilities.timelineExclusions && prefs.hideReplies;
 
@@ -113,11 +115,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       setError(null);
       lastFailedMaxIdRef.current = undefined;
     }
+    if (waitingForCapabilities) {
+      if (client) setLoading(true);
+      return () => {
+        requestSeqRef.current += 1;
+      };
+    }
     void load();
     return () => {
       requestSeqRef.current += 1;
     };
-  }, [client, kind, listId, tag, load, timelineVersion]);
+  }, [client, kind, listId, tag, load, timelineVersion, waitingForCapabilities]);
 
   // Load follow state when viewing a #hashtag timeline
   useEffect(() => {

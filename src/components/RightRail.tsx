@@ -16,6 +16,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import type { IMastodonClient } from '../api/client';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
@@ -102,7 +103,11 @@ export const RightRail: React.FC = () => {
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingOpen, setTrendingOpen] = useState<boolean>(() => prefs.pinTrending);
+  const trendingCacheRef = useRef<WeakMap<IMastodonClient, { tags: Tag[]; links: TrendLink[] }>>(
+    new WeakMap(),
+  );
   const [drawerViewportBox, setDrawerViewportBox] = useState<{ top: number; height: number } | null>(null);
 
   useEffect(() => {
@@ -125,19 +130,42 @@ export const RightRail: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!client) return;
+    if (!client) {
+      setTags([]);
+      setLinks([]);
+      setTrendingLoading(false);
+      return;
+    }
+    const cached = trendingCacheRef.current.get(client);
+    if (cached) {
+      setTags(cached.tags);
+      setLinks(cached.links);
+      setTrendingLoading(false);
+      return;
+    }
+    setTags([]);
+    setLinks([]);
+    if (!trendingOpen) {
+      setTrendingLoading(false);
+      return;
+    }
     let cancelled = false;
+    setTrendingLoading(true);
     void Promise.allSettled([client.getTrendingTags(), client.getTrendingLinks()]).then(
       ([tagsRes, linksRes]) => {
         if (cancelled) return;
-        setTags(tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : []);
-        setLinks(linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : []);
+        const nextTags = tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : [];
+        const nextLinks = linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : [];
+        trendingCacheRef.current.set(client, { tags: nextTags, links: nextLinks });
+        setTags(nextTags);
+        setLinks(nextLinks);
+        setTrendingLoading(false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, trendingOpen]);
 
   useEffect(() => {
     setRecentQueries(loadRecentSearches(activeSessionId));
@@ -689,7 +717,7 @@ export const RightRail: React.FC = () => {
           )}
 
           {/* Trending Hashtags & Links (collapsible, collapsed unless pinned) */}
-          {(tags.length > 0 || links.length > 0) && (
+          {client && (
             <section className="rail-section is-collapsible" style={{ marginTop: 0 }} aria-label="Trending topics">
               <div className="rail-collapse-header">
                 <button
@@ -703,7 +731,9 @@ export const RightRail: React.FC = () => {
                     <TrendingUp size={13} aria-hidden="true" />
                     <span>Trending</span>
                   </span>
-                  <span className="rail-count-pill">{tags.length + links.length}</span>
+                  {tags.length + links.length > 0 && (
+                    <span className="rail-count-pill">{tags.length + links.length}</span>
+                  )}
                 </button>
                 {trendingOpen && (
                   <button
@@ -734,6 +764,15 @@ export const RightRail: React.FC = () => {
 
               {trendingOpen && (
                 <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {trendingLoading && tags.length === 0 && links.length === 0 ? (
+                    <div className="empty-state" role="status" style={{ padding: '10px 8px', fontSize: '0.8rem' }}>
+                      Loading trending…
+                    </div>
+                  ) : tags.length === 0 && links.length === 0 ? (
+                    <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      No trending topics right now.
+                    </div>
+                  ) : null}
                   {tags.map((t) => (
                     <button
                       key={t.name}
