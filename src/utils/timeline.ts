@@ -36,6 +36,40 @@ export function matchesTimelineFilters(
   return true;
 }
 
+export interface LoadedStatusIndex {
+  statusIds: Set<string>;
+  reblogTargetIds: Set<string>;
+}
+
+export function buildLoadedStatusIndex(statuses: readonly Status[]): LoadedStatusIndex {
+  const statusIds = new Set<string>();
+  const reblogTargetIds = new Set<string>();
+  for (const s of statuses) {
+    statusIds.add(s.id);
+    if (s.reblog) {
+      reblogTargetIds.add(s.reblog.id);
+    }
+  }
+  return { statusIds, reblogTargetIds };
+}
+
+export function isStatusInLoadedIndex(incoming: Status, index: LoadedStatusIndex): boolean {
+  if (index.statusIds.has(incoming.id)) return true;
+  if (!incoming.reblog) return false;
+  const targetId = incoming.reblog.id;
+  return index.statusIds.has(targetId) || index.reblogTargetIds.has(targetId);
+}
+
+export function filterVisibleQueuedStatuses(
+  queued: readonly Status[],
+  loadedIndex: LoadedStatusIndex,
+  opts: Pick<TimelineTransformOptions, 'hideBoosts' | 'hideReplies' | 'onlyMedia'>,
+): Status[] {
+  return queued.filter(
+    (incoming) => matchesTimelineFilters(incoming, opts) && !isStatusInLoadedIndex(incoming, loadedIndex),
+  );
+}
+
 function maxConsecutiveBoosts(items: Status[]): number {
   let maxRun = 0;
   let cur = 0;
