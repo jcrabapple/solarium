@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
 import { pathToRoute, routeToPath } from '../utils/routing';
+import { clearRecentSearches } from '../utils/recentSearches';
 import type {
   Account,
   AuthSession,
@@ -69,6 +70,8 @@ export interface UserPreferences {
   fediscrobbleFollowingOnly: boolean;
 }
 
+export type SearchTab = 'all' | 'posts' | 'accounts' | 'hashtags';
+
 export type RouteState =
   | { view: 'home' }
   | { view: 'notifications' }
@@ -76,6 +79,7 @@ export type RouteState =
   | { view: 'local' }
   | { view: 'federated' }
   | { view: 'explore' }
+  | { view: 'search'; query?: string; tab?: SearchTab }
   | { view: 'bookmarks' }
   | { view: 'favourites' }
   | { view: 'lists' }
@@ -363,7 +367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
     const active = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
     const authed = active ? active.mode !== 'public' : true;
-    return pathToRoute(window.location.pathname, authed);
+    return pathToRoute(window.location.pathname, authed, window.location.search);
   });
   const [inspectorStack, setInspectorStack] = useState<InspectorTarget[]>([]);
   const [composer, setComposer] = useState<ComposerState>({ open: false });
@@ -589,7 +593,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!st.lightbox) setLightbox(null);
       } else {
         const authed = sessionMode !== 'public';
-        setRoute(pathToRoute(window.location.pathname, authed));
+        setRoute(pathToRoute(window.location.pathname, authed, window.location.search));
         setInspectorStack([]);
         setLightbox(null);
       }
@@ -847,6 +851,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           target.accessToken,
         );
       }
+      clearRecentSearches(sessionId);
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         if (activeSessionId === sessionId) {
@@ -950,8 +955,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUnreadNotifCount(0);
     }
     const nextPath = routeToPath(next);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
     const currentState = window.history.state as { solarium?: boolean; solariumOverlay?: string } | null;
-    if (window.location.pathname !== nextPath || currentState?.solariumOverlay) {
+    if (currentUrl !== nextPath || currentState?.solariumOverlay) {
       window.history.pushState(
         { solarium: true, route: next, inspectorStack: [], lightbox: false },
         '',

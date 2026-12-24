@@ -51,6 +51,7 @@ describe('Production bundle code-splitting regression check', () => {
       'src/components/ProfileView.tsx',
       'src/components/ExploreView.tsx',
       'src/components/ListsView.tsx',
+      'src/components/SearchView.tsx',
     ];
 
     for (const relPath of forbiddenInEntry) {

@@ -33,6 +33,9 @@ const ProfileView = lazy(() =>
 const ExploreView = lazy(() =>
   import('./components/ExploreView').then((m) => ({ default: m.ExploreView })),
 );
+const SearchView = lazy(() =>
+  import('./components/SearchView').then((m) => ({ default: m.SearchView })),
+);
 const ListsView = lazy(() =>
   import('./components/ListsView').then((m) => ({ default: m.ListsView })),
 );
@@ -351,6 +354,8 @@ const SolariumWorkspace: React.FC = () => {
         return <TopicsView />;
       case 'explore':
         return <ExploreView />;
+      case 'search':
+        return <SearchView query={route.query} tab={route.tab} />;
       case 'profile':
         return <ProfileView accountId={route.accountId} />;
       case 'settings':

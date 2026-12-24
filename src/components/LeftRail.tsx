@@ -82,6 +82,7 @@ export const LeftRail: React.FC = () => {
     { id: 'local', label: 'Local', icon: Users, route: { view: 'local' } as const },
     { id: 'federated', label: 'Federated', icon: Globe, route: { view: 'federated' } as const },
     { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
+    { id: 'search', label: 'Search', icon: Search, route: { view: 'search' } as const },
     ...(authed
       ? [
           { id: 'topics', label: 'Topics', icon: Hash, route: { view: 'topics' } as const },
