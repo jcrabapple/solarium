@@ -19,6 +19,13 @@ import {
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
+import {
+  deleteDraft,
+  getDraft,
+  QUICK_DRAFT_ID,
+  saveDraft,
+  subscribeDraftChanges,
+} from '../utils/drafts';
 import { countMastodonCharacters, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
@@ -56,8 +63,8 @@ const VISIBILITY_LABELS: Record<Visibility, string> = {
 
 export const RightRail: React.FC = () => {
   const {
-    client,
     activeSession,
+    client,
     capabilities,
     currentAccount,
     prefs,
@@ -74,13 +81,13 @@ export const RightRail: React.FC = () => {
     setMobileSearchOpen,
   } = useApp();
 
-  const sessionKey = activeSession?.id ?? null;
+  const activeSessionId = activeSession?.id ?? null;
   const railRef = useRef<HTMLElement>(null);
   const searchAreaRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentSearches(sessionKey));
+  const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentSearches(activeSessionId));
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchRetryTick, setSearchRetryTick] = useState(0);
@@ -88,6 +95,10 @@ export const RightRail: React.FC = () => {
 
   const [quickText, setQuickText] = useState('');
   const [quickSending, setQuickSending] = useState(false);
+  const quickDebounceRef = useRef<number | null>(null);
+  const hydratedQuickSessionRef = useRef<string | null>(null);
+  const quickUserEditedRef = useRef(false);
+  const quickDraftCreatedAtRef = useRef<number | null>(null);
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
@@ -129,13 +140,13 @@ export const RightRail: React.FC = () => {
   }, [client]);
 
   useEffect(() => {
-    setRecentQueries(loadRecentSearches(sessionKey));
+    setRecentQueries(loadRecentSearches(activeSessionId));
     const onRecentChanged = () => {
-      setRecentQueries(loadRecentSearches(sessionKey));
+      setRecentQueries(loadRecentSearches(activeSessionId));
     };
     window.addEventListener(RECENT_SEARCHES_EVENT, onRecentChanged);
     return () => window.removeEventListener(RECENT_SEARCHES_EVENT, onRecentChanged);
-  }, [sessionKey]);
+  }, [activeSessionId]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -174,7 +185,7 @@ export const RightRail: React.FC = () => {
   const submitSearchPage = (rawQuery: string) => {
     const trimmed = rawQuery.trim();
     if (!trimmed) return;
-    setRecentQueries(saveRecentSearch(sessionKey, trimmed));
+    setRecentQueries(saveRecentSearch(activeSessionId, trimmed));
     setMobileSearchOpen(false);
     setSearchFocused(false);
     setQuery('');
@@ -187,6 +198,121 @@ export const RightRail: React.FC = () => {
       ? 'nobody'
       : (currentAccount?.source?.quote_policy ?? 'public');
 
+  const isAuthed = Boolean(client?.isAuthenticated && activeSessionId);
+
+  // Hydrate Quick Compose draft for the active account and listen for external deletion
+  useEffect(() => {
+    if (quickDebounceRef.current) {
+      window.clearTimeout(quickDebounceRef.current);
+      quickDebounceRef.current = null;
+    }
+    hydratedQuickSessionRef.current = null;
+    quickDraftCreatedAtRef.current = null;
+
+    if (!isAuthed || !activeSessionId) {
+      quickUserEditedRef.current = false;
+      setQuickText('');
+      return;
+    }
+
+    let cancelled = false;
+    quickUserEditedRef.current = false;
+    setQuickText('');
+
+    void getDraft(activeSessionId, QUICK_DRAFT_ID).then((draft) => {
+      if (cancelled) return;
+      if (draft?.text) {
+        quickUserEditedRef.current = false;
+        quickDraftCreatedAtRef.current = draft.createdAt;
+        setQuickText(draft.text);
+      }
+      hydratedQuickSessionRef.current = activeSessionId;
+    });
+
+    const unsubscribe = subscribeDraftChanges((ev) => {
+      if (ev.sessionId !== activeSessionId) return;
+      if (
+        ev.type === 'clear-session' ||
+        (ev.type === 'delete' && ev.draftId === QUICK_DRAFT_ID)
+      ) {
+        if (quickDebounceRef.current) {
+          window.clearTimeout(quickDebounceRef.current);
+          quickDebounceRef.current = null;
+        }
+        quickDraftCreatedAtRef.current = null;
+        quickUserEditedRef.current = false;
+        setQuickText('');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      if (quickDebounceRef.current) {
+        window.clearTimeout(quickDebounceRef.current);
+        quickDebounceRef.current = null;
+      }
+    };
+  }, [activeSessionId, isAuthed]);
+
+  // Debounced auto-save for Quick Compose
+  useEffect(() => {
+    if (!isAuthed || !activeSessionId || hydratedQuickSessionRef.current !== activeSessionId) {
+      return;
+    }
+    if (!quickUserEditedRef.current) {
+      return;
+    }
+    if (quickDebounceRef.current) {
+      window.clearTimeout(quickDebounceRef.current);
+    }
+    const textToSave = quickText;
+    quickDebounceRef.current = window.setTimeout(() => {
+      quickDebounceRef.current = null;
+      if (textToSave.trim()) {
+        const now = Date.now();
+        if (!quickDraftCreatedAtRef.current) quickDraftCreatedAtRef.current = now;
+        void saveDraft({
+          id: QUICK_DRAFT_ID,
+          sessionId: activeSessionId,
+          surface: 'quick',
+          text: textToSave,
+          spoilerText: '',
+          showCW: false,
+          visibility: defaultVisibility,
+          quotePolicy: defaultQuotePolicy,
+          language: currentAccount?.source?.language ?? '',
+          sensitiveMedia: false,
+          media: [],
+          poll: null,
+          scheduleOpen: false,
+          scheduledAt: '',
+          replyTo: null,
+          quoteStatus: null,
+          directTo: null,
+          createdAt: quickDraftCreatedAtRef.current,
+          updatedAt: now,
+        });
+      } else {
+        quickDraftCreatedAtRef.current = null;
+        void deleteDraft(activeSessionId, QUICK_DRAFT_ID);
+      }
+    }, 300);
+    return () => {
+      if (quickDebounceRef.current) {
+        window.clearTimeout(quickDebounceRef.current);
+        quickDebounceRef.current = null;
+      }
+    };
+  }, [
+    quickText,
+    isAuthed,
+    activeSessionId,
+    defaultVisibility,
+    defaultQuotePolicy,
+    currentAccount?.source?.language,
+  ]);
+
   const handleQuickPost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !quickText.trim() || remaining < 0) return;
@@ -197,7 +323,16 @@ export const RightRail: React.FC = () => {
         visibility: defaultVisibility,
         quote_approval_policy: defaultQuotePolicy,
       });
+      if (quickDebounceRef.current) {
+        window.clearTimeout(quickDebounceRef.current);
+        quickDebounceRef.current = null;
+      }
+      quickDraftCreatedAtRef.current = null;
+      quickUserEditedRef.current = false;
       setQuickText('');
+      if (activeSessionId) {
+        await deleteDraft(activeSessionId, QUICK_DRAFT_ID);
+      }
       bumpTimeline();
       announce('Post published');
     } catch (err) {
@@ -352,7 +487,7 @@ export const RightRail: React.FC = () => {
                     type="button"
                     className="btn-ghost btn-sm"
                     onClick={() => {
-                      clearRecentSearches(sessionKey);
+                      clearRecentSearches(activeSessionId);
                       setRecentQueries([]);
                     }}
                   >
@@ -374,7 +509,7 @@ export const RightRail: React.FC = () => {
                         type="button"
                         className="btn btn-ghost btn-icon rail-recent-del"
                         aria-label={`Remove "${recent}" from recent searches`}
-                        onClick={() => setRecentQueries(removeRecentSearch(sessionKey, recent))}
+                        onClick={() => setRecentQueries(removeRecentSearch(activeSessionId, recent))}
                       >
                         <X size={13} aria-hidden="true" />
                       </button>
@@ -503,7 +638,23 @@ export const RightRail: React.FC = () => {
                   type="button"
                   className="btn-ghost"
                   style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
-                  onClick={() => openComposer({ initialText: quickText })}
+                  onClick={() => {
+                    const transferred = quickText;
+                    if (quickDebounceRef.current) {
+                      window.clearTimeout(quickDebounceRef.current);
+                      quickDebounceRef.current = null;
+                    }
+                    quickDraftCreatedAtRef.current = null;
+                    quickUserEditedRef.current = false;
+                    setQuickText('');
+                    if (activeSessionId) {
+                      void deleteDraft(activeSessionId, QUICK_DRAFT_ID);
+                    }
+                    openComposer({
+                      initialText: transferred || undefined,
+                      fromTransfer: Boolean(transferred.trim()),
+                    });
+                  }}
                 >
                   <Expand size={12} aria-hidden="true" />
                   Full editor
@@ -519,7 +670,10 @@ export const RightRail: React.FC = () => {
                   style={{ minHeight: 74 }}
                   placeholder="Share something thoughtful… (@ to mention)"
                   value={quickText}
-                  onChange={setQuickText}
+                  onChange={(val) => {
+                    quickUserEditedRef.current = true;
+                    setQuickText(val);
+                  }}
                 />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>

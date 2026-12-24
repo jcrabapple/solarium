@@ -41,6 +41,7 @@ describe('Production bundle code-splitting regression check', () => {
       'src/components/EditProfileModal.tsx',
       'src/components/ReportModal.tsx',
       'src/components/ScheduledPostsModal.tsx',
+      'src/components/DraftsModal.tsx',
       'src/components/MediaLightbox.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/AuthScreen.tsx',

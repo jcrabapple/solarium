@@ -11,6 +11,12 @@ import {
 import { detectCapabilities } from '../api/capabilities';
 import { pathToRoute, routeToPath } from '../utils/routing';
 import { clearRecentSearches } from '../utils/recentSearches';
+import {
+  countDrafts,
+  deleteDraftsForSession,
+  subscribeDraftChanges,
+  type DraftRecord,
+} from '../utils/drafts';
 import type {
   Account,
   AuthSession,
@@ -116,6 +122,8 @@ export interface ComposerState {
     multiple?: boolean;
   } | null;
   redraftNotice?: string | null;
+  draft?: DraftRecord | null;
+  fromTransfer?: boolean;
 }
 
 export interface StreamEvent {
@@ -259,6 +267,8 @@ export interface AppActionsContextValue {
   closeReportModal: () => void;
   setEditProfileOpen: (open: boolean) => void;
   setScheduledModalOpen: (open: boolean) => void;
+  setDraftsModalOpen: (open: boolean) => void;
+  refreshDraftCount: () => Promise<void>;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   resolveConfirm: (confirmed: boolean) => void;
   startDemoSession: () => Promise<void>;
@@ -292,6 +302,8 @@ export interface AppOverlaysContextValue {
   reportTarget: ReportTarget | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
+  draftsModalOpen: boolean;
+  draftCount: number;
   confirmDialog: ConfirmDialogState | null;
 }
 
@@ -379,6 +391,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+  const [draftCount, setDraftCount] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
   const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
@@ -615,6 +629,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [sessionKey]);
 
+  const refreshDraftCount = useCallback(async () => {
+    if (!sessionKey || sessionMode === 'public') {
+      setDraftCount(0);
+      return;
+    }
+    const next = await countDrafts(sessionKey);
+    setDraftCount(next);
+  }, [sessionKey, sessionMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionKey || sessionMode === 'public') {
+      setDraftCount(0);
+      return;
+    }
+    void countDrafts(sessionKey).then((n) => {
+      if (!cancelled) setDraftCount(n);
+    });
+    const unsubscribe = subscribeDraftChanges((ev) => {
+      if (ev.sessionId === sessionKey) {
+        void countDrafts(sessionKey).then((n) => {
+          if (!cancelled) setDraftCount(n);
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [sessionKey, sessionMode]);
+
   const refreshSidebarData = useCallback(async () => {
     if (!client || !sessionKey) {
       setInstanceInfo(null);
@@ -823,6 +868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!target) return;
       setActiveSessionId(sessionId);
       setInspectorStack([]);
+      setDraftsModalOpen(false);
       const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
       setRoute(nextRoute);
       window.history.replaceState(
@@ -852,6 +898,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      void deleteDraftsForSession(sessionId);
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         if (activeSessionId === sessionId) {
@@ -860,6 +907,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       setInspectorStack([]);
+      setDraftsModalOpen(false);
       announce('Signed out of account');
     },
     [sessions, activeSessionId, announce],
@@ -1183,6 +1231,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      setDraftsModalOpen,
+      refreshDraftCount,
       confirm,
       resolveConfirm,
       startDemoSession,
@@ -1223,6 +1273,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       closeReportModal,
       setEditProfileOpen,
       setScheduledModalOpen,
+      setDraftsModalOpen,
+      refreshDraftCount,
       confirm,
       resolveConfirm,
       startDemoSession,
@@ -1264,6 +1316,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      draftsModalOpen,
+      draftCount,
       confirmDialog,
     }),
     [
@@ -1277,6 +1331,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportTarget,
       editProfileOpen,
       scheduledModalOpen,
+      draftsModalOpen,
+      draftCount,
       confirmDialog,
     ],
   );

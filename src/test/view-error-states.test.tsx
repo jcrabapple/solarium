@@ -270,6 +270,10 @@ function setupAppMocks(
     confirm: vi.fn().mockResolvedValue(true),
     confirmDialog: null,
     resolveConfirm: vi.fn(),
+    draftCount: 0,
+    draftsModalOpen: false,
+    setDraftsModalOpen: vi.fn(),
+    refreshDraftCount: vi.fn(),
   };
 
   mockUseApp.mockReturnValue(shared);

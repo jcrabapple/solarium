@@ -57,6 +57,9 @@ const ReportModal = lazy(() =>
 const ScheduledPostsModal = lazy(() =>
   import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
 );
+const DraftsModal = lazy(() =>
+  import('./components/DraftsModal').then((m) => ({ default: m.DraftsModal })),
+);
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
 );
@@ -95,6 +98,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     editProfileOpen,
     scheduledModalOpen,
     confirmDialog,
+    draftsModalOpen,
   } = useAppOverlays();
   const {
     closeInspector,
@@ -118,7 +122,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
       }
       if (lightbox) {
         closeLightbox();
-      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
+      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen || draftsModalOpen) {
         // Handled inside respective modal
         return;
       } else if (shortcutsOpen) {
@@ -154,6 +158,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     scheduledModalOpen,
     confirmDialog,
     resolveConfirm,
+    draftsModalOpen,
   ]);
 
   // Global single-character shortcuts (n, ?)
@@ -244,6 +249,7 @@ const OverlayModalsHost: React.FC = () => {
     editProfileOpen,
     reportTarget,
     scheduledModalOpen,
+    draftsModalOpen,
     lightbox,
     shortcutsOpen,
     authModalOpen,
@@ -269,6 +275,11 @@ const OverlayModalsHost: React.FC = () => {
       {scheduledModalOpen && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <ScheduledPostsModal />
+        </Suspense>
+      )}
+      {draftsModalOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <DraftsModal />
         </Suspense>
       )}
       {lightbox && (
