@@ -30,12 +30,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [error, setError] = useState<string | null>(null);
   const lastFailedMaxIdRef = useRef<string | undefined>(undefined);
   const requestSeqRef = useRef(0);
-  const prevIdentityRef = useRef<{
-    client: typeof client;
-    kind: typeof kind;
-    listId: typeof listId;
-    tag: typeof tag;
-  } | null>(null);
+  const prevIdentityRef = useRef({ client, kind, listId, tag });
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
@@ -105,7 +100,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   useEffect(() => {
     const prev = prevIdentityRef.current;
     const identityChanged =
-      !prev ||
       prev.client !== client ||
       prev.kind !== kind ||
       prev.listId !== listId ||
