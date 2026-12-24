@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   FolderHeart,
@@ -9,6 +9,7 @@ import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
+import { routeToTitle } from '../utils/routing';
 import { AccountName, RichText } from './RichText';
 import {
   ProfilePrimaryActions,
@@ -45,6 +46,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [hasMore, setHasMore] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
+
+  useEffect(() => {
+    if (!account || account.id !== accountId) return;
+    const label = account.display_name?.trim() || (account.acct?.trim() ? `@${account.acct.trim()}` : '');
+    if (!label) return;
+    document.title = routeToTitle({ view: 'profile', accountId }, { profileName: label });
+  }, [account, accountId]);
   const {
     busy: relationshipBusy,
     handleToggleFollow,
