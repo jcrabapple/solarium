@@ -7,6 +7,7 @@ import { DemoMastodonClient } from '../api/mockClient';
 import { AppProvider, useApp } from '../state/AppContext';
 import { TimelineView } from '../components/TimelineView';
 import { App } from '../App';
+import * as timelineUtils from '../utils/timeline';
 
 let statusCardRenderCount = 0;
 let renderedStatusIds: string[] = [];
@@ -365,4 +366,135 @@ describe('TimelineView / StatusCard render performance', () => {
     expect(screen.queryByRole('dialog', { name: /Keyboard shortcuts/i })).not.toBeInTheDocument();
     expect(statusCardRenderCount).toBe(0);
   });
+
+  it('deduplicates 220+ stream updates over 330 loaded posts, handles deletes, avoids extra scans on unrelated prefs, and flushes newest-first', async () => {
+    const LOADED_COUNT = 330;
+    const STREAM_COUNT = 220;
+    const loadedStatuses = makeStatuses(LOADED_COUNT);
+    const loadedBoostTarget = loadedStatuses[10];
+    loadedStatuses[11] = {
+      ...loadedStatuses[11],
+      reblog: makeStatuses(1)[0],
+    };
+    loadedStatuses[11].reblog!.id = 'loaded-boost-target-1';
+
+    vi.spyOn(DemoMastodonClient.prototype, 'getTimelinePage').mockResolvedValueOnce({
+      items: loadedStatuses,
+      nextMaxId: null,
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    const { container } = render(
+      <AppProvider>
+        <AppController />
+        <TimelineView kind="home" title="Home" subtitle="solarium.demo" />
+      </AppProvider>,
+    );
+
+    await act(async () => {
+      await appApi!.startDemoSession();
+    });
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('article')).toHaveLength(LOADED_COUNT);
+    });
+    expect(emitUserStream).not.toBeNull();
+
+    const streamStatuses: Status[] = Array.from({ length: STREAM_COUNT }, (_, idx) => {
+      const id = `stream-status-${idx + 1}`;
+      return {
+        ...loadedStatuses[0],
+        id,
+        uri: `https://solarium.demo/statuses/${id}`,
+        url: `https://solarium.demo/@stream/${id}`,
+        content: `<p>Stream post #${idx + 1}</p>`,
+        reblog: null,
+      };
+    });
+
+    // Duplicate of a loaded status, duplicate boost of a loaded original, duplicate boost of a loaded boost target, and duplicate queued post
+    const duplicateLoaded: Status = { ...loadedStatuses[0] };
+    const duplicateBoostOfLoaded: Status = {
+      ...streamStatuses[0],
+      id: 'stream-dup-boost-loaded',
+      reblog: loadedBoostTarget,
+    };
+    const duplicateBoostOfLoadedTarget: Status = {
+      ...streamStatuses[0],
+      id: 'stream-dup-boost-target',
+      reblog: loadedStatuses[11].reblog,
+    };
+
+    const t0 = performance.now();
+    for (let i = 0; i < streamStatuses.length; i++) {
+      act(() => {
+        emitUserStream!({ type: 'update', payload: streamStatuses[i] });
+      });
+    }
+    act(() => {
+      emitUserStream!({ type: 'update', payload: duplicateLoaded });
+      emitUserStream!({ type: 'update', payload: duplicateBoostOfLoaded });
+      emitUserStream!({ type: 'update', payload: duplicateBoostOfLoadedTarget });
+      emitUserStream!({ type: 'update', payload: streamStatuses[0] });
+    });
+    const streamElapsedMs = performance.now() - t0;
+    console.log(
+      `[stream-queue-bench] ${STREAM_COUNT} queued arrivals + 4 duplicates over ${LOADED_COUNT} loaded posts: ${streamElapsedMs.toFixed(2)}ms`,
+    );
+
+    const getBannerButton = () => container.querySelector('.new-posts-bar button') as HTMLButtonElement | null;
+    expect(getBannerButton()).toHaveTextContent(`Show ${STREAM_COUNT} new posts`);
+
+    // Unrelated preference updates must not trigger extra queue scans
+    const filterSpy = vi.spyOn(timelineUtils, 'matchesTimelineFilters');
+    const visibleQueuedSpy = vi.spyOn(timelineUtils, 'filterVisibleQueuedStatuses');
+    filterSpy.mockClear();
+    visibleQueuedSpy.mockClear();
+    act(() => {
+      appApi!.updatePrefs({ theme: 'dark', fontScale: 'lg' });
+    });
+    expect(filterSpy).not.toHaveBeenCalled();
+    expect(visibleQueuedSpy).not.toHaveBeenCalled();
+
+    // Delete a non-queued ID: banner count stays unchanged and no extra queue scan runs
+    filterSpy.mockClear();
+    visibleQueuedSpy.mockClear();
+    act(() => {
+      emitUserStream!({ type: 'delete', payload: 'non-existent-queued-id' });
+    });
+    expect(getBannerButton()).toHaveTextContent(`Show ${STREAM_COUNT} new posts`);
+    expect(filterSpy).not.toHaveBeenCalled();
+    expect(visibleQueuedSpy).not.toHaveBeenCalled();
+
+    // Delete a queued ID: decrements banner count, and re-emitting it is allowed again
+    act(() => {
+      emitUserStream!({ type: 'delete', payload: 'stream-status-10' });
+    });
+    expect(getBannerButton()).toHaveTextContent(`Show ${STREAM_COUNT - 1} new posts`);
+
+    act(() => {
+      emitUserStream!({ type: 'update', payload: streamStatuses[9] });
+    });
+    expect(getBannerButton()).toHaveTextContent(`Show ${STREAM_COUNT} new posts`);
+
+    // Flush queued posts and verify newest-first order
+    const flushBtn = getBannerButton();
+    expect(flushBtn).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(flushBtn!);
+    });
+
+    expect(getBannerButton()).toBeNull();
+    const articles = container.querySelectorAll('article');
+    expect(articles).toHaveLength(LOADED_COUNT + STREAM_COUNT);
+    // Most recently emitted (re-emitted stream-status-10) is first, followed by stream-status-220, stream-status-219
+    expect(articles[0]).toHaveTextContent('Stream post #10');
+    expect(articles[1]).toHaveTextContent('Stream post #220');
+    expect(articles[2]).toHaveTextContent('Stream post #219');
+  }, 30000);
 });

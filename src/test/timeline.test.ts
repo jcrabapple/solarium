@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, Status } from '../api/types';
-import { buildTimelineEntries, buildTimelineEntriesFromPages, getStatusFilterWarning } from '../utils/timeline';
+import {
+  buildLoadedStatusIndex,
+  buildTimelineEntries,
+  buildTimelineEntriesFromPages,
+  filterVisibleQueuedStatuses,
+  getStatusFilterWarning,
+  isStatusInLoadedIndex,
+} from '../utils/timeline';
 
 const dummyAccount: Account = {
   id: 'u1',
@@ -242,5 +249,106 @@ describe('buildTimelineEntries', () => {
     if (page2Carousel?.type === 'boosts-carousel') {
       expect(page2Carousel.items.map((s) => s.reblog?.id)).toEqual(['orig-5', 'orig-6']);
     }
+  });
+});
+
+describe('Set-indexed stream queue deduplication helpers', () => {
+  it('buildLoadedStatusIndex indexes status IDs and reblog target IDs in one pass', () => {
+    const loaded = [
+      makeStatus('post-1'),
+      makeStatus('boost-1', { reblog: makeStatus('orig-1') }),
+      makeStatus('post-2'),
+    ];
+
+    const index = buildLoadedStatusIndex(loaded);
+    expect(index.statusIds).toEqual(new Set(['post-1', 'boost-1', 'post-2']));
+    expect(index.reblogTargetIds).toEqual(new Set(['orig-1']));
+  });
+
+  it('isStatusInLoadedIndex matches direct duplicates and boost targets while preserving the asymmetric non-boost rule', () => {
+    const loaded = [
+      makeStatus('post-1'),
+      makeStatus('boost-1', { reblog: makeStatus('orig-boosted') }),
+    ];
+    const index = buildLoadedStatusIndex(loaded);
+
+    // Direct duplicate status ID
+    expect(isStatusInLoadedIndex(makeStatus('post-1'), index)).toBe(true);
+    expect(isStatusInLoadedIndex(makeStatus('boost-1'), index)).toBe(true);
+
+    // Incoming boost whose target is an already-loaded original post
+    expect(isStatusInLoadedIndex(makeStatus('boost-2', { reblog: makeStatus('post-1') }), index)).toBe(true);
+
+    // Incoming boost whose target is already the target of a loaded boost
+    expect(isStatusInLoadedIndex(makeStatus('boost-3', { reblog: makeStatus('orig-boosted') }), index)).toBe(true);
+
+    // Asymmetric rule: incoming non-boost post whose ID is only in reblogTargetIds is NOT matched
+    expect(isStatusInLoadedIndex(makeStatus('orig-boosted'), index)).toBe(false);
+
+    // Brand new original post and brand new boost
+    expect(isStatusInLoadedIndex(makeStatus('post-new'), index)).toBe(false);
+    expect(isStatusInLoadedIndex(makeStatus('boost-new', { reblog: makeStatus('orig-new') }), index)).toBe(false);
+  });
+
+  it('filterVisibleQueuedStatuses preserves newest-first order and applies deduplication and filter flags', () => {
+    const loaded = [
+      makeStatus('loaded-post'),
+      makeStatus('loaded-boost', { reblog: makeStatus('loaded-boost-target') }),
+    ];
+    const loadedIndex = buildLoadedStatusIndex(loaded);
+
+    const queued = [
+      makeStatus('q-newest-media', {
+        media_attachments: [
+          {
+            id: 'm1',
+            type: 'image',
+            url: 'https://example.social/m1.png',
+            preview_url: 'https://example.social/m1.png',
+            description: 'Test image',
+          },
+        ],
+      }),
+      makeStatus('q-reply', { in_reply_to_id: 'parent-1' }),
+      makeStatus('q-boost-new', { reblog: makeStatus('orig-fresh') }),
+      makeStatus('q-boost-dup-target', { reblog: makeStatus('loaded-boost-target') }),
+      makeStatus('loaded-post'),
+      makeStatus('q-hidden-filter', {
+        filtered: [
+          {
+            filter: { id: 'f1', title: 'Hidden', context: ['home'], expires_at: null, filter_action: 'hide' },
+          },
+        ],
+      }),
+      makeStatus('q-oldest'),
+    ];
+
+    const defaultVisible = filterVisibleQueuedStatuses(queued, loadedIndex, {
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+    expect(defaultVisible.map((s) => s.id)).toEqual(['q-newest-media', 'q-reply', 'q-boost-new', 'q-oldest']);
+
+    const noBoosts = filterVisibleQueuedStatuses(queued, loadedIndex, {
+      hideBoosts: true,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+    expect(noBoosts.map((s) => s.id)).toEqual(['q-newest-media', 'q-reply', 'q-oldest']);
+
+    const noReplies = filterVisibleQueuedStatuses(queued, loadedIndex, {
+      hideBoosts: false,
+      hideReplies: true,
+      onlyMedia: false,
+    });
+    expect(noReplies.map((s) => s.id)).toEqual(['q-newest-media', 'q-boost-new', 'q-oldest']);
+
+    const onlyMedia = filterVisibleQueuedStatuses(queued, loadedIndex, {
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: true,
+    });
+    expect(onlyMedia.map((s) => s.id)).toEqual(['q-newest-media']);
   });
 });
