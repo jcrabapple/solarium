@@ -16,9 +16,11 @@ export const EditProfileModal: React.FC = () => {
     currentAccount,
     syncCurrentAccount,
     editProfileOpen,
+    confirmDialog,
     setEditProfileOpen,
     bumpTimeline,
     announce,
+    confirm,
   } = useApp();
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -81,6 +83,7 @@ export const EditProfileModal: React.FC = () => {
     if (!editProfileOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
         setEditProfileOpen(false);
@@ -88,7 +91,7 @@ export const EditProfileModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editProfileOpen, setEditProfileOpen]);
+  }, [editProfileOpen, confirmDialog, setEditProfileOpen]);
 
   if (!editProfileOpen || !client?.isAuthenticated || !currentAccount) return null;
 
@@ -128,7 +131,13 @@ export const EditProfileModal: React.FC = () => {
   };
 
   const handleRemoveAvatar = async () => {
-    if (!window.confirm('Remove your profile avatar?')) return;
+    const confirmed = await confirm({
+      title: 'Remove profile avatar?',
+      description: 'Your current profile avatar will be removed and replaced with the server default.',
+      confirmLabel: 'Remove avatar',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       const updated = await client.deleteProfileAvatar();
@@ -143,7 +152,13 @@ export const EditProfileModal: React.FC = () => {
   };
 
   const handleRemoveHeader = async () => {
-    if (!window.confirm('Remove your profile header banner?')) return;
+    const confirmed = await confirm({
+      title: 'Remove profile header?',
+      description: 'Your current profile header banner will be removed.',
+      confirmLabel: 'Remove header',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       const updated = await client.deleteProfileHeader();

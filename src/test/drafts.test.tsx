@@ -789,4 +789,79 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       expect(await countDrafts(sessionB)).toBe(1);
     });
   }, 15_000);
+
+  it('shows the 3-option close confirmation banner when only a scheduled publish time is set and preserves it on restore', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /^New Post$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
+
+    // Toggle schedule open and set ONLY a scheduled publish time (no body text, CW, media, or poll)
+    await user.click(within(dialog).getByRole('button', { name: /^Schedule$/i }));
+    const scheduleInput = (await within(dialog).findByLabelText(/Publish at:/i)) as HTMLInputElement;
+    const futureValue = '2027-01-15T10:30';
+    fireEvent.change(scheduleInput, { target: { value: futureValue } });
+
+    await user.click(within(dialog).getByRole('button', { name: /Close composer/i }));
+    expect(within(dialog).getByText(/Save this draft before closing\?/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /Keep editing/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /^Discard$/i })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /Save draft/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    });
+
+    // Restore from Drafts modal and confirm scheduled time was preserved
+    await user.click(screen.getByRole('button', { name: /^New Post$/i }));
+    const dialog2 = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.click(await within(dialog2).findByRole('button', { name: /Drafts \(1\)/i }));
+    const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Restore/i }));
+
+    const restoredDialog = await screen.findByRole('dialog', { name: /New Post/i });
+    const restoredScheduleInput = (await within(restoredDialog).findByLabelText(
+      /Publish at:/i,
+    )) as HTMLInputElement;
+    expect(restoredScheduleInput.value).toBe(futureValue);
+  }, 15_000);
+
+  it('uses the themed ConfirmDialog when clearing all drafts in DraftsModal', async () => {
+    const sessionA = 'demo:solarium.demo';
+    await saveDraft(
+      makeDraftInput({ id: 'composer:one', sessionId: sessionA, text: 'First draft to clear' }),
+    );
+    await saveDraft(
+      makeDraftInput({ id: 'composer:two', sessionId: sessionA, text: 'Second draft to clear' }),
+    );
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /^New Post$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.click(await within(dialog).findByRole('button', { name: /Drafts \(2\)/i }));
+
+    const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(2\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Clear all/i }));
+
+    const confirmAlert = await screen.findByRole('alertdialog', {
+      name: /Delete all 2 saved drafts\?/i,
+    });
+    await user.click(within(confirmAlert).getByRole('button', { name: /Delete all drafts/i }));
+
+    await waitFor(async () => {
+      expect(await countDrafts(sessionA)).toBe(0);
+      expect(within(draftsDialog).getByText(/No saved drafts for this account/i)).toBeInTheDocument();
+    });
+  }, 15_000);
 });

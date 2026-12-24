@@ -41,6 +41,7 @@ import type {
   Visibility,
 } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   deleteDraft,
   getDraft,
@@ -71,6 +72,7 @@ import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
+import { ViewErrorState } from './ViewErrorState';
 
 const REPLY_VISIBILITY_LABELS: Record<Visibility, string> = {
   public: 'Public',
@@ -117,9 +119,9 @@ export const ContextualInspector: React.FC = () => {
     subscribeReplyCreated,
     navigate,
     announce,
+    confirm,
   } = useApp();
 
-  const [loading, setLoading] = useState(false);
   const [threadRefreshing, setThreadRefreshing] = useState(false);
   const [threadStatus, setThreadStatus] = useState<Status | null>(null);
   const [threadCtx, setThreadCtx] = useState<StatusContext>({ ancestors: [], descendants: [] });
@@ -199,63 +201,68 @@ export const ContextualInspector: React.FC = () => {
 
   useEffect(() => clearFollowPollTimers, [inspectorKind, inspectorTargetId, clearFollowPollTimers]);
 
-  useEffect(() => {
-    if (!client || !inspectorKind || !inspectorTargetId) return;
-    let cancelled = false;
-    setLoading(true);
-    setThreadRefreshing(false);
-    setCollapsedIds(new Set());
-    setFlashedId(null);
-    setThreadViewMode('tree');
-    setRemoteStatusOrigins(new Map());
-    setRemoteFetchState({ status: 'idle' });
-    setUnrollCwOpen(new Set());
-    setReplyTarget(null);
-    setReplyText('');
-    lastHandledFocusNonceRef.current = null;
-    prefilledReplyTargetIdRef.current = null;
-
-    void (async () => {
-      try {
-        if (inspectorKind === 'thread') {
-          const [st, ctx] = await Promise.all([
-            client.getStatus(inspectorTargetId),
-            client.getStatusContext(inspectorTargetId),
-          ]);
-          if (!cancelled) {
-            setThreadStatus(st);
-            setThreadCtx(ctx);
-            setReplyTarget(st);
-          }
-        } else if (inspectorKind === 'profile') {
-          const [acc, posts, rels] = await Promise.all([
-            client.getAccount(inspectorTargetId),
-            client.getAccountStatuses(inspectorTargetId, { exclude_replies: true }),
-            client.getRelationships([inspectorTargetId]),
-          ]);
-          if (!cancelled) {
-            setProfileAcc(acc);
-            setProfilePosts(posts.slice(0, 6));
-            setProfileRel(rels[0] ?? null);
-          }
-        } else if (inspectorKind === 'history') {
-          const list = await client.getStatusHistory(inspectorTargetId);
-          if (!cancelled) setEdits(list);
-        } else if (inspectorKind === 'collection') {
-          const detail = await client.getCollection(inspectorTargetId);
-          if (!cancelled) setCollectionDetail(detail);
+  const inspectorState = useAsyncViewState(
+    async (signal) => {
+      if (!client || !inspectorKind || !inspectorTargetId) return null;
+      if (inspectorKind === 'thread') {
+        const [st, ctx] = await Promise.all([
+          client.getStatus(inspectorTargetId),
+          client.getStatusContext(inspectorTargetId),
+        ]);
+        if (!signal.cancelled) {
+          setThreadStatus(st);
+          setThreadCtx(ctx);
+          setReplyTarget(st);
         }
-      } catch (err) {
-        if (!cancelled) announce(err instanceof Error ? err.message : 'Unable to load inspector details');
-      } finally {
-        if (!cancelled) setLoading(false);
+      } else if (inspectorKind === 'profile') {
+        const [acc, posts, rels] = await Promise.all([
+          client.getAccount(inspectorTargetId),
+          client.getAccountStatuses(inspectorTargetId, { exclude_replies: true }),
+          client.getRelationships([inspectorTargetId]),
+        ]);
+        if (!signal.cancelled) {
+          setProfileAcc(acc);
+          setProfilePosts(posts.slice(0, 6));
+          setProfileRel(rels[0] ?? null);
+        }
+      } else if (inspectorKind === 'history') {
+        const list = await client.getStatusHistory(inspectorTargetId);
+        if (!signal.cancelled) setEdits(list);
+      } else if (inspectorKind === 'collection') {
+        const detail = await client.getCollection(inspectorTargetId);
+        if (!signal.cancelled) setCollectionDetail(detail);
       }
-    })();
+      return true;
+    },
+    [client, inspectorKind, inspectorTargetId, timelineVersion],
+    {
+      enabled: Boolean(client && inspectorKind && inspectorTargetId),
+      fallbackError: 'Unable to load inspector details',
+      onStart: () => {
+        setThreadStatus(null);
+        setThreadCtx({ ancestors: [], descendants: [] });
+        setProfileAcc(null);
+        setProfileRel(null);
+        setProfilePosts([]);
+        setEdits([]);
+        setCollectionDetail(null);
+        setThreadRefreshing(false);
+        setCollapsedIds(new Set());
+        setFlashedId(null);
+        setThreadViewMode('tree');
+        setRemoteStatusOrigins(new Map());
+        setRemoteFetchState({ status: 'idle' });
+        setUnrollCwOpen(new Set());
+        setReplyTarget(null);
+        replyUserEditedRef.current = false;
+        setReplyText('');
+        lastHandledFocusNonceRef.current = null;
+        prefilledReplyTargetIdRef.current = null;
+      },
+    },
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [client, inspectorKind, inspectorTargetId, timelineVersion, announce]);
+  const loading = inspectorState.loading;
 
   // When opened via Reply from a timeline, prefill mentions and scroll to the bottom reply box
   useEffect(() => {
@@ -799,11 +806,14 @@ export const ContextualInspector: React.FC = () => {
 
   const handleToggleBlock = async () => {
     if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
-    if (
-      !profileRel.blocking &&
-      !window.confirm(`Block @${profileAcc.acct}? You won’t see their posts or notifications.`)
-    ) {
-      return;
+    if (!profileRel.blocking) {
+      const confirmed = await confirm({
+        title: `Block @${profileAcc.acct}?`,
+        description: 'You won’t see their posts or notifications.',
+        confirmLabel: 'Block account',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
     }
     try {
       const next = await client.blockAccount(profileAcc.id, !profileRel.blocking);
@@ -976,6 +986,11 @@ export const ContextualInspector: React.FC = () => {
           <div className="empty-state" role="status">
             Loading…
           </div>
+        ) : inspectorState.error ? (
+          <ViewErrorState
+            message={inspectorState.error}
+            onRetry={inspectorState.retry}
+          />
         ) : inspector.kind === 'thread' && threadStatus ? (
           <div className="thread-tree">
             {/* Thread Mode & Remote Hydration Toolbar */}
@@ -1714,7 +1729,13 @@ export const ContextualInspector: React.FC = () => {
                     className="btn btn-sm"
                     disabled={colBusy}
                     onClick={async () => {
-                      if (!window.confirm(`Leave collection “${col.name}”?`)) return;
+                      const confirmed = await confirm({
+                        title: `Leave collection “${col.name}”?`,
+                        description: 'Your account will be removed from this curated collection.',
+                        confirmLabel: 'Leave collection',
+                        tone: 'danger',
+                      });
+                      if (!confirmed) return;
                       setColBusy(true);
                       try {
                         await client.revokeCollectionItem(col.id, myItem.id);

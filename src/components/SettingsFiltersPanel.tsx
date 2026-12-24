@@ -23,7 +23,7 @@ const EXPIRATION_OPTIONS: Array<[string, string]> = [
 ];
 
 export const SettingsFiltersPanel: React.FC = () => {
-  const { client, bumpTimeline, announce } = useApp();
+  const { client, bumpTimeline, announce, confirm } = useApp();
   const [filters, setFilters] = useState<FilterV2[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -169,7 +169,13 @@ export const SettingsFiltersPanel: React.FC = () => {
   };
 
   const handleDelete = async (f: FilterV2) => {
-    if (!window.confirm(`Delete filter “${f.title}”?`)) return;
+    const confirmed = await confirm({
+      title: `Delete filter “${f.title}”?`,
+      description: 'Posts matching this filter will no longer be hidden or warned.',
+      confirmLabel: 'Delete filter',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await client.deleteFilter(f.id);
       setFilters((prev) => prev.filter((item) => item.id !== f.id));
@@ -302,7 +308,7 @@ export const SettingsFiltersPanel: React.FC = () => {
       <div className="rail-section-title">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Filter size={14} aria-hidden="true" />
-          Content Filters (API v2)
+          Content Filters
         </span>
         <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
           <Plus size={13} aria-hidden="true" />

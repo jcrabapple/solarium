@@ -61,6 +61,38 @@ function focusToCssPercent(focus: { x: number; y: number } | null): { left: numb
   };
 }
 
+function isSupportedMediaFile(file: File): boolean {
+  const type = file.type.toLowerCase();
+  return type.startsWith('image/') || type.startsWith('video/') || type.startsWith('audio/');
+}
+
+function extractClipboardMediaFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const mediaFiles: File[] = [];
+  if (clipboardData.items && clipboardData.items.length > 0) {
+    for (const item of Array.from(clipboardData.items)) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file && isSupportedMediaFile(file)) {
+        mediaFiles.push(file);
+      }
+    }
+  }
+  if (mediaFiles.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+    for (const file of Array.from(clipboardData.files)) {
+      if (isSupportedMediaFile(file)) {
+        mediaFiles.push(file);
+      }
+    }
+  }
+  return mediaFiles;
+}
+
+function hasDraggedFiles(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer?.types) return false;
+  return Array.from(dataTransfer.types).includes('Files');
+}
+
 export const ComposerModal: React.FC = () => {
   const {
     activeSession,
@@ -72,12 +104,14 @@ export const ComposerModal: React.FC = () => {
     prefs,
     composer,
     draftCount,
+    confirmDialog,
     closeComposer,
     setScheduledModalOpen,
     setDraftsModalOpen,
     bumpTimeline,
     notifyReplyCreated,
     announce,
+    confirm,
   } = useApp();
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -131,11 +165,15 @@ export const ComposerModal: React.FC = () => {
   const [restoredQuoteStatus, setRestoredQuoteStatus] = useState<DraftTargetMeta | null>(null);
   const [restoredDirectTo, setRestoredDirectTo] = useState<DraftDirectMeta | null>(null);
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
+  const [isDragActive, setIsDragActive] = useState(false);
   const draggingFocusRef = useRef(false);
+  const dragDepthRef = useRef(0);
 
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
   const initialMediaCountRef = useRef(0);
+  const initialScheduleOpenRef = useRef(false);
+  const initialScheduledAtRef = useRef('');
   const mentionPrefixRef = useRef('');
   const activeDraftIdRef = useRef<string | null>(null);
   const draftCreatedAtRef = useRef<number | null>(null);
@@ -261,8 +299,11 @@ export const ComposerModal: React.FC = () => {
     const spoilerChanged = spoilerText.trim() !== initialSpoilerRef.current.trim();
     const mediaAdded = media.length !== initialMediaCountRef.current;
     const pollFilled = showPoll && pollOptions.some((o) => o.trim().length > 0);
-    return textChanged || spoilerChanged || mediaAdded || pollFilled;
-  }, [text, spoilerText, media.length, showPoll, pollOptions]);
+    const currentScheduled = scheduleOpen ? scheduledAt.trim() : '';
+    const initialScheduled = initialScheduleOpenRef.current ? initialScheduledAtRef.current.trim() : '';
+    const scheduleChanged = currentScheduled !== initialScheduled;
+    return textChanged || spoilerChanged || mediaAdded || pollFilled || scheduleChanged;
+  }, [text, spoilerText, media.length, showPoll, pollOptions, scheduleOpen, scheduledAt]);
 
   const handleSaveAndClose = useCallback(async () => {
     if (submitting) return;
@@ -286,9 +327,21 @@ export const ComposerModal: React.FC = () => {
     closeComposer();
   }, [submitting, isEditing, activeSessionId, closeComposer]);
 
-  const attemptClose = useCallback(() => {
-    if (submitting) return;
+  const attemptClose = useCallback(async () => {
+    if (submitting || confirmDialog) return;
     if (hasUnsavedDraft()) {
+      if (isEditing) {
+        const confirmed = await confirm({
+          title: 'Discard unsaved edits?',
+          description: 'Your edits to this published post will not be saved.',
+          confirmLabel: 'Discard edits',
+          cancelLabel: 'Keep editing',
+          tone: 'danger',
+        });
+        if (!confirmed) return;
+        closeComposer();
+        return;
+      }
       setCloseConfirmOpen(true);
       return;
     }
@@ -297,13 +350,14 @@ export const ComposerModal: React.FC = () => {
       draftDebounceRef.current = null;
     }
     closeComposer();
-  }, [submitting, hasUnsavedDraft, closeComposer]);
+  }, [submitting, confirmDialog, hasUnsavedDraft, isEditing, confirm, closeComposer]);
 
   // Handle Escape inside ComposerModal so unsaved draft protection always runs
   useEffect(() => {
     if (!composer.open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
         if (emojiOpen) {
@@ -314,12 +368,12 @@ export const ComposerModal: React.FC = () => {
           setCloseConfirmOpen(false);
           return;
         }
-        attemptClose();
+        void attemptClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, emojiOpen, closeConfirmOpen, attemptClose]);
+  }, [composer.open, confirmDialog, emojiOpen, closeConfirmOpen, attemptClose]);
 
   useEffect(() => {
     if (!emojiOpen) return;
@@ -362,6 +416,8 @@ export const ComposerModal: React.FC = () => {
 
   useEffect(() => {
     if (!composer.open) {
+      dragDepthRef.current = 0;
+      setIsDragActive(false);
       composerReadyRef.current = false;
       if (draftDebounceRef.current) {
         window.clearTimeout(draftDebounceRef.current);
@@ -417,6 +473,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = fallbackText;
       initialSpoilerRef.current = target.spoiler_text ?? '';
       initialMediaCountRef.current = initMedia.length;
+      initialScheduleOpenRef.current = false;
+      initialScheduledAtRef.current = '';
 
       if (client) {
         setLoadingSource(true);
@@ -487,6 +545,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = restored.text;
       initialSpoilerRef.current = restored.spoilerText;
       initialMediaCountRef.current = restored.media.length;
+      initialScheduleOpenRef.current = Boolean(restored.scheduleOpen);
+      initialScheduledAtRef.current = restored.scheduledAt;
       composerReadyRef.current = true;
     } else {
       const newDraftId = createComposerDraftId();
@@ -557,6 +617,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = composer.fromTransfer ? mentionPrefix : startText;
       initialSpoilerRef.current = startSpoiler;
       initialMediaCountRef.current = 0;
+      initialScheduleOpenRef.current = false;
+      initialScheduledAtRef.current = '';
       composerReadyRef.current = true;
 
       if (composer.fromTransfer && startText.trim() && activeSessionId) {
@@ -692,12 +754,29 @@ export const ComposerModal: React.FC = () => {
   const missingAltMedia = media.filter((m) => !m.description.trim());
   const missingAlt = prefs.requireAltReminder && missingAltMedia.length > 0;
 
-  const handleUploadFiles = async (files: FileList | null) => {
+  const handleUploadFiles = async (files: FileList | File[] | null) => {
     if (!files || !client) return;
+    const fileList = Array.from(files);
+    if (fileList.length === 0 || uploading) return;
+    const supportedFiles = fileList.filter(isSupportedMediaFile);
+    if (supportedFiles.length === 0) {
+      announce('Only image, video, and audio files can be attached.');
+      return;
+    }
+    if (showPoll) {
+      announce('Remove the poll before attaching media.');
+      return;
+    }
+    const remainingSlots = capabilities.maxMediaAttachments - media.length;
+    if (remainingSlots <= 0) {
+      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
+      return;
+    }
+    const filesToUpload = supportedFiles.slice(0, remainingSlots);
     setUploading(true);
     try {
       const next: DraftMedia[] = [];
-      for (const file of Array.from(files).slice(0, capabilities.maxMediaAttachments - media.length)) {
+      for (const file of filesToUpload) {
         const uploaded: MediaAttachment = await client.uploadMedia(file);
         next.push({
           id: uploaded.id,
@@ -709,11 +788,56 @@ export const ComposerModal: React.FC = () => {
         });
       }
       setMedia((prev) => [...prev, ...next]);
+      if (supportedFiles.length > remainingSlots) {
+        announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
+      }
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Media upload failed');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const mediaFiles = extractClipboardMediaFiles(e.clipboardData);
+    if (mediaFiles.length === 0) return;
+    e.preventDefault();
+    void handleUploadFiles(mediaFiles);
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragActive(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!isDragActive) setIsDragActive(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer) && dragDepthRef.current === 0) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragActive(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const droppedFiles = e.dataTransfer?.files;
+    const isFileDrop = hasDraggedFiles(e.dataTransfer) || Boolean(droppedFiles && droppedFiles.length > 0);
+    dragDepthRef.current = 0;
+    setIsDragActive(false);
+    if (!isFileDrop) return;
+    e.preventDefault();
+    if (droppedFiles && droppedFiles.length > 0) {
+      void handleUploadFiles(droppedFiles);
     }
   };
 
@@ -872,14 +996,27 @@ export const ComposerModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="composer-title"
-      onClick={attemptClose}
+      onClick={() => void attemptClose()}
     >
       <div
         ref={cardRef}
-        className="modal-card composer-card"
+        className={`modal-card composer-card${isDragActive ? ' is-drag-active' : ''}`}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
+        onPaste={handlePaste}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
+        {isDragActive && (
+          <div className="composer-drop-overlay" aria-hidden="true">
+            <div className="composer-drop-banner">
+              <ImageIcon size={22} aria-hidden="true" />
+              <span>Drop media files to attach</span>
+            </div>
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
@@ -931,7 +1068,7 @@ export const ComposerModal: React.FC = () => {
                 </button>
               </>
             )}
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={attemptClose}>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={() => void attemptClose()}>
               <X size={18} aria-hidden="true" />
             </button>
           </div>

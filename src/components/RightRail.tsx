@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Clock,
   Contrast,
   Expand,
   Hash,
@@ -10,13 +12,13 @@ import {
   Pin,
   Search,
   Send,
-  Server,
   Sun,
   TrendingUp,
   X,
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import {
   deleteDraft,
   getDraft,
@@ -24,11 +26,19 @@ import {
   saveDraft,
   subscribeDraftChanges,
 } from '../utils/drafts';
-import { countMastodonCharacters } from '../utils/html';
+import { countMastodonCharacters, formatRelativeTime, htmlToPlainText } from '../utils/html';
+import {
+  RECENT_SEARCHES_EVENT,
+  clearRecentSearches,
+  loadRecentSearches,
+  removeRecentSearch,
+  saveRecentSearch,
+} from '../utils/recentSearches';
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
@@ -55,7 +65,6 @@ export const RightRail: React.FC = () => {
   const {
     activeSession,
     client,
-    instanceInfo,
     capabilities,
     currentAccount,
     prefs,
@@ -72,10 +81,16 @@ export const RightRail: React.FC = () => {
     setMobileSearchOpen,
   } = useApp();
 
+  const activeSessionId = activeSession?.id ?? null;
   const railRef = useRef<HTMLElement>(null);
+  const searchAreaRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentSearches(activeSessionId));
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetryTick, setSearchRetryTick] = useState(0);
   const [searching, setSearching] = useState(false);
 
   const [quickText, setQuickText] = useState('');
@@ -111,27 +126,71 @@ export const RightRail: React.FC = () => {
 
   useEffect(() => {
     if (!client) return;
-    void Promise.all([client.getTrendingTags(), client.getTrendingLinks()]).then(([t, l]) => {
-      setTags(t.slice(0, 5));
-      setLinks(l.slice(0, 3));
-    });
+    let cancelled = false;
+    void Promise.allSettled([client.getTrendingTags(), client.getTrendingLinks()]).then(
+      ([tagsRes, linksRes]) => {
+        if (cancelled) return;
+        setTags(tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : []);
+        setLinks(linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : []);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [client]);
 
   useEffect(() => {
-    if (!client || !query.trim()) {
+    setRecentQueries(loadRecentSearches(activeSessionId));
+    const onRecentChanged = () => {
+      setRecentQueries(loadRecentSearches(activeSessionId));
+    };
+    window.addEventListener(RECENT_SEARCHES_EVENT, onRecentChanged);
+    return () => window.removeEventListener(RECENT_SEARCHES_EVENT, onRecentChanged);
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!client || !trimmed) {
       setSearchResults(null);
+      setSearchError(null);
+      setSearching(false);
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       setSearching(true);
+      setSearchError(null);
       void client
-        .search(query.trim(), { limit: 5 })
-        .then(setSearchResults)
-        .catch(() => setSearchResults(null))
-        .finally(() => setSearching(false));
+        .search(trimmed, { limit: 5 })
+        .then((res) => {
+          if (cancelled) return;
+          setSearchResults(res);
+          setSearchError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setSearchResults(null);
+          setSearchError(extractErrorMessage(err, 'Search failed'));
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
     }, 240);
-    return () => window.clearTimeout(timer);
-  }, [client, query]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [client, query, searchRetryTick]);
+
+  const submitSearchPage = (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return;
+    setRecentQueries(saveRecentSearch(activeSessionId, trimmed));
+    setMobileSearchOpen(false);
+    setSearchFocused(false);
+    setQuery('');
+    navigate({ view: 'search', query: trimmed, tab: 'all' });
+  };
 
   const defaultVisibility: Visibility = currentAccount?.source?.privacy ?? 'public';
   const defaultQuotePolicy: QuoteApprovalPolicy =
@@ -139,7 +198,6 @@ export const RightRail: React.FC = () => {
       ? 'nobody'
       : (currentAccount?.source?.quote_policy ?? 'public');
 
-  const activeSessionId = activeSession?.id ?? null;
   const isAuthed = Boolean(client?.isAuthenticated && activeSessionId);
 
   // Hydrate Quick Compose draft for the active account and listen for external deletion
@@ -388,90 +446,188 @@ export const RightRail: React.FC = () => {
               </div>
             )}
           {/* Instant Search */}
-          <div className="search-box">
-            <Search size={15} aria-hidden="true" />
-            <label htmlFor="solarium-search" className="sr-only">
-              Search posts, people, and hashtags
-            </label>
-            <input
-              ref={searchInputRef}
-              id="solarium-search"
-              type="search"
-              className="input"
-              placeholder="Search people, #tags, posts (/)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
+          <div
+            ref={searchAreaRef}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={(e) => {
+              if (!searchAreaRef.current?.contains(e.relatedTarget as Node | null)) {
+                setSearchFocused(false);
+              }
+            }}
+          >
+            <form
+              className="search-box"
+              role="search"
+              aria-label="Quick search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitSearchPage(query);
+              }}
+            >
+              <Search size={15} aria-hidden="true" />
+              <label htmlFor="solarium-search" className="sr-only">
+                Search posts, people, and hashtags
+              </label>
+              <input
+                ref={searchInputRef}
+                id="solarium-search"
+                type="search"
+                className="input"
+                placeholder="Search people, #tags, posts (/)"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </form>
 
-          {query.trim() && (
-            <section className="rail-section" style={{ marginTop: 0 }} aria-label="Search results">
-              <div className="rail-section-title">
-                <span>{searching ? 'Searching…' : 'Search Results'}</span>
-                <button type="button" className="btn-ghost btn-sm" onClick={() => setQuery('')}>
-                  Clear
-                </button>
-              </div>
-              {searchResults &&
-              searchResults.accounts.length === 0 &&
-              searchResults.hashtags.length === 0 &&
-              searchResults.statuses.length === 0 ? (
-                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No matches found.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {searchResults?.accounts.slice(0, 3).map((acc) => (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      className="nav-item-btn"
-                      style={{ padding: '6px 8px' }}
-                      onClick={() => {
-                        openInspector({ kind: 'profile', accountId: acc.id });
-                        setQuery('');
-                      }}
-                    >
-                      <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 26, height: 26 }} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
-                        </div>
-                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
-                      </div>
-                    </button>
-                  ))}
-                  {searchResults?.hashtags.slice(0, 3).map((tag) => (
-                    <button
-                      key={tag.name}
-                      type="button"
-                      className="nav-item-btn"
-                      style={{ padding: '6px 8px', fontSize: '0.86rem' }}
-                      onClick={() => {
-                        navigate({ view: 'tag', tag: tag.name });
-                        setQuery('');
-                      }}
-                    >
-                      <Hash size={14} aria-hidden="true" />
-                      <span>#{tag.name}</span>
-                    </button>
-                  ))}
-                  {searchResults?.statuses.slice(0, 2).map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      className="nav-item-btn"
-                      style={{ padding: '6px 8px', fontSize: '0.82rem', alignItems: 'flex-start' }}
-                      onClick={() => {
-                        openInspector({ kind: 'thread', statusId: st.id });
-                        setQuery('');
-                      }}
-                    >
-                      <span>Post by @{st.account.username}</span>
-                    </button>
+            {!query.trim() && searchFocused && recentQueries.length > 0 && (
+              <section className="rail-section" style={{ marginTop: 8 }} aria-label="Recent searches">
+                <div className="rail-section-title">
+                  <span>Recent Searches</span>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => {
+                      clearRecentSearches(activeSessionId);
+                      setRecentQueries([]);
+                    }}
+                  >
+                    Clear all
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {recentQueries.map((recent) => (
+                    <div key={recent} className="rail-recent-row">
+                      <button
+                        type="button"
+                        className="nav-item-btn rail-recent-btn"
+                        onClick={() => submitSearchPage(recent)}
+                      >
+                        <Clock size={13} aria-hidden="true" />
+                        <span className="rail-recent-text">{recent}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon rail-recent-del"
+                        aria-label={`Remove "${recent}" from recent searches`}
+                        onClick={() => setRecentQueries(removeRecentSearch(activeSessionId, recent))}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
                   ))}
                 </div>
-              )}
-            </section>
-          )}
+              </section>
+            )}
+
+            {query.trim() && (
+              <section className="rail-section" style={{ marginTop: 8 }} aria-label="Search results">
+                <div className="rail-section-title">
+                  <span>{searching ? 'Searching…' : 'Search Results'}</span>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setQuery('')}>
+                    Clear
+                  </button>
+                </div>
+                {searchError ? (
+                  <ViewErrorState
+                    variant="banner"
+                    compact
+                    message={searchError}
+                    onRetry={() => setSearchRetryTick((t) => t + 1)}
+                  />
+                ) : searchResults &&
+                searchResults.accounts.length === 0 &&
+                searchResults.hashtags.length === 0 &&
+                searchResults.statuses.length === 0 ? (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No matches found.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {searchResults?.accounts.slice(0, 3).map((acc) => (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        className="nav-item-btn"
+                        style={{ padding: '6px 8px' }}
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          openInspector({ kind: 'profile', accountId: acc.id });
+                          setQuery('');
+                        }}
+                      >
+                        <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 26, height: 26 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
+                        </div>
+                      </button>
+                    ))}
+                    {searchResults?.hashtags.slice(0, 3).map((tag) => (
+                      <button
+                        key={tag.name}
+                        type="button"
+                        className="nav-item-btn"
+                        style={{ padding: '6px 8px', fontSize: '0.86rem' }}
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          navigate({ view: 'tag', tag: tag.name });
+                          setQuery('');
+                        }}
+                      >
+                        <Hash size={14} aria-hidden="true" />
+                        <span>#{tag.name}</span>
+                      </button>
+                    ))}
+                    {searchResults?.statuses.slice(0, 2).map((st) => {
+                      const hasSpoiler = Boolean(st.spoiler_text?.trim());
+                      const hideForCw = hasSpoiler && !prefs.autoExpandCW;
+                      const plainExcerpt = htmlToPlainText(st.content);
+                      const fallbackExcerpt =
+                        plainExcerpt ||
+                        (st.media_attachments.length > 0 ? '[Media attachment]' : '');
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className="nav-item-btn search-post-preview"
+                          onClick={() => {
+                            setMobileSearchOpen(false);
+                            openInspector({ kind: 'thread', statusId: st.id });
+                            setQuery('');
+                          }}
+                        >
+                          <div className="search-post-preview-meta">
+                            <span className="search-post-preview-author">@{st.account.username}</span>
+                            <span className="search-post-preview-time">
+                              {formatRelativeTime(st.created_at)}
+                            </span>
+                          </div>
+                          {hideForCw ? (
+                            <div className="search-post-preview-cw">
+                              <AlertTriangle size={12} aria-hidden="true" />
+                              <span className="search-post-excerpt">CW: {st.spoiler_text.trim()}</span>
+                            </div>
+                          ) : (
+                            <div className="search-post-excerpt">{fallbackExcerpt}</div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="search-popover-footer">
+                  <button
+                    type="button"
+                    className="btn btn-sm search-view-all-btn"
+                    onClick={() => submitSearchPage(query)}
+                  >
+                    <Search size={13} aria-hidden="true" />
+                    <span>View all results</span>
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
 
           {/* Right-Rail Quick Composer */}
           {client?.isAuthenticated && (
@@ -531,24 +687,6 @@ export const RightRail: React.FC = () => {
               </form>
             </section>
           )}
-
-          {/* Server & Mastodon 5.0 API v12 Capability Card */}
-          <section className="rail-section" style={{ marginTop: 0 }} aria-label="Connected server capabilities">
-            <div className="rail-section-title">
-              <span>{instanceInfo?.domain || 'Server'}</span>
-              <Server size={13} aria-hidden="true" />
-            </div>
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              Mastodon <strong>{capabilities.serverVersion}</strong> • API v{capabilities.apiVersion}
-            </div>
-            <div className="capability-grid">
-              <span className={`cap-chip ${capabilities.isMastodon5 ? 'is-on' : ''}`}>5.0 v12</span>
-              <span className={`cap-chip ${capabilities.quoteAuthoring ? 'is-on' : ''}`}>Quotes</span>
-              <span className={`cap-chip ${capabilities.collections ? 'is-on' : ''}`}>Collections</span>
-              <span className={`cap-chip ${capabilities.groupedNotifications ? 'is-on' : ''}`}>Notifs v2</span>
-              <span className={`cap-chip ${capabilities.accountState ? 'is-on' : ''}`}>AccountState</span>
-            </div>
-          </section>
 
           {/* Trending Hashtags & Links (collapsible, collapsed unless pinned) */}
           {(tags.length > 0 || links.length > 0) && (

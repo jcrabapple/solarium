@@ -1,4 +1,6 @@
-import type { RouteState } from '../state/AppContext';
+import type { RouteState, SearchTab } from '../state/AppContext';
+
+const VALID_SEARCH_TABS: ReadonlySet<SearchTab> = new Set(['all', 'posts', 'accounts', 'hashtags']);
 
 function safeDecode(segment: string): string {
   try {
@@ -6,6 +8,13 @@ function safeDecode(segment: string): string {
   } catch {
     return segment;
   }
+}
+
+function parseSearchTab(raw: string | null): SearchTab {
+  if (raw && VALID_SEARCH_TABS.has(raw as SearchTab)) {
+    return raw as SearchTab;
+  }
+  return 'all';
 }
 
 export function routeToPath(route: RouteState): string {
@@ -22,6 +31,14 @@ export function routeToPath(route: RouteState): string {
       return '/federated';
     case 'explore':
       return '/explore';
+    case 'search': {
+      const params = new URLSearchParams();
+      const q = route.query?.trim();
+      if (q) params.set('q', q);
+      if (route.tab && route.tab !== 'all') params.set('tab', route.tab);
+      const qs = params.toString();
+      return qs ? `/search?${qs}` : '/search';
+    }
     case 'topics':
       return '/topics';
     case 'bookmarks':
@@ -41,8 +58,16 @@ export function routeToPath(route: RouteState): string {
   }
 }
 
-export function pathToRoute(pathname: string, authed: boolean): RouteState {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+export function pathToRoute(pathname: string, authed: boolean, search = ''): RouteState {
+  let pathOnly = pathname;
+  let queryStr = search;
+  const qIdx = pathname.indexOf('?');
+  if (qIdx !== -1) {
+    pathOnly = pathname.slice(0, qIdx);
+    if (!queryStr) queryStr = pathname.slice(qIdx);
+  }
+
+  const clean = pathOnly.replace(/\/+$/, '') || '/';
   const parts = clean.split('/').filter(Boolean);
 
   if (parts.length === 0) {
@@ -61,6 +86,12 @@ export function pathToRoute(pathname: string, authed: boolean): RouteState {
       return { view: 'federated' };
     case 'explore':
       return { view: 'explore' };
+    case 'search': {
+      const params = new URLSearchParams(queryStr);
+      const query = params.get('q')?.trim() || undefined;
+      const tab = parseSearchTab(params.get('tab'));
+      return { view: 'search', ...(query ? { query } : {}), tab };
+    }
     case 'topics':
       return authed ? { view: 'topics' } : { view: 'explore' };
     case 'bookmarks':

@@ -64,16 +64,17 @@ export const DraftsModal: React.FC = () => {
     activeSession,
     client,
     draftsModalOpen,
+    confirmDialog,
     setDraftsModalOpen,
     openComposer,
     announce,
+    confirm,
   } = useApp();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [items, setItems] = useState<DraftRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   useDialogFocusTrap(draftsModalOpen, cardRef);
 
@@ -97,7 +98,6 @@ export const DraftsModal: React.FC = () => {
 
   useEffect(() => {
     if (draftsModalOpen) {
-      setConfirmClearAll(false);
       void load();
     }
   }, [draftsModalOpen, load]);
@@ -106,18 +106,15 @@ export const DraftsModal: React.FC = () => {
     if (!draftsModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
-        if (confirmClearAll) {
-          setConfirmClearAll(false);
-        } else {
-          setDraftsModalOpen(false);
-        }
+        setDraftsModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [draftsModalOpen, confirmClearAll, setDraftsModalOpen]);
+  }, [draftsModalOpen, confirmDialog, setDraftsModalOpen]);
 
   if (!draftsModalOpen || !client?.isAuthenticated || !sessionId) return null;
 
@@ -140,11 +137,17 @@ export const DraftsModal: React.FC = () => {
   };
 
   const handleClearAll = async () => {
+    const confirmed = await confirm({
+      title: `Delete all ${items.length} saved ${items.length === 1 ? 'draft' : 'drafts'}?`,
+      description: 'This permanently removes local drafts for this account on this browser.',
+      confirmLabel: 'Delete all drafts',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setBusyId('__all__');
     try {
       await deleteDraftsForSession(sessionId);
       setItems([]);
-      setConfirmClearAll(false);
       announce('All drafts cleared');
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to clear drafts');
@@ -183,13 +186,13 @@ export const DraftsModal: React.FC = () => {
             <span>Drafts ({items.length})</span>
           </h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {items.length > 0 && !confirmClearAll && (
+            {items.length > 0 && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 style={{ color: 'var(--danger-color)' }}
                 disabled={busyId === '__all__'}
-                onClick={() => setConfirmClearAll(true)}
+                onClick={() => void handleClearAll()}
               >
                 <Trash2 size={13} aria-hidden="true" />
                 Clear all
@@ -205,34 +208,6 @@ export const DraftsModal: React.FC = () => {
             </button>
           </div>
         </div>
-
-        {confirmClearAll && items.length > 0 && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              Delete all {items.length} saved {items.length === 1 ? 'draft' : 'drafts'} for this account?
-            </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 8 }}>
-              This permanently removes local drafts for this account on this browser.
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setConfirmClearAll(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={busyId === '__all__'}
-                onClick={() => void handleClearAll()}
-              >
-                Delete all drafts
-              </button>
-            </div>
-          </div>
-        )}
 
         {loading ? (
           <div className="empty-state" role="status">

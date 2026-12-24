@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Hash } from 'lucide-react';
 import type { Status, Tag, TrendLink } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { StatusCard } from './StatusCard';
 import { CollectionsView } from './CollectionsView';
+import { ViewErrorState } from './ViewErrorState';
 
 type ExploreTab = 'posts' | 'tags' | 'links' | 'collections';
+type TrendingSection = 'posts' | 'tags' | 'links';
+
 const EXPLORE_TABS: Array<[ExploreTab, string]> = [
   ['posts', 'Trending Posts'],
   ['tags', 'Hashtags'],
@@ -19,30 +23,102 @@ export const ExploreView: React.FC = () => {
   const [posts, setPosts] = useState<Status[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [postsError, setPostsError] = useState<string | null>(null);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const [retryingSection, setRetryingSection] = useState<TrendingSection | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (!client) return;
-    let cancelled = false;
-    setLoading(true);
-    void Promise.all([
-      client.getTrendingStatuses(),
-      client.getTrendingTags(),
-      client.getTrendingLinks(),
-    ])
-      .then(([p, t, l]) => {
-        if (cancelled) return;
-        setPosts(p);
-        setTags(t);
-        setLinks(l);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-  }, [client]);
+  }, []);
+
+  const exploreState = useAsyncViewState(
+    async () => {
+      if (!client) throw new Error('Not connected');
+      return Promise.allSettled([
+        client.getTrendingStatuses(),
+        client.getTrendingTags(),
+        client.getTrendingLinks(),
+      ]);
+    },
+    [client],
+    {
+      enabled: Boolean(client),
+      onStart: () => {
+        setPostsError(null);
+        setTagsError(null);
+        setLinksError(null);
+      },
+      onSuccess: ([postsRes, tagsRes, linksRes]) => {
+        if (postsRes.status === 'fulfilled') {
+          setPosts(postsRes.value);
+          setPostsError(null);
+        } else {
+          setPosts([]);
+          setPostsError(extractErrorMessage(postsRes.reason, 'Unable to load trending posts'));
+        }
+
+        if (tagsRes.status === 'fulfilled') {
+          setTags(tagsRes.value);
+          setTagsError(null);
+        } else {
+          setTags([]);
+          setTagsError(extractErrorMessage(tagsRes.reason, 'Unable to load trending hashtags'));
+        }
+
+        if (linksRes.status === 'fulfilled') {
+          setLinks(linksRes.value);
+          setLinksError(null);
+        } else {
+          setLinks([]);
+          setLinksError(extractErrorMessage(linksRes.reason, 'Unable to load trending news'));
+        }
+      },
+    },
+  );
+
+  const retrySection = useCallback(
+    async (section: TrendingSection) => {
+      if (!client) return;
+      setRetryingSection(section);
+      if (section === 'posts') setPostsError(null);
+      else if (section === 'tags') setTagsError(null);
+      else setLinksError(null);
+
+      try {
+        if (section === 'posts') {
+          const next = await client.getTrendingStatuses();
+          if (mountedRef.current) setPosts(next);
+        } else if (section === 'tags') {
+          const next = await client.getTrendingTags();
+          if (mountedRef.current) setTags(next);
+        } else {
+          const next = await client.getTrendingLinks();
+          if (mountedRef.current) setLinks(next);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        if (section === 'posts') {
+          setPostsError(extractErrorMessage(err, 'Unable to load trending posts'));
+        } else if (section === 'tags') {
+          setTagsError(extractErrorMessage(err, 'Unable to load trending hashtags'));
+        } else {
+          setLinksError(extractErrorMessage(err, 'Unable to load trending news'));
+        }
+      } finally {
+        if (mountedRef.current) {
+          setRetryingSection((curr) => (curr === section ? null : curr));
+        }
+      }
+    },
+    [client],
+  );
+
+  const loading = exploreState.loading;
 
   return (
     <div>
@@ -88,12 +164,14 @@ export const ExploreView: React.FC = () => {
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
         {tab === 'collections' ? (
           <CollectionsView embedded />
-        ) : loading ? (
+        ) : loading || retryingSection === tab ? (
           <div className="empty-state" role="status">
             Loading Explore…
           </div>
         ) : tab === 'posts' ? (
-          posts.length ? (
+          postsError ? (
+            <ViewErrorState message={postsError} onRetry={() => void retrySection('posts')} />
+          ) : posts.length ? (
             posts.map((s) => (
               <StatusCard
                 key={s.id}
@@ -105,28 +183,36 @@ export const ExploreView: React.FC = () => {
             <div className="empty-state">No trending posts available.</div>
           )
         ) : tab === 'tags' ? (
-          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {tags.map((t) => (
-              <button
-                key={t.name}
-                type="button"
-                className="profile-field-row"
-                style={{ textAlign: 'left' }}
-                onClick={() => navigate({ view: 'tag', tag: t.name })}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-                  <Hash size={16} color="var(--accent-text)" aria-hidden="true" />
-                  {t.name}
-                </span>
-                {t.history?.[0]?.uses && (
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                    {t.history[0].uses} posts today
+          tagsError ? (
+            <ViewErrorState message={tagsError} onRetry={() => void retrySection('tags')} />
+          ) : tags.length ? (
+            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {tags.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  className="profile-field-row"
+                  style={{ textAlign: 'left' }}
+                  onClick={() => navigate({ view: 'tag', tag: t.name })}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+                    <Hash size={16} color="var(--accent-text)" aria-hidden="true" />
+                    {t.name}
                   </span>
-                )}
-              </button>
-            ))}
-          </div>
-        ) : (
+                  {t.history?.[0]?.uses && (
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                      {t.history[0].uses} posts today
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">No trending hashtags available.</div>
+          )
+        ) : linksError ? (
+          <ViewErrorState message={linksError} onRetry={() => void retrySection('links')} />
+        ) : links.length ? (
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {links.map((l) => (
               <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" className="preview-card" style={{ marginTop: 0 }}>
@@ -141,6 +227,8 @@ export const ExploreView: React.FC = () => {
               </a>
             ))}
           </div>
+        ) : (
+          <div className="empty-state">No trending news available.</div>
         )}
       </div>
     </div>

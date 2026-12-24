@@ -83,7 +83,7 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    const homeRegion = screen.getByRole('region', { name: 'Home' });
+    const homeRegion = await screen.findByRole('region', { name: 'Home' });
     expect(homeRegion.tagName).toBe('SECTION');
     expect(document.querySelector('[role="feed"]')).toBeNull();
 

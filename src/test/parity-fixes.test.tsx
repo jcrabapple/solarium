@@ -156,7 +156,6 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
   });
 
   it('supports Report modal, Follow Requests, Filters v2, Moderation lists, Scheduled posts, Profile editing, and clean Settings', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup();
     render(<App />);
 
@@ -224,6 +223,8 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     const schedModal = await screen.findByRole('dialog', { name: /Scheduled Posts/i });
     expect(await within(schedModal).findByText('Future Solarium post')).toBeInTheDocument();
     await user.click(within(schedModal).getByRole('button', { name: /Cancel post/i }));
+    const confirmDialog = await screen.findByRole('alertdialog', { name: /Cancel scheduled post\?/i });
+    await user.click(within(confirmDialog).getByRole('button', { name: /Delete scheduled post/i }));
     await waitFor(() => {
       expect(within(schedModal).queryByText('Future Solarium post')).not.toBeInTheDocument();
     });
@@ -265,7 +266,5 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     await user.type(screen.getByLabelText(/Domain to block/i), 'bad.example');
     await user.click(screen.getByRole('button', { name: /^Block domain$/i }));
     expect(await screen.findByText('bad.example')).toBeInTheDocument();
-
-    confirmSpy.mockRestore();
   });
 });
