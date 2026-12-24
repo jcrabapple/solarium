@@ -18,7 +18,7 @@ export const ListsView: React.FC = () => {
     capabilities,
     navigate,
     openInspector,
-    refreshSidebarData,
+    refreshLists,
     announce,
     confirm,
   } = useApp();
@@ -76,7 +76,7 @@ export const ListsView: React.FC = () => {
       setRepliesPolicy('list');
       setExclusive(false);
       setCreating(false);
-      await refreshSidebarData();
+      await refreshLists();
       announce(`Created list “${created.title}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to create list');
@@ -98,7 +98,7 @@ export const ListsView: React.FC = () => {
       await client.deleteList(list.id);
       if (editingListId === list.id) setEditingListId(null);
       if (membersListId === list.id) setMembersListId(null);
-      await refreshSidebarData();
+      await refreshLists();
       announce(`Deleted list “${list.title}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to delete list');
@@ -128,7 +128,7 @@ export const ListsView: React.FC = () => {
         exclusive: editExclusive,
       });
       setEditingListId(null);
-      await refreshSidebarData();
+      await refreshLists();
       announce(`Updated list “${updated.title}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to update list');

@@ -3,7 +3,13 @@ import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import type { StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
-import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/timeline';
+import {
+  buildLoadedStatusIndex,
+  buildTimelineEntriesFromPages,
+  filterVisibleQueuedStatuses,
+  isStatusInLoadedIndex,
+  matchesTimelineFilters,
+} from '../utils/timeline';
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -18,7 +24,7 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const { client, capabilities, currentAccount, prefs, timelineVersion } = useAppCore();
+  const { client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } = useAppCore();
   const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce } = useAppActions();
   const { inspector } = useAppOverlays();
 
@@ -36,8 +42,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [tagBusy, setTagBusy] = useState(false);
 
   const statuses = useMemo(() => pages.flat(), [pages]);
-  const statusesRef = useRef<Status[]>([]);
-  statusesRef.current = statuses;
+  const loadedIndex = useMemo(() => buildLoadedStatusIndex(statuses), [statuses]);
+  const loadedIndexRef = useRef(loadedIndex);
+  loadedIndexRef.current = loadedIndex;
+  const queuedIdsRef = useRef<Set<string>>(new Set());
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const filterOptsRef = useRef({
     hideBoosts: prefs.hideBoosts,
@@ -50,6 +58,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     onlyMedia: prefs.onlyMedia,
   };
 
+  const waitingForCapabilities =
+    (prefs.hideBoosts || prefs.hideReplies) && capabilitiesReady === false;
   const serverExcludeReblogs = capabilities.timelineExclusions && prefs.hideBoosts;
   const serverExcludeReplies = capabilities.timelineExclusions && prefs.hideReplies;
 
@@ -79,6 +89,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           return fresh.length > 0 ? [...prev, fresh] : prev;
         });
         if (!maxId) {
+          queuedIdsRef.current.clear();
           setQueuedNew([]);
           setKbdSelectedId(null);
         }
@@ -108,16 +119,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     if (identityChanged) {
       setPages([]);
       setNextMaxId(null);
+      queuedIdsRef.current.clear();
       setQueuedNew([]);
       setKbdSelectedId(null);
       setError(null);
       lastFailedMaxIdRef.current = undefined;
     }
+    if (waitingForCapabilities) {
+      if (client) setLoading(true);
+      return () => {
+        requestSeqRef.current += 1;
+      };
+    }
     void load();
     return () => {
       requestSeqRef.current += 1;
     };
-  }, [client, kind, listId, tag, load, timelineVersion]);
+  }, [client, kind, listId, tag, load, timelineVersion, waitingForCapabilities]);
 
   // Load follow state when viewing a #hashtag timeline
   useEffect(() => {
@@ -160,17 +178,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       if (ev.type === 'update') {
         const incoming = ev.payload as Status;
         if (!matchesTimelineFilters(incoming, filterOptsRef.current)) return;
-        const alreadyLoaded = statusesRef.current.some(
-          (s) => s.id === incoming.id || (incoming.reblog && (s.id === incoming.reblog.id || s.reblog?.id === incoming.reblog.id)),
-        );
-        if (alreadyLoaded) return;
+        if (isStatusInLoadedIndex(incoming, loadedIndexRef.current)) return;
         if (prefs.newPostsBehavior === 'auto') {
           setPages((prev) => {
             if (prev.length === 0) return [[incoming]];
             return [[incoming, ...prev[0]], ...prev.slice(1)];
           });
         } else {
-          setQueuedNew((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]));
+          if (queuedIdsRef.current.has(incoming.id)) return;
+          queuedIdsRef.current.add(incoming.id);
+          setQueuedNew((prev) => [incoming, ...prev]);
         }
       } else if (ev.type === 'status.update') {
         const edited = ev.payload as Status;
@@ -183,12 +200,19 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         );
       } else if (ev.type === 'delete') {
         const deletedId = String(ev.payload);
-        setPages((prev) =>
-          prev
-            .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
-            .filter((page) => page.length > 0),
-        );
-        setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
+        setPages((prev) => {
+          let changed = false;
+          const next: Status[][] = [];
+          for (const page of prev) {
+            const filtered = page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId);
+            if (filtered.length !== page.length) changed = true;
+            if (filtered.length > 0) next.push(filtered);
+          }
+          return changed ? next : prev;
+        });
+        if (queuedIdsRef.current.delete(deletedId)) {
+          setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
+        }
       }
     };
 
@@ -346,15 +370,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
   const visibleQueued = useMemo(
     () =>
-      queuedNew.filter((incoming) => {
-        if (!matchesTimelineFilters(incoming, prefs)) return false;
-        return !statuses.some(
-          (s) =>
-            s.id === incoming.id ||
-            (incoming.reblog && (s.id === incoming.reblog.id || s.reblog?.id === incoming.reblog.id)),
-        );
+      filterVisibleQueuedStatuses(queuedNew, loadedIndex, {
+        hideBoosts: prefs.hideBoosts,
+        hideReplies: prefs.hideReplies,
+        onlyMedia: prefs.onlyMedia,
       }),
-    [queuedNew, statuses, prefs],
+    [queuedNew, loadedIndex, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia],
   );
 
   const queuedOnlyBoosts =
@@ -362,6 +383,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
   const flushQueued = () => {
     if (visibleQueued.length === 0) {
+      queuedIdsRef.current.clear();
       setQueuedNew([]);
       return;
     }
@@ -374,6 +396,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       if (prev.length === 0) return [fresh];
       return [[...fresh, ...prev[0]], ...prev.slice(1)];
     });
+    queuedIdsRef.current.clear();
     setQueuedNew([]);
     if (onlyBoosts && prefs.groupBoosts) {
       announce(

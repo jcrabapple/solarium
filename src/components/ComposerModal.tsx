@@ -101,6 +101,7 @@ export const ComposerModal: React.FC = () => {
     currentAccount,
     serverPreferences,
     customEmojis,
+    ensureCustomEmojis,
     prefs,
     composer,
     draftCount,
@@ -157,6 +158,7 @@ export const ComposerModal: React.FC = () => {
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiQuery, setEmojiQuery] = useState('');
+  const [loadingEmojis, setLoadingEmojis] = useState(false);
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [expiredMediaIds, setExpiredMediaIds] = useState<Set<string>>(new Set());
@@ -700,6 +702,18 @@ export const ComposerModal: React.FC = () => {
       }
     };
   }, [composer.open, isEditing, activeSessionId, hasDraftContent, buildDraftPayload]);
+
+  useEffect(() => {
+    if (!composer.open || !emojiOpen) return;
+    let cancelled = false;
+    setLoadingEmojis(true);
+    void ensureCustomEmojis?.().finally(() => {
+      if (!cancelled) setLoadingEmojis(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [composer.open, emojiOpen, ensureCustomEmojis]);
 
   const visibleEmojis = useMemo(() => {
     const pickerList = customEmojis.filter((e) => e.visible_in_picker !== false);
@@ -1669,9 +1683,11 @@ export const ComposerModal: React.FC = () => {
                   <div className="emoji-picker-scroll">
                     {visibleEmojis.length === 0 ? (
                       <div style={{ padding: 12, textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {customEmojis.length === 0
-                          ? 'This server has no custom emojis in its picker.'
-                          : 'No matching custom emojis.'}
+                        {loadingEmojis && customEmojis.length === 0
+                          ? 'Loading server emojis…'
+                          : customEmojis.length === 0
+                            ? 'This server has no custom emojis in its picker.'
+                            : 'No matching custom emojis.'}
                       </div>
                     ) : (
                       visibleEmojis.map(([category, items]) => (
