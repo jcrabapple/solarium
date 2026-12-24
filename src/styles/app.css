@@ -1961,6 +1961,43 @@ button {
   margin-top: 6px;
 }
 
+.composer-card {
+  position: relative;
+}
+
+.composer-card.is-drag-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-lg);
+}
+
+.composer-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent);
+  backdrop-filter: blur(2px);
+}
+
+.composer-drop-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 0.94rem;
+  box-shadow: var(--shadow-md);
+}
+
 .auth-modal-wrap {
   width: 100%;
   max-width: 520px;

@@ -53,6 +53,38 @@ function focusToCssPercent(focus: { x: number; y: number } | null): { left: numb
   };
 }
 
+function isSupportedMediaFile(file: File): boolean {
+  const type = file.type.toLowerCase();
+  return type.startsWith('image/') || type.startsWith('video/') || type.startsWith('audio/');
+}
+
+function extractClipboardMediaFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const mediaFiles: File[] = [];
+  if (clipboardData.items && clipboardData.items.length > 0) {
+    for (const item of Array.from(clipboardData.items)) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file && isSupportedMediaFile(file)) {
+        mediaFiles.push(file);
+      }
+    }
+  }
+  if (mediaFiles.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+    for (const file of Array.from(clipboardData.files)) {
+      if (isSupportedMediaFile(file)) {
+        mediaFiles.push(file);
+      }
+    }
+  }
+  return mediaFiles;
+}
+
+function hasDraggedFiles(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer?.types) return false;
+  return Array.from(dataTransfer.types).includes('Files');
+}
+
 export const ComposerModal: React.FC = () => {
   const {
     client,
@@ -116,7 +148,9 @@ export const ComposerModal: React.FC = () => {
   const [emojiQuery, setEmojiQuery] = useState('');
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
+  const [isDragActive, setIsDragActive] = useState(false);
   const draggingFocusRef = useRef(false);
+  const dragDepthRef = useRef(0);
 
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
@@ -208,7 +242,11 @@ export const ComposerModal: React.FC = () => {
   }, [composer.open]);
 
   useEffect(() => {
-    if (!composer.open) return;
+    if (!composer.open) {
+      dragDepthRef.current = 0;
+      setIsDragActive(false);
+      return;
+    }
     let cancelled = false;
 
     if (composer.editStatus) {
@@ -383,12 +421,29 @@ export const ComposerModal: React.FC = () => {
   const missingAltMedia = media.filter((m) => !m.description.trim());
   const missingAlt = prefs.requireAltReminder && missingAltMedia.length > 0;
 
-  const handleUploadFiles = async (files: FileList | null) => {
+  const handleUploadFiles = async (files: FileList | File[] | null) => {
     if (!files || !client) return;
+    const fileList = Array.from(files);
+    if (fileList.length === 0 || uploading) return;
+    const supportedFiles = fileList.filter(isSupportedMediaFile);
+    if (supportedFiles.length === 0) {
+      announce('Only image, video, and audio files can be attached.');
+      return;
+    }
+    if (showPoll) {
+      announce('Remove the poll before attaching media.');
+      return;
+    }
+    const remainingSlots = capabilities.maxMediaAttachments - media.length;
+    if (remainingSlots <= 0) {
+      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
+      return;
+    }
+    const filesToUpload = supportedFiles.slice(0, remainingSlots);
     setUploading(true);
     try {
       const next: DraftMedia[] = [];
-      for (const file of Array.from(files).slice(0, capabilities.maxMediaAttachments - media.length)) {
+      for (const file of filesToUpload) {
         const uploaded: MediaAttachment = await client.uploadMedia(file);
         next.push({
           id: uploaded.id,
@@ -399,11 +454,56 @@ export const ComposerModal: React.FC = () => {
         });
       }
       setMedia((prev) => [...prev, ...next]);
+      if (supportedFiles.length > remainingSlots) {
+        announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
+      }
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Media upload failed');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const mediaFiles = extractClipboardMediaFiles(e.clipboardData);
+    if (mediaFiles.length === 0) return;
+    e.preventDefault();
+    void handleUploadFiles(mediaFiles);
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragActive(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!isDragActive) setIsDragActive(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e.dataTransfer) && dragDepthRef.current === 0) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragActive(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const droppedFiles = e.dataTransfer?.files;
+    const isFileDrop = hasDraggedFiles(e.dataTransfer) || Boolean(droppedFiles && droppedFiles.length > 0);
+    dragDepthRef.current = 0;
+    setIsDragActive(false);
+    if (!isFileDrop) return;
+    e.preventDefault();
+    if (droppedFiles && droppedFiles.length > 0) {
+      void handleUploadFiles(droppedFiles);
     }
   };
 
@@ -543,10 +643,23 @@ export const ComposerModal: React.FC = () => {
     >
       <div
         ref={cardRef}
-        className="modal-card composer-card"
+        className={`modal-card composer-card${isDragActive ? ' is-drag-active' : ''}`}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
+        onPaste={handlePaste}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
+        {isDragActive && (
+          <div className="composer-drop-overlay" aria-hidden="true">
+            <div className="composer-drop-banner">
+              <ImageIcon size={22} aria-hidden="true" />
+              <span>Drop media files to attach</span>
+            </div>
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
