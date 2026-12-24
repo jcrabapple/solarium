@@ -621,6 +621,64 @@ button {
   font-weight: 600;
 }
 
+.rail-about-footer {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 4px;
+}
+
+.rail-about-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.rail-about-trigger:hover,
+.rail-about-trigger[aria-current='page'] {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+.diag-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-2, var(--bg-canvas));
+  font-size: 0.84rem;
+}
+
+.diag-row dt {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.diag-row dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+}
+
 /* Common Buttons & Inputs */
 .btn {
   display: inline-flex;

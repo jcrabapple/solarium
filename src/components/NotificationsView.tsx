@@ -196,7 +196,7 @@ export const NotificationsView: React.FC = () => {
         <div>
           <h1 className="center-header-title">Notifications</h1>
           <div className="center-header-subtitle">
-            {capabilities.groupedNotifications ? 'Grouped Notifications v2' : 'Standard Notifications'}
+            {capabilities.groupedNotifications ? 'Grouped notifications' : 'All notifications'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -392,7 +392,7 @@ export const NotificationsView: React.FC = () => {
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
               <Shield size={18} color="var(--accent-text)" aria-hidden="true" />
-              Notification Filtering Policy (/api/v2/notifications/policy)
+              Notification Filtering Policy
             </div>
             {policy ? (
               (
