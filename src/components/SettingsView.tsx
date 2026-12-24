@@ -55,6 +55,7 @@ export const SettingsView: React.FC = () => {
     setEditProfileOpen,
     setScheduledModalOpen,
     announce,
+    confirm,
   } = useApp();
 
   const [tab, setTab] = useState<SettingsTab>(
@@ -700,8 +701,14 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   className="btn btn-ghost btn-sm"
                   style={{ color: 'var(--danger-color)', marginLeft: 'auto' }}
-                  onClick={() => {
-                    if (!window.confirm('Reset all Solarium preferences to defaults?')) return;
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: 'Reset all preferences?',
+                      description: 'All Solarium appearance, timeline, and accessibility preferences will be restored to their defaults.',
+                      confirmLabel: 'Reset preferences',
+                      tone: 'danger',
+                    });
+                    if (!confirmed) return;
                     resetPrefs();
                     announce('Preferences reset to defaults');
                   }}

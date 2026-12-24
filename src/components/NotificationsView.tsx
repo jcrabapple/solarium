@@ -67,7 +67,7 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 }
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce } = useApp();
+  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce, confirm } = useApp();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
@@ -215,7 +215,13 @@ export const NotificationsView: React.FC = () => {
             className="btn btn-sm"
             onClick={async () => {
               if (!client) return;
-              if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
+              const confirmed = await confirm({
+                title: 'Clear all notifications?',
+                description: 'This will permanently clear your notification history and cannot be undone.',
+                confirmLabel: 'Clear notifications',
+                tone: 'danger',
+              });
+              if (!confirmed) return;
               try {
                 await client.clearNotifications();
                 notifState.retry();

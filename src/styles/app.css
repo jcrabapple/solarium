@@ -716,6 +716,15 @@ button {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
+.btn-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-bg-hover);
+  border-color: var(--danger-bg-hover);
+}
 .btn-ghost {
   border-color: transparent;
   background: transparent;
@@ -1895,6 +1904,61 @@ button {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
   padding: 20px;
+}
+
+.modal-backdrop.confirm-dialog-backdrop {
+  z-index: 300;
+}
+
+.modal-card.confirm-dialog-card {
+  max-width: 440px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.confirm-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.confirm-dialog-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--badge-bg);
+  color: var(--accent-text);
+}
+
+.confirm-dialog-icon.is-danger {
+  color: var(--danger-color);
+}
+
+.confirm-dialog-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.confirm-dialog-description {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .auth-modal-wrap {

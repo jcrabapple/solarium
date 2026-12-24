@@ -62,11 +62,13 @@ export const ComposerModal: React.FC = () => {
     customEmojis,
     prefs,
     composer,
+    confirmDialog,
     closeComposer,
     setScheduledModalOpen,
     bumpTimeline,
     notifyReplyCreated,
     announce,
+    confirm,
   } = useApp();
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -132,31 +134,39 @@ export const ComposerModal: React.FC = () => {
     return textChanged || spoilerChanged || mediaAdded || pollFilled;
   }, [text, spoilerText, media.length, showPoll, pollOptions]);
 
-  const attemptClose = useCallback(() => {
-    if (submitting) return;
+  const attemptClose = useCallback(async () => {
+    if (submitting || confirmDialog) return;
     if (hasUnsavedDraft()) {
-      if (!window.confirm('Discard your unsaved draft?')) return;
+      const confirmed = await confirm({
+        title: 'Discard unsaved draft?',
+        description: 'Your unsaved text, media, or poll changes will be lost.',
+        confirmLabel: 'Discard draft',
+        cancelLabel: 'Keep editing',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
     }
     closeComposer();
-  }, [submitting, hasUnsavedDraft, closeComposer]);
+  }, [submitting, confirmDialog, hasUnsavedDraft, confirm, closeComposer]);
 
   // Handle Escape inside ComposerModal so unsaved draft protection always runs
   useEffect(() => {
     if (!composer.open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
         if (emojiOpen) {
           setEmojiOpen(false);
           return;
         }
-        attemptClose();
+        void attemptClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, emojiOpen, attemptClose]);
+  }, [composer.open, confirmDialog, emojiOpen, attemptClose]);
 
   useEffect(() => {
     if (!emojiOpen) return;

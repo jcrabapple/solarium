@@ -226,6 +226,12 @@ function setupAppMocks(
   };
   const shared = {
     client,
+    activeSession: {
+      id: 'oauth:example.social:me',
+      instance: 'example.social',
+      accessToken: 'tok',
+      mode: 'oauth' as const,
+    },
     capabilities: detectCapabilities({
       domain: 'example.social',
       title: 'Example',
@@ -261,6 +267,9 @@ function setupAppMocks(
     markNotificationsRead,
     setUnreadMessagesCount,
     announce,
+    confirm: vi.fn().mockResolvedValue(true),
+    confirmDialog: null,
+    resolveConfirm: vi.fn(),
   };
 
   mockUseApp.mockReturnValue(shared);
@@ -528,7 +537,6 @@ describe('Inline error states and retry flows across all seven primary views', (
 
   it('NotificationsView shows retryable ViewErrorState on load failure and catches clear/accept/dismiss rejections', async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     const requester = makeAccount('req-acc', 'samira', 'Samira Osei');
     const notifRequest: NotificationRequest = {
