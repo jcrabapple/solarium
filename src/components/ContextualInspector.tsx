@@ -112,7 +112,7 @@ export const ContextualInspector: React.FC = () => {
     openInspector,
     openComposer,
     openReportModal,
-    refreshSidebarData,
+    refreshCollections,
     timelineVersion,
     bumpTimeline,
     notifyReplyCreated,
@@ -1707,7 +1707,7 @@ export const ContextualInspector: React.FC = () => {
           const reloadCollection = async () => {
             const refreshed = await client!.getCollection(col.id);
             setCollectionDetail(refreshed);
-            await refreshSidebarData();
+            await refreshCollections();
           };
 
           return (

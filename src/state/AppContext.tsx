@@ -224,6 +224,7 @@ export interface AppCoreContextValue {
   client: IMastodonClient | null;
   instanceInfo: InstanceV2 | null;
   capabilities: MastodonCapabilities;
+  capabilitiesReady: boolean;
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
   lists: List[];
@@ -256,6 +257,9 @@ export interface AppActionsContextValue {
   notifyReplyCreated: (reply: Status, inReplyToId: string) => void;
   subscribeReplyCreated: (listener: (ev: ReplyCreatedEvent) => void) => () => void;
   refreshSidebarData: () => Promise<void>;
+  refreshLists: () => Promise<void>;
+  refreshCollections: () => Promise<void>;
+  ensureCustomEmojis: () => Promise<CustomEmoji[]>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
@@ -394,8 +398,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
-  const [instanceInfo, setInstanceInfo] = useState<InstanceV2 | null>(null);
-  const [currentAccount, setCurrentAccount] = useState<CredentialAccount | null>(null);
+  const [instanceState, setInstanceState] = useState<{
+    sessionId: string | null;
+    info: InstanceV2 | null;
+    settled: boolean;
+  }>(() => {
+    const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, [], LEGACY_SESSIONS_KEY);
+    const storedActiveId =
+      localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
+    const initial = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
+    return {
+      sessionId: initial?.id ?? null,
+      info: initial?.instanceInfo ?? null,
+      settled: Boolean(initial?.instanceInfo),
+    };
+  });
+  const [accountState, setAccountState] = useState<{
+    sessionId: string | null;
+    account: CredentialAccount | null;
+  }>(() => {
+    const storedSessions = loadStoredJson<AuthSession[]>(SESSIONS_KEY, [], LEGACY_SESSIONS_KEY);
+    const storedActiveId =
+      localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
+    const initial = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
+    return {
+      sessionId: initial?.id ?? null,
+      account: initial?.account ?? null,
+    };
+  });
   const [serverPreferences, setServerPreferences] = useState<UserAccountPreferences | null>(null);
   const [lists, setLists] = useState<List[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -410,6 +440,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [demoClient, setDemoClient] = useState<IMastodonClient | null>(null);
   const demoClientRef = useRef<IMastodonClient | null>(null);
+  const sessionGenRef = useRef(0);
+  const refreshGenRef = useRef(0);
+  const warmedMentionSessionRef = useRef<string | null>(null);
+  const customEmojiCacheRef = useRef<Map<string, CustomEmoji[]>>(new Map());
+  const customEmojiInFlightRef = useRef<Map<string, Promise<CustomEmoji[]>>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
@@ -450,11 +485,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null,
     [sessions, activeSessionId],
   );
+  const activeSessionRef = useRef<AuthSession | null>(activeSession);
+  activeSessionRef.current = activeSession;
 
   const sessionKey = activeSession?.id ?? null;
   const sessionMode = activeSession?.mode ?? null;
   const sessionInstance = activeSession?.instance ?? null;
   const sessionToken = activeSession?.accessToken ?? null;
+
+  const instanceInfo =
+    instanceState.sessionId === sessionKey
+      ? instanceState.info
+      : (activeSession?.instanceInfo ?? null);
+  const capabilitiesReady =
+    instanceState.sessionId === sessionKey
+      ? instanceState.settled
+      : Boolean(activeSession?.instanceInfo);
+  const currentAccount =
+    accountState.sessionId === sessionKey
+      ? accountState.account
+      : (activeSession?.account ?? null);
+  const currentAccountRef = useRef<CredentialAccount | null>(currentAccount);
+  currentAccountRef.current = currentAccount;
 
   useEffect(() => {
     if (!sessionInstance) {
@@ -508,6 +560,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
+  const capabilitiesRef = useRef<MastodonCapabilities>(capabilities);
+  capabilitiesRef.current = capabilities;
 
   // Apply theme, accent, font scale, reduced motion to document root + listen to OS theme & motion changes
   useEffect(() => {
@@ -661,45 +715,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [sessionKey, sessionMode]);
 
   const refreshSidebarData = useCallback(async () => {
+    const sessionGen = sessionGenRef.current;
+    const refreshGen = ++refreshGenRef.current;
+    const isStale = () =>
+      sessionGenRef.current !== sessionGen || refreshGenRef.current !== refreshGen;
+
     if (!client || !sessionKey) {
-      setInstanceInfo(null);
-      setCurrentAccount(null);
+      setInstanceState({ sessionId: null, info: null, settled: false });
+      setAccountState({ sessionId: null, account: null });
       setServerPreferences(null);
       setLists([]);
       setCollections([]);
       setCustomEmojis([]);
+      setMentionDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
+      warmedMentionSessionRef.current = null;
       return;
     }
-    try {
-      const [info, emojis] = await Promise.all([
-        client.getInstance(),
-        client.getCustomEmojis().catch(() => []),
-      ]);
-      setInstanceInfo(info);
-      setCustomEmojis(emojis);
-      const caps = detectCapabilities(info);
 
-      if (client.isAuthenticated) {
-        const [acc, serverPrefs, userLists, groupedNotifs, serverMarker, convs] = await Promise.all([
-          client.verifyCredentials(true).catch(() => null),
-          client.getPreferences().catch(() => null),
-          client.getLists().catch(() => []),
-          client.getGroupedNotifications({ limit: 20 }).catch(() => null),
-          client.getNotificationMarker().catch(() => null),
-          client.getConversations({ limit: 25 }).catch(() => ({ items: [], nextMaxId: null })),
-        ]);
-        const userCols =
-          acc && caps.collections
-            ? await client.getCollections(acc.id).catch(() => [])
-            : [];
-        setCurrentAccount(acc);
-        setServerPreferences(serverPrefs);
-        setLists(userLists);
-        setCollections(userCols);
-        setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
+    const seededInfo = activeSessionRef.current?.instanceInfo ?? null;
+    const instancePromise = client
+      .getInstance()
+      .then((info) => {
+        if (isStale()) return null;
+        setInstanceState({ sessionId: sessionKey, info, settled: true });
+        return info;
+      })
+      .catch((err) => {
+        if (isStale()) return null;
+        setInstanceState((prev) => ({
+          sessionId: sessionKey,
+          info: prev.sessionId === sessionKey ? prev.info : seededInfo,
+          settled: true,
+        }));
+        announce(err instanceof Error ? err.message : 'Failed to connect to server');
+        return null;
+      });
 
+    if (!client.isAuthenticated) {
+      setAccountState({ sessionId: sessionKey, account: null });
+      setServerPreferences(null);
+      setLists([]);
+      setCollections([]);
+      setMentionDirectory([]);
+      setUnreadNotifCount(0);
+      setUnreadMessagesCount(0);
+      warmedMentionSessionRef.current = null;
+      const info = await instancePromise;
+      if (!isStale() && info) {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === sessionKey ? { ...s, instanceInfo: info } : s)),
+        );
+      }
+      return;
+    }
+
+    const shouldWarmMentions = warmedMentionSessionRef.current !== sessionKey;
+
+    const accountPromise = client
+      .verifyCredentials(true)
+      .catch(() => null)
+      .then((acc) => {
+        if (!isStale()) {
+          setAccountState({ sessionId: sessionKey, account: acc });
+        }
+        return acc;
+      });
+
+    const prefsPromise = client
+      .getPreferences()
+      .catch(() => null)
+      .then((serverPrefs) => {
+        if (!isStale()) setServerPreferences(serverPrefs);
+        return serverPrefs;
+      });
+
+    const listsPromise = client
+      .getLists()
+      .catch(() => [])
+      .then((userLists) => {
+        if (!isStale()) setLists(userLists);
+        return userLists;
+      });
+
+    const groupedNotifsPromise = client.getGroupedNotifications({ limit: 20 }).catch(() => null);
+    const serverMarkerPromise = client.getNotificationMarker().catch(() => null);
+
+    const unreadNotifsPromise = Promise.all([groupedNotifsPromise, serverMarkerPromise]).then(
+      ([groupedNotifs, serverMarker]) => {
+        if (isStale()) return;
         const localMarker =
           localStorage.getItem(notifReadStorageKey(sessionKey)) ??
           localStorage.getItem(legacyNotifReadStorageKey(sessionKey));
@@ -711,54 +816,175 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const groups = groupedNotifs?.notification_groups ?? [];
         setUnreadNotifCount(countUnreadGroups(groups, effectiveMarker));
+      },
+    );
 
+    const convsPromise = client
+      .getConversations({ limit: 25 })
+      .catch(() => ({ items: [], nextMaxId: null }))
+      .then((convs) => {
+        if (!isStale()) {
+          setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
+        }
+        return convs;
+      });
+
+    const collectionsPromise = Promise.all([accountPromise, instancePromise]).then(
+      async ([acc, info]) => {
+        if (isStale()) return;
+        const effectiveInfo = info ?? seededInfo;
         if (acc) {
           setSessions((prev) =>
             prev.map((s) =>
-              s.id === sessionKey ? { ...s, account: acc, instanceInfo: info } : s,
+              s.id === sessionKey
+                ? { ...s, account: acc, instanceInfo: effectiveInfo ?? s.instanceInfo }
+                : s,
             ),
           );
-
-          // Warm the local @mention directory once in the background (following + followers + recent notif actors)
-          void Promise.all([
-            client.getFollowing(acc.id, 80).catch(() => []),
-            client.getFollowers(acc.id, 80).catch(() => []),
-          ]).then(([followingList, followersList]) => {
-            const byId = new Map<string, MentionCandidate>();
-            for (const a of followingList) {
-              if (a.id === acc.id) continue;
-              byId.set(a.id, { account: a, following: true, followedBy: false });
-            }
-            for (const a of followersList) {
-              if (a.id === acc.id) continue;
-              const prev = byId.get(a.id);
-              if (prev) prev.followedBy = true;
-              else byId.set(a.id, { account: a, following: false, followedBy: true });
-            }
-            for (const a of groupedNotifs?.accounts ?? []) {
-              if (a.id === acc.id || byId.has(a.id)) continue;
-              byId.set(a.id, { account: a, following: false, followedBy: false });
-            }
-            setMentionDirectory(Array.from(byId.values()));
-          });
+        } else if (info) {
+          setSessions((prev) =>
+            prev.map((s) => (s.id === sessionKey ? { ...s, instanceInfo: info } : s)),
+          );
         }
-      } else {
-        setCurrentAccount(null);
-        setServerPreferences(null);
-        setLists([]);
-        setCollections([]);
-        setMentionDirectory([]);
-        setUnreadNotifCount(0);
-        setUnreadMessagesCount(0);
-      }
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to connect to server');
+        const caps = detectCapabilities(effectiveInfo);
+        if (!acc || !caps.collections) {
+          setCollections([]);
+          return;
+        }
+        const userCols = await client.getCollections(acc.id).catch(() => []);
+        if (isStale()) return;
+        setCollections(userCols);
+      },
+    );
+
+    if (shouldWarmMentions) {
+      void accountPromise.then((acc) => {
+        if (isStale() || !acc) return;
+        warmedMentionSessionRef.current = sessionKey;
+        // Warm the local @mention directory once in the background (following + followers + recent notif actors)
+        void Promise.all([
+          client.getFollowing(acc.id, 80).catch(() => []),
+          client.getFollowers(acc.id, 80).catch(() => []),
+          groupedNotifsPromise,
+        ]).then(([followingList, followersList, groupedNotifs]) => {
+          if (sessionGenRef.current !== sessionGen) return;
+          const byId = new Map<string, MentionCandidate>();
+          for (const a of followingList) {
+            if (a.id === acc.id) continue;
+            byId.set(a.id, { account: a, following: true, followedBy: false });
+          }
+          for (const a of followersList) {
+            if (a.id === acc.id) continue;
+            const prev = byId.get(a.id);
+            if (prev) prev.followedBy = true;
+            else byId.set(a.id, { account: a, following: false, followedBy: true });
+          }
+          for (const a of groupedNotifs?.accounts ?? []) {
+            if (a.id === acc.id || byId.has(a.id)) continue;
+            byId.set(a.id, { account: a, following: false, followedBy: false });
+          }
+          setMentionDirectory(Array.from(byId.values()));
+        });
+      });
     }
+
+    await Promise.all([
+      instancePromise,
+      accountPromise,
+      prefsPromise,
+      listsPromise,
+      unreadNotifsPromise,
+      convsPromise,
+      collectionsPromise,
+    ]);
   }, [client, sessionKey, announce]);
 
+  const refreshLists = useCallback(async () => {
+    if (!client || !sessionKey || !client.isAuthenticated) {
+      setLists([]);
+      return;
+    }
+    const sessionGen = sessionGenRef.current;
+    try {
+      const userLists = await client.getLists();
+      if (sessionGenRef.current !== sessionGen) return;
+      setLists(userLists);
+    } catch {
+      // Preserve current lists on transient refresh failure
+    }
+  }, [client, sessionKey]);
+
+  const refreshCollections = useCallback(async () => {
+    if (!client || !sessionKey || !client.isAuthenticated) {
+      setCollections([]);
+      return;
+    }
+    const accId = currentAccountRef.current?.id ?? activeSessionRef.current?.account?.id ?? null;
+    if (!accId || !capabilitiesRef.current.collections) {
+      setCollections([]);
+      return;
+    }
+    const sessionGen = sessionGenRef.current;
+    try {
+      const userCols = await client.getCollections(accId);
+      if (sessionGenRef.current !== sessionGen) return;
+      setCollections(userCols);
+    } catch {
+      // Preserve current collections on transient refresh failure
+    }
+  }, [client, sessionKey]);
+
+  const ensureCustomEmojis = useCallback(async (): Promise<CustomEmoji[]> => {
+    if (!client || !sessionInstance) {
+      return [];
+    }
+    const host = sessionInstance;
+    const cached = customEmojiCacheRef.current.get(host);
+    if (cached) {
+      setCustomEmojis(cached);
+      return cached;
+    }
+    const existing = customEmojiInFlightRef.current.get(host);
+    if (existing) {
+      return existing;
+    }
+    const sessionGen = sessionGenRef.current;
+    const req = client
+      .getCustomEmojis()
+      .then((emojis) => {
+        customEmojiCacheRef.current.set(host, emojis);
+        customEmojiInFlightRef.current.delete(host);
+        if (sessionGenRef.current === sessionGen) {
+          setCustomEmojis(emojis);
+        }
+        return emojis;
+      })
+      .catch(() => {
+        customEmojiInFlightRef.current.delete(host);
+        return [] as CustomEmoji[];
+      });
+    customEmojiInFlightRef.current.set(host, req);
+    return req;
+  }, [client, sessionInstance]);
+
   useEffect(() => {
+    setServerPreferences(null);
+    setLists([]);
+    setCollections([]);
+    setMentionDirectory([]);
+    setUnreadNotifCount(0);
+    setUnreadMessagesCount(0);
+    setCustomEmojis(
+      sessionInstance ? (customEmojiCacheRef.current.get(sessionInstance) ?? []) : [],
+    );
+    if (warmedMentionSessionRef.current !== sessionKey) {
+      warmedMentionSessionRef.current = null;
+    }
     void refreshSidebarData();
-  }, [refreshSidebarData]);
+    return () => {
+      sessionGenRef.current += 1;
+    };
+  }, [refreshSidebarData, sessionKey, sessionInstance]);
 
   // Handle OAuth callback query params (?code=...&state=...)
   useEffect(() => {
@@ -915,7 +1141,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncCurrentAccount = useCallback(
     (acc: CredentialAccount) => {
-      setCurrentAccount(acc);
+      setAccountState({ sessionId: sessionKey, account: acc });
       if (sessionKey) {
         setSessions((prev) =>
           prev.map((s) => (s.id === sessionKey ? { ...s, account: acc } : s)),
@@ -1168,6 +1394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       client,
       instanceInfo,
       capabilities,
+      capabilitiesReady,
       currentAccount,
       serverPreferences,
       lists,
@@ -1186,6 +1413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       client,
       instanceInfo,
       capabilities,
+      capabilitiesReady,
       currentAccount,
       serverPreferences,
       lists,
@@ -1220,6 +1448,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifyReplyCreated,
       subscribeReplyCreated,
       refreshSidebarData,
+      refreshLists,
+      refreshCollections,
+      ensureCustomEmojis,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -1262,6 +1493,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifyReplyCreated,
       subscribeReplyCreated,
       refreshSidebarData,
+      refreshLists,
+      refreshCollections,
+      ensureCustomEmojis,
       subscribeUserStream,
       openLightbox,
       closeLightbox,

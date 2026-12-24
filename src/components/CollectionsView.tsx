@@ -8,7 +8,7 @@ interface CollectionsViewProps {
 }
 
 export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
-  const { client, currentAccount, capabilities, openInspector, refreshSidebarData, announce, confirm } =
+  const { client, currentAccount, capabilities, openInspector, refreshCollections, announce, confirm } =
     useApp();
   const [items, setItems] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +64,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       setTagName('');
       setLanguage('');
       setCreating(false);
-      await refreshSidebarData();
+      await refreshCollections();
       announce(`Created collection “${created.name}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to create collection');
@@ -97,7 +97,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       });
       setItems((prev) => prev.map((c) => (c.id === colId ? updated : c)));
       setEditingId(null);
-      await refreshSidebarData();
+      await refreshCollections();
       announce(`Updated collection “${updated.name}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to update collection');
@@ -280,7 +280,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
                       try {
                         await client?.deleteCollection(col.id);
                         setItems((prev) => prev.filter((c) => c.id !== col.id));
-                        await refreshSidebarData();
+                        await refreshCollections();
                         announce(`Deleted collection “${col.name}”`);
                       } catch (err) {
                         announce(err instanceof Error ? err.message : 'Failed to delete collection');
