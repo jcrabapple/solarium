@@ -2323,26 +2323,63 @@ export class DemoMastodonClient implements IMastodonClient {
     col.item_count = col.items.length;
   }
 
-  async search(q: string): Promise<SearchResult> {
+  async search(
+    q: string,
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
+  ): Promise<SearchResult> {
     const needle = q.trim().toLowerCase().replace(/^#/, '');
     if (!needle) return { accounts: [], statuses: [], hashtags: [] };
-    const accounts = Object.values(ACCOUNTS).filter(
-      (a) =>
-        a.display_name.toLowerCase().includes(needle) ||
-        a.acct.toLowerCase().includes(needle) ||
-        a.note.toLowerCase().includes(needle),
-    );
-    const statuses = Array.from(this.data.allById.values()).filter(
-      (s) =>
-        !s.reblog &&
-        (s.content.toLowerCase().includes(needle) ||
-          s.spoiler_text.toLowerCase().includes(needle) ||
-          s.account.display_name.toLowerCase().includes(needle)),
-    );
-    const tags = (await this.getTrendingTags()).filter((t) =>
-      t.name.toLowerCase().includes(needle),
-    );
-    return { accounts, statuses, hashtags: tags };
+
+    const offset = Math.max(0, opts?.offset ?? 0);
+    const limit = Math.max(1, opts?.limit ?? 20);
+    const type = opts?.type;
+
+    const accounts =
+      !type || type === 'accounts'
+        ? Object.values(ACCOUNTS)
+            .filter(
+              (a) =>
+                a.display_name.toLowerCase().includes(needle) ||
+                a.acct.toLowerCase().includes(needle) ||
+                a.note.toLowerCase().includes(needle),
+            )
+            .slice(offset, offset + limit)
+        : [];
+
+    const statuses =
+      !type || type === 'statuses'
+        ? Array.from(this.data.allById.values())
+            .filter(
+              (s) =>
+                !s.reblog &&
+                (s.content.toLowerCase().includes(needle) ||
+                  s.spoiler_text.toLowerCase().includes(needle) ||
+                  s.account.display_name.toLowerCase().includes(needle) ||
+                  s.account.acct.toLowerCase().includes(needle)),
+            )
+            .slice(offset, offset + limit)
+        : [];
+
+    let hashtags: Tag[] = [];
+    if (!type || type === 'hashtags') {
+      const tagMap = new Map<string, Tag>();
+      for (const t of await this.getTrendingTags()) {
+        tagMap.set(t.name.toLowerCase(), t);
+      }
+      for (const s of this.data.allById.values()) {
+        for (const t of s.tags) {
+          const key = t.name.toLowerCase();
+          if (!tagMap.has(key)) {
+            tagMap.set(key, { name: t.name, url: t.url });
+          }
+        }
+      }
+      hashtags = Array.from(tagMap.values())
+        .filter((t) => t.name.toLowerCase().includes(needle))
+        .slice(offset, offset + limit);
+    }
+
+    return { accounts, statuses, hashtags };
   }
 
   async getTrendingTags(): Promise<Tag[]> {

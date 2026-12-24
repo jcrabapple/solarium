@@ -14,10 +14,12 @@ import {
 } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { AccountName, RichText } from './RichText';
 import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
 import { StatusCard } from './StatusCard';
 import { ListeningPill } from './ListeningPill';
+import { ViewErrorState } from './ViewErrorState';
 
 interface ProfileViewProps {
   accountId: string;
@@ -43,12 +45,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [tab, setTab] = useState<ProfileTab>('posts');
   const [statuses, setStatuses] = useState<Status[]>([]);
   const [pinnedStatuses, setPinnedStatuses] = useState<Status[]>([]);
-  const [tabLoading, setTabLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
-  const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const pollTimersRef = useRef<number[]>([]);
 
@@ -59,62 +60,71 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   useEffect(() => clearPollTimers, [accountId]);
 
-  useEffect(() => {
-    if (!client) return;
-    let cancelled = false;
-    setLoading(true);
-    setTab('posts');
-    void (async () => {
-      try {
-        const [acc, rels, cols, featuredIn, pinned] = await Promise.all([
-          client.getAccount(accountId),
-          client.getRelationships([accountId]),
-          capabilities.collections ? client.getCollections(accountId).catch(() => []) : Promise.resolve([]),
-          capabilities.collections ? client.getInCollections(accountId).catch(() => []) : Promise.resolve([]),
-          client.getAccountStatuses(accountId, { pinned: true }).catch(() => []),
-        ]);
-        if (cancelled) return;
+  const profileState = useAsyncViewState(
+    async () => {
+      if (!client) throw new Error('Not connected');
+      const [acc, rels, cols, featuredIn, pinned] = await Promise.all([
+        client.getAccount(accountId),
+        client.getRelationships([accountId]),
+        capabilities.collections ? client.getCollections(accountId).catch(() => []) : Promise.resolve([]),
+        capabilities.collections ? client.getInCollections(accountId).catch(() => []) : Promise.resolve([]),
+        client.getAccountStatuses(accountId, { pinned: true }).catch(() => []),
+      ]);
+      return { acc, rel: rels[0] ?? null, cols, featuredIn, pinned };
+    },
+    [client, accountId, capabilities.collections],
+    {
+      enabled: Boolean(client),
+      fallbackError: 'Unable to load profile',
+      onStart: () => {
+        setAccount(null);
+        setRel(null);
+        setCollections([]);
+        setInCollections([]);
+        setPinnedStatuses([]);
+        setLoadMoreError(null);
+        setTab('posts');
+      },
+      onSuccess: ({ acc, rel: nextRel, cols, featuredIn, pinned }) => {
         setAccount(acc);
-        setRel(rels[0] ?? null);
+        setRel(nextRel);
         setCollections(cols);
         setInCollections(featuredIn);
         setPinnedStatuses(pinned);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [client, accountId, capabilities.collections]);
+      },
+    },
+  );
 
-  useEffect(() => {
-    if (!client || tab === 'collections') return;
-    let cancelled = false;
-    setTabLoading(true);
-    void client
-      .getAccountStatuses(accountId, {
+  const tabState = useAsyncViewState(
+    async () => {
+      if (!client) throw new Error('Not connected');
+      return client.getAccountStatuses(accountId, {
         exclude_replies: tab === 'posts',
         only_media: tab === 'media',
-      })
-      .then((res) => {
-        if (cancelled) return;
+      });
+    },
+    [client, accountId, tab],
+    {
+      enabled: Boolean(client && tab !== 'collections'),
+      fallbackError: 'Unable to load posts',
+      onStart: () => {
+        setStatuses([]);
+        setHasMore(false);
+        setLoadMoreError(null);
+      },
+      onSuccess: (res) => {
         setStatuses(res);
         setHasMore(res.length >= 20);
-      })
-      .finally(() => {
-        if (!cancelled) setTabLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, accountId, tab]);
+      },
+    },
+  );
 
   const loadOlder = async () => {
     if (!client || loadingMore || statuses.length === 0) return;
     const maxId = statuses[statuses.length - 1]?.id;
     if (!maxId) return;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const more = await client.getAccountStatuses(accountId, {
         exclude_replies: tab === 'posts',
@@ -126,12 +136,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         return [...prev, ...more.filter((s) => !seen.has(s.id))];
       });
       setHasMore(more.length >= 20);
+    } catch (err) {
+      const message = extractErrorMessage(err, 'Unable to load older posts');
+      setLoadMoreError(message);
+      announce(message);
     } finally {
       setLoadingMore(false);
     }
   };
 
-  if (loading || !account) {
+  if (profileState.loading) {
+    return (
+      <div className="empty-state" role="status">
+        Loading profile…
+      </div>
+    );
+  }
+
+  if (profileState.error) {
+    return (
+      <ViewErrorState
+        message={profileState.error}
+        onRetry={profileState.retry}
+      />
+    );
+  }
+
+  if (!account) {
     return (
       <div className="empty-state" role="status">
         Loading profile…
@@ -456,10 +487,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               </>
             )}
           </div>
-        ) : tabLoading ? (
+        ) : tabState.loading ? (
           <div className="empty-state" role="status">
             Loading posts…
           </div>
+        ) : tabState.error ? (
+          <ViewErrorState
+            message={tabState.error}
+            onRetry={tabState.retry}
+          />
         ) : statuses.length === 0 && (tab !== 'posts' || pinnedStatuses.length === 0) ? (
           <div className="empty-state">No posts in this tab.</div>
         ) : (
@@ -489,6 +525,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   onStatusDelete={(id) => setStatuses((prev) => prev.filter((p) => p.id !== id))}
                 />
               ))}
+            {loadMoreError && (
+              <ViewErrorState
+                variant="banner"
+                message={loadMoreError}
+                onRetry={() => void loadOlder()}
+              />
+            )}
             {hasMore && (
               <div style={{ padding: 20, textAlign: 'center' }}>
                 <button type="button" className="btn" disabled={loadingMore} onClick={() => void loadOlder()}>

@@ -223,7 +223,10 @@ export interface IMastodonClient {
   removeCollectionItem(collectionId: string, itemId: string): Promise<void>;
   revokeCollectionItem(collectionId: string, itemId: string): Promise<void>;
 
-  search(q: string, opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number }): Promise<SearchResult>;
+  search(
+    q: string,
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
+  ): Promise<SearchResult>;
   getTrendingTags(): Promise<Tag[]>;
   getTrendingLinks(): Promise<TrendLink[]>;
   getTrendingStatuses(): Promise<Status[]>;
@@ -1536,12 +1539,13 @@ export class RestMastodonClient implements IMastodonClient {
 
   search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number },
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
   ): Promise<SearchResult> {
     const query = buildQuery({
       q,
       type: opts?.type,
       limit: opts?.limit ?? 10,
+      offset: opts?.offset && opts.offset > 0 ? opts.offset : undefined,
       resolve: this.isAuthenticated ? true : undefined,
     });
     return this.request<SearchResult>(`/api/v2/search${query}`);

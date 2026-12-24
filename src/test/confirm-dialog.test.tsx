@@ -201,14 +201,26 @@ describe('ConfirmDialog service', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
+    // Publish a post first so we can open ComposerModal in Edit Post mode (which uses ConfirmDialog)
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
-    const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
-    const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i);
-    await user.type(textarea, 'Unsaved draft text');
+    const newPostDialog = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.type(within(newPostDialog).getByPlaceholderText(/What’s on your mind/i), 'Original post to edit');
+    await user.click(within(newPostDialog).getByRole('button', { name: /^Publish$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    });
 
-    // Pressing Escape in ComposerModal opens the themed confirmation dialog
+    const moreBtns = await screen.findAllByRole('button', { name: /More post actions/i });
+    await user.click(moreBtns[0]);
+    await user.click(screen.getByRole('menuitem', { name: /^Edit post$/i }));
+
+    const composerDialog = await screen.findByRole('dialog', { name: /Edit Post/i });
+    const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i);
+    await user.type(textarea, ' updated');
+
+    // Pressing Escape in Edit Post mode opens the themed confirmation dialog
     await user.keyboard('{Escape}');
-    const confirmDialog = await screen.findByRole('alertdialog', { name: /Discard unsaved draft\?/i });
+    const confirmDialog = await screen.findByRole('alertdialog', { name: /Discard unsaved edits\?/i });
     const keepEditingBtn = within(confirmDialog).getByRole('button', { name: 'Keep editing' });
 
     await waitFor(() => {
@@ -220,18 +232,18 @@ describe('ConfirmDialog service', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
-    expect(screen.getByRole('dialog', { name: /New Post/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Edit Post/i })).toBeInTheDocument();
     expect(textarea).toHaveFocus();
 
     // Confirming discard closes both dialogs
     await user.keyboard('{Escape}');
-    const confirmAgain = await screen.findByRole('alertdialog', { name: /Discard unsaved draft\?/i });
-    await user.click(within(confirmAgain).getByRole('button', { name: 'Discard draft' }));
+    const confirmAgain = await screen.findByRole('alertdialog', { name: /Discard unsaved edits\?/i });
+    await user.click(within(confirmAgain).getByRole('button', { name: 'Discard edits' }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: /Edit Post/i })).not.toBeInTheDocument();
     });
-  });
+  }, 15_000);
 
   it('uses default tone with explicit Boost post label when confirmBeforeBoost is enabled', async () => {
     localStorage.setItem(

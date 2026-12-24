@@ -10,6 +10,7 @@ async function launchDemo(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
   });
 }
 

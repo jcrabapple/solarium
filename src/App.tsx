@@ -33,6 +33,9 @@ const ProfileView = lazy(() =>
 const ExploreView = lazy(() =>
   import('./components/ExploreView').then((m) => ({ default: m.ExploreView })),
 );
+const SearchView = lazy(() =>
+  import('./components/SearchView').then((m) => ({ default: m.SearchView })),
+);
 const ListsView = lazy(() =>
   import('./components/ListsView').then((m) => ({ default: m.ListsView })),
 );
@@ -53,6 +56,9 @@ const ReportModal = lazy(() =>
 );
 const ScheduledPostsModal = lazy(() =>
   import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
+);
+const DraftsModal = lazy(() =>
+  import('./components/DraftsModal').then((m) => ({ default: m.DraftsModal })),
 );
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
@@ -92,6 +98,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     editProfileOpen,
     scheduledModalOpen,
     confirmDialog,
+    draftsModalOpen,
   } = useAppOverlays();
   const {
     closeInspector,
@@ -115,7 +122,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
       }
       if (lightbox) {
         closeLightbox();
-      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen) {
+      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen || draftsModalOpen) {
         // Handled inside respective modal
         return;
       } else if (shortcutsOpen) {
@@ -151,6 +158,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     scheduledModalOpen,
     confirmDialog,
     resolveConfirm,
+    draftsModalOpen,
   ]);
 
   // Global single-character shortcuts (n, ?)
@@ -241,6 +249,7 @@ const OverlayModalsHost: React.FC = () => {
     editProfileOpen,
     reportTarget,
     scheduledModalOpen,
+    draftsModalOpen,
     lightbox,
     shortcutsOpen,
     authModalOpen,
@@ -266,6 +275,11 @@ const OverlayModalsHost: React.FC = () => {
       {scheduledModalOpen && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <ScheduledPostsModal />
+        </Suspense>
+      )}
+      {draftsModalOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <DraftsModal />
         </Suspense>
       )}
       {lightbox && (
@@ -326,23 +340,23 @@ const SolariumWorkspace: React.FC = () => {
   const renderCenter = () => {
     switch (route.view) {
       case 'home':
-        return <TimelineView kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key="home" kind="home" title="Home" subtitle={activeSession.instance} />;
       case 'local':
-        return <TimelineView kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
+        return <TimelineView key="local" kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
-        return <TimelineView kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
+        return <TimelineView key="federated" kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
       case 'bookmarks':
-        return <TimelineView kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
+        return <TimelineView key="bookmarks" kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
-        return <TimelineView kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
+        return <TimelineView key="favourites" kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
       case 'list': {
         const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
-        return <TimelineView kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
+        return <TimelineView key={`list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
       }
       case 'tag':
-        return <TimelineView kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
+        return <TimelineView key={`tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
       case 'messages':
@@ -351,6 +365,8 @@ const SolariumWorkspace: React.FC = () => {
         return <TopicsView />;
       case 'explore':
         return <ExploreView />;
+      case 'search':
+        return <SearchView query={route.query} tab={route.tab} />;
       case 'profile':
         return <ProfileView accountId={route.accountId} />;
       case 'settings':

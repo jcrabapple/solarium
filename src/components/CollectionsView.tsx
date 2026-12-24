@@ -136,7 +136,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
           <div>
             <h1 className="center-header-title">Collections</h1>
             <div className="center-header-subtitle">
-              Mastodon 4.6 / 5.0 Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+              Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
             </div>
           </div>
           {capabilities.collections && client?.isAuthenticated && (
@@ -155,7 +155,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       {!capabilities.collections && (
         <div className="state-banner">
           <span>
-            This server runs API v{capabilities.apiVersion}. Collections require Mastodon 4.6+ (API v10+).
+            Your server does not support Collections yet. Collections require Mastodon 4.6 or newer.
           </span>
         </div>
       )}

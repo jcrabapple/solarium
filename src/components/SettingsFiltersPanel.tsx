@@ -308,7 +308,7 @@ export const SettingsFiltersPanel: React.FC = () => {
       <div className="rail-section-title">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Filter size={14} aria-hidden="true" />
-          Content Filters (API v2)
+          Content Filters
         </span>
         <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
           <Plus size={13} aria-hidden="true" />

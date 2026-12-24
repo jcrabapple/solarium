@@ -22,7 +22,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
     expect(await screen.findByText(/3 grouped boosts/i)).toBeInTheDocument();
-    expect(screen.getByText(/5.0 v12/i)).toBeInTheDocument();
+    expect(screen.queryByText(/5\.0 v12/i)).not.toBeInTheDocument();
 
     // Verify Timeline Lens, Spaces, and Trending widgets start collapsed by default and expand on click
     const lensToggle = screen.getByRole('button', { name: /Timeline Lens/i });
@@ -135,7 +135,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
     });
     expect(window.location.pathname).toBe('/notifications');
-    expect(screen.getByText(/Grouped Notifications v2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Grouped notifications/i)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText(/6 unread/i)).not.toBeInTheDocument();
     });
@@ -228,7 +228,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('button', { name: /Pin open by default/i })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('shows GitHub repo link on the signed-out screen and About Solarium with commit in the left rail', async () => {
+  it('shows GitHub repo link on the signed-out screen and links About Solarium from the left rail to Settings diagnostics', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -240,19 +240,22 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    const aboutRegion = screen.getByRole('region', { name: /About Solarium/i });
     const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
-    expect(leftRail).toContainElement(aboutRegion);
-    expect(within(aboutRegion).getByRole('link', { name: /GitHub/i })).toHaveAttribute(
-      'href',
-      'https://github.com/jcrabapple/solarium',
-    );
-    expect(within(aboutRegion).getByText(/^[0-9a-f]{7,}$|^dev$/i)).toBeInTheDocument();
+    const aboutButton = within(leftRail).getByRole('button', { name: /^About Solarium$/i });
 
     // Left rail profile card displays following and followers counts
     expect(within(leftRail).getByText('218')).toBeInTheDocument();
     expect(within(leftRail).getByText('following')).toBeInTheDocument();
     expect(within(leftRail).getByText('642')).toBeInTheDocument();
     expect(within(leftRail).getByText('followers')).toBeInTheDocument();
+
+    // Clicking About Solarium opens Settings -> About & Diagnostics with commit & GitHub link
+    await user.click(aboutButton);
+    const aboutRegion = await screen.findByRole('region', { name: /About Solarium/i });
+    expect(within(aboutRegion).getByRole('link', { name: /GitHub repository/i })).toHaveAttribute(
+      'href',
+      'https://github.com/jcrabapple/solarium',
+    );
+    expect(within(aboutRegion).getByText(/^[0-9a-f]{7,}$|^dev$/i)).toBeInTheDocument();
   });
 });

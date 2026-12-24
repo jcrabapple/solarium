@@ -5,12 +5,16 @@ import {
   CalendarClock,
   Download,
   ExternalLink,
+  GitCommitHorizontal,
+  Info,
   Music,
   Palette,
   RotateCcw,
   Save,
+  Server,
   ShieldCheck,
   Sliders,
+  Sun,
   Upload,
   UserCog,
 } from 'lucide-react';
@@ -24,16 +28,18 @@ import {
   type ThemeMode,
   type TimeFormatMode,
 } from '../state/AppContext';
+import { APP_COMMIT, GITHUB_REPO_URL, getCommitUrl } from '../utils/buildInfo';
 import { SettingsFiltersPanel } from './SettingsFiltersPanel';
 import { SettingsModerationPanel } from './SettingsModerationPanel';
 import { SettingsPushPanel } from './SettingsPushPanel';
 
-type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation';
+type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about';
 
 export const SettingsView: React.FC = () => {
   const {
     client,
     activeSession,
+    instanceInfo,
     currentAccount,
     syncCurrentAccount,
     serverPreferences,
@@ -63,6 +69,10 @@ export const SettingsView: React.FC = () => {
       setTab(route.tab);
     }
   }, [route]);
+
+  useEffect(() => {
+    tabRefs.current[tab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [tab]);
 
   const [defaultPrivacy, setDefaultPrivacy] = useState<Visibility>(
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
@@ -179,6 +189,7 @@ export const SettingsView: React.FC = () => {
           ['moderation', 'Moderation'],
         ] as Array<[SettingsTab, string]>)
       : []),
+    ['about', 'About & Diagnostics'],
   ];
 
   const serverOrigin =
@@ -806,7 +817,7 @@ export const SettingsView: React.FC = () => {
               style={{ marginTop: 0, display: 'flex', flexDirection: 'column', gap: 12 }}
             >
               <h2 className="rail-section-title">
-                <span>Posting &amp; Account Controls (API v{capabilities.apiVersion})</span>
+                <span>Posting &amp; Account Controls</span>
                 <ShieldCheck size={14} aria-hidden="true" />
               </h2>
 
@@ -846,7 +857,7 @@ export const SettingsView: React.FC = () => {
 
               <div>
                 <label htmlFor="set-quote-policy" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
-                  Default Quote Post approval policy (FEP-044f)
+                  Default Quote Post approval policy
                 </label>
                 <select
                   id="set-quote-policy"
@@ -958,6 +969,113 @@ export const SettingsView: React.FC = () => {
 
         {tab === 'filters' && authed && <SettingsFiltersPanel />}
         {tab === 'moderation' && authed && <SettingsModerationPanel />}
+
+        {tab === 'about' && (
+          <>
+            {/* Connected Server & Diagnostics */}
+            <section className="rail-section" style={{ marginTop: 0 }} aria-label="Connected server diagnostics">
+              <h2 className="rail-section-title">
+                <span>Connected Server</span>
+                <Server size={14} aria-hidden="true" />
+              </h2>
+              <dl className="diag-list">
+                <div className="diag-row">
+                  <dt>Server</dt>
+                  <dd>{instanceInfo?.domain || activeSession?.instance || 'Not connected'}</dd>
+                </div>
+                <div className="diag-row">
+                  <dt>Mastodon version</dt>
+                  <dd>{capabilities.serverVersion}</dd>
+                </div>
+                <div className="diag-row">
+                  <dt>API version</dt>
+                  <dd>API v{capabilities.apiVersion}</dd>
+                </div>
+              </dl>
+
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}>Server capabilities</div>
+                <div className="capability-grid" style={{ marginTop: 0 }}>
+                  {(
+                    [
+                      ['Mastodon 5.0 (API v12)', capabilities.isMastodon5],
+                      ['Quote Posts', capabilities.quoteAuthoring],
+                      ['Collections', capabilities.collections],
+                      ['Grouped Notifications', capabilities.groupedNotifications],
+                      ['Account State', capabilities.accountState],
+                      ['Translation', capabilities.translation],
+                    ] as Array<[string, boolean]>
+                  ).map(([label, supported]) => (
+                    <span
+                      key={label}
+                      className={`cap-chip ${supported ? 'is-on' : ''}`}
+                      title={`${label}: ${supported ? 'Supported' : 'Not supported'}`}
+                    >
+                      {label}
+                      <span className="sr-only">{supported ? ' (supported)' : ' (not supported)'}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* About Solarium & Build Info */}
+            <section className="rail-section" style={{ marginTop: 0 }} aria-label="About Solarium">
+              <h2 className="rail-section-title">
+                <span>About Solarium</span>
+                <Sun size={14} aria-hidden="true" />
+              </h2>
+              <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: '0 0 14px', lineHeight: 1.5 }}>
+                Solarium is an open-source web client for Mastodon and the Fediverse, released under the MIT license.
+              </p>
+
+              <dl className="diag-list">
+                <div className="diag-row">
+                  <dt>Build commit</dt>
+                  <dd>
+                    <span className="rail-about-commit">
+                      <GitCommitHorizontal size={13} aria-hidden="true" />
+                      {getCommitUrl() ? (
+                        <a
+                          href={getCommitUrl()!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`View commit ${APP_COMMIT} on GitHub`}
+                        >
+                          <code>{APP_COMMIT}</code>
+                        </a>
+                      ) : (
+                        <code>{APP_COMMIT}</code>
+                      )}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+                <a
+                  href={GITHUB_REPO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm"
+                >
+                  <Info size={13} aria-hidden="true" />
+                  GitHub repository
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+                <a
+                  href={`${GITHUB_REPO_URL}/issues`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm"
+                >
+                  Report an issue
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </div>
   );
