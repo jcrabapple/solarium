@@ -1,7 +1,169 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, BellRing, Check, ListPlus, Pencil, Repeat2, StickyNote, X } from 'lucide-react';
+import {
+  Bell,
+  BellRing,
+  Check,
+  Clock,
+  Flag,
+  ListPlus,
+  Mail,
+  Pencil,
+  Repeat2,
+  ShieldBan,
+  StickyNote,
+  UserCheck,
+  UserPlus,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
 import { useApp } from '../state/AppContext';
+
+export { useProfileRelationship } from '../state/useProfileRelationship';
+export type {
+  UseProfileRelationshipOptions,
+  UseProfileRelationshipResult,
+} from '../state/useProfileRelationship';
+
+export interface ProfilePrimaryActionsProps {
+  account: Account;
+  rel: Relationship;
+  busy?: boolean;
+  onToggleFollow: () => void | Promise<void>;
+  compact?: boolean;
+}
+
+/**
+ * Primary profile actions: Follow / Following / Requested toggle and Direct Message button.
+ */
+export const ProfilePrimaryActions: React.FC<ProfilePrimaryActionsProps> = ({
+  account,
+  rel,
+  busy = false,
+  onToggleFollow,
+  compact = false,
+}) => {
+  const { openComposer } = useApp();
+  const isFollowingOrRequested = Boolean(rel.following || rel.requested);
+
+  return (
+    <div style={{ display: 'flex', gap: compact ? 6 : 8, flexShrink: 0 }}>
+      <button
+        type="button"
+        className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'}`}
+        disabled={busy}
+        title={
+          rel.following
+            ? `Unfollow @${account.acct}`
+            : rel.requested
+              ? `Cancel follow request to @${account.acct}`
+              : `Follow @${account.acct}`
+        }
+        onClick={() => void onToggleFollow()}
+      >
+        {rel.following ? (
+          <UserCheck size={14} aria-hidden="true" />
+        ) : rel.requested ? (
+          <Clock size={14} aria-hidden="true" />
+        ) : (
+          <UserPlus size={14} aria-hidden="true" />
+        )}
+        {rel.following ? 'Following' : rel.requested ? 'Requested' : 'Follow'}
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm"
+        title={`Send private message to @${account.acct}`}
+        aria-label={`Send private message to @${account.username}`}
+        onClick={() => openComposer({ directTo: account, initialVisibility: 'direct' })}
+      >
+        <Mail size={14} aria-hidden="true" />
+        Message
+      </button>
+    </div>
+  );
+};
+
+export interface ProfileRelationshipToolbarProps {
+  account: Account;
+  rel: Relationship;
+  onRelChange: (next: Relationship) => void;
+  onToggleMute: () => void | Promise<void>;
+  onToggleBlock: () => void | Promise<void>;
+  busy?: boolean;
+  compact?: boolean;
+}
+
+/**
+ * Shared profile relationship utility toolbar: Following-only controls plus Mute, Block, and Report.
+ */
+export const ProfileRelationshipToolbar: React.FC<ProfileRelationshipToolbarProps> = ({
+  account,
+  rel,
+  onRelChange,
+  onToggleMute,
+  onToggleBlock,
+  busy = false,
+  compact = false,
+}) => {
+  const { openReportModal } = useApp();
+  const iconSize = compact ? 14 : 15;
+
+  return (
+    <div
+      className="profile-utility-bar"
+      role="toolbar"
+      aria-label={`Relationship controls for @${account.username}`}
+    >
+      {rel.following && (
+        <div className="profile-utility-group">
+          <ProfileFollowingActions
+            account={account}
+            rel={rel}
+            onRelChange={onRelChange}
+            compact={compact}
+            showLabels
+          />
+        </div>
+      )}
+      <div className="profile-utility-mod">
+        <button
+          type="button"
+          className="btn btn-sm btn-icon profile-util-icon"
+          disabled={busy}
+          aria-pressed={rel.muting}
+          style={rel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
+          title={rel.muting ? `Unmute @${account.acct}` : `Mute @${account.acct}`}
+          aria-label={rel.muting ? `Unmute @${account.username}` : `Mute @${account.username}`}
+          onClick={() => void onToggleMute()}
+        >
+          <VolumeX size={iconSize} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-icon profile-util-icon"
+          disabled={busy}
+          aria-pressed={rel.blocking}
+          style={rel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
+          title={rel.blocking ? `Unblock @${account.acct}` : `Block @${account.acct}`}
+          aria-label={rel.blocking ? `Unblock @${account.username}` : `Block @${account.username}`}
+          onClick={() => void onToggleBlock()}
+        >
+          <ShieldBan size={iconSize} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-icon profile-util-icon"
+          title={`Report @${account.acct}`}
+          aria-label={`Report @${account.username}`}
+          onClick={() => openReportModal({ account })}
+        >
+          <Flag size={iconSize} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface ProfileFollowingActionsProps {
   account: Account;

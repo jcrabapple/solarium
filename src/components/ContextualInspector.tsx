@@ -6,27 +6,21 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Clock,
   CloudDownload,
   Copy,
   Expand,
   ExternalLink,
-  Flag,
   FolderHeart,
   GitBranch,
   Globe,
   History,
-  Mail,
   Maximize2,
   MessageCircle,
   RefreshCw,
   Search,
   Send,
-  ShieldBan,
-  UserCheck,
   UserMinus,
   UserPlus,
-  VolumeX,
   X,
 } from 'lucide-react';
 import type {
@@ -42,6 +36,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
+import { useProfileRelationship } from '../state/useProfileRelationship';
 import {
   deleteDraft,
   getDraft,
@@ -70,7 +65,11 @@ import { MediaGrid } from './MediaGrid';
 import { MentionTextarea } from './MentionTextarea';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
-import { ProfileFollowingActions, ProfilePrivateNote } from './ProfileRelationshipExtras';
+import {
+  ProfilePrimaryActions,
+  ProfilePrivateNote,
+  ProfileRelationshipToolbar,
+} from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -111,10 +110,8 @@ export const ContextualInspector: React.FC = () => {
     closeInspector,
     openInspector,
     openComposer,
-    openReportModal,
     refreshCollections,
     timelineVersion,
-    bumpTimeline,
     notifyReplyCreated,
     subscribeReplyCreated,
     navigate,
@@ -145,7 +142,6 @@ export const ContextualInspector: React.FC = () => {
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
   const [profilePosts, setProfilePosts] = useState<Status[]>([]);
-  const [followBusy, setFollowBusy] = useState(false);
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
@@ -157,7 +153,6 @@ export const ContextualInspector: React.FC = () => {
   const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
-  const followPollTimersRef = useRef<number[]>([]);
   const threadStatusRef = useRef<Status | null>(null);
   threadStatusRef.current = threadStatus;
   const threadCtxRef = useRef<StatusContext>(threadCtx);
@@ -194,12 +189,18 @@ export const ContextualInspector: React.FC = () => {
     }
   }, []);
 
-  const clearFollowPollTimers = useCallback(() => {
-    for (const id of followPollTimersRef.current) window.clearTimeout(id);
-    followPollTimersRef.current = [];
-  }, []);
-
-  useEffect(() => clearFollowPollTimers, [inspectorKind, inspectorTargetId, clearFollowPollTimers]);
+  const {
+    busy: profileRelationshipBusy,
+    handleToggleFollow,
+    handleToggleMute,
+    handleToggleBlock,
+  } = useProfileRelationship({
+    account: profileAcc,
+    rel: profileRel,
+    setAccount: setProfileAcc,
+    setRel: setProfileRel,
+    resetKey: inspectorKind === 'profile' ? inspectorTargetId : null,
+  });
 
   const inspectorState = useAsyncViewState(
     async (signal) => {
@@ -721,109 +722,6 @@ export const ContextualInspector: React.FC = () => {
         : inspector.kind === 'history'
           ? 'Edit History'
           : 'Collection';
-
-  const isProfileFollowingOrRequested = Boolean(profileRel?.following || profileRel?.requested);
-
-  const handleToggleFollow = async () => {
-    if (!client?.isAuthenticated || !profileAcc || !profileRel || followBusy) return;
-    setFollowBusy(true);
-    clearFollowPollTimers();
-    const shouldFollow = !isProfileFollowingOrRequested;
-    try {
-      const next = await client.followAccount(profileAcc.id, shouldFollow);
-      setProfileRel(next);
-      if (next.following) {
-        setProfileAcc((prev) => (prev ? { ...prev, followers_count: prev.followers_count + 1 } : prev));
-        announce(`Following @${profileAcc.acct}`);
-      } else if (next.requested) {
-        announce(
-          profileAcc.locked
-            ? `Follow request sent to @${profileAcc.acct}`
-            : `Follow requested for @${profileAcc.acct}…`,
-        );
-        // Remote unlocked accounts return requested:true until ActivityPub Accept arrives
-        if (!profileAcc.locked) {
-          const targetId = profileAcc.id;
-          for (const delay of [2000, 5000]) {
-            const tid = window.setTimeout(() => {
-              void client
-                .getRelationships([targetId])
-                .then((rels) => {
-                  const updated = rels[0];
-                  if (!updated) return;
-                  setProfileRel(updated);
-                  if (updated.following) {
-                    clearFollowPollTimers();
-                    setProfileAcc((prev) =>
-                      prev && prev.id === targetId ? { ...prev, followers_count: prev.followers_count + 1 } : prev,
-                    );
-                  }
-                })
-                .catch(() => {});
-            }, delay);
-            followPollTimersRef.current.push(tid);
-          }
-        }
-      } else {
-        if (profileRel.following) {
-          setProfileAcc((prev) =>
-            prev ? { ...prev, followers_count: Math.max(0, prev.followers_count - 1) } : prev,
-          );
-        }
-        announce(
-          profileRel.requested
-            ? `Cancelled follow request to @${profileAcc.acct}`
-            : `Unfollowed @${profileAcc.acct}`,
-        );
-      }
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Follow action failed');
-    } finally {
-      setFollowBusy(false);
-    }
-  };
-
-  const handleToggleMute = async () => {
-    if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
-    try {
-      const next = await client.muteAccount(
-        profileAcc.id,
-        !profileRel.muting,
-        !profileRel.muting
-          ? {
-              notifications: prefs.defaultMuteNotifications,
-              duration: prefs.defaultMuteDuration,
-            }
-          : undefined,
-      );
-      setProfileRel(next);
-      bumpTimeline();
-      announce(next.muting ? `Muted @${profileAcc.acct}` : `Unmuted @${profileAcc.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Mute action failed');
-    }
-  };
-
-  const handleToggleBlock = async () => {
-    if (!client?.isAuthenticated || !profileAcc || !profileRel) return;
-    if (!profileRel.blocking) {
-      const confirmed = await confirm({
-        title: `Block @${profileAcc.acct}?`,
-        description: 'You won’t see their posts or notifications.',
-        confirmLabel: 'Block account',
-        tone: 'danger',
-      });
-      if (!confirmed) return;
-    }
-    try {
-      const next = await client.blockAccount(profileAcc.id, !profileRel.blocking);
-      setProfileRel(next);
-      bumpTimeline();
-      announce(next.blocking ? `Blocked @${profileAcc.acct}` : `Unblocked @${profileAcc.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Block action failed');
-    }
-  };
 
   const activeReplyTarget = replyTarget ?? threadStatus;
   const replyVisibility: Visibility =
@@ -1524,40 +1422,13 @@ export const ContextualInspector: React.FC = () => {
                   style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
                 />
                 {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${isProfileFollowingOrRequested ? '' : 'btn-primary'}`}
-                      disabled={followBusy}
-                      title={
-                        profileRel.following
-                          ? `Unfollow @${profileAcc.acct}`
-                          : profileRel.requested
-                            ? `Cancel follow request to @${profileAcc.acct}`
-                            : `Follow @${profileAcc.acct}`
-                      }
-                      onClick={() => void handleToggleFollow()}
-                    >
-                      {profileRel.following ? (
-                        <UserCheck size={14} aria-hidden="true" />
-                      ) : profileRel.requested ? (
-                        <Clock size={14} aria-hidden="true" />
-                      ) : (
-                        <UserPlus size={14} aria-hidden="true" />
-                      )}
-                      {profileRel.following ? 'Following' : profileRel.requested ? 'Requested' : 'Follow'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      title={`Send private message to @${profileAcc.acct}`}
-                      aria-label={`Send private message to @${profileAcc.username}`}
-                      onClick={() => openComposer({ directTo: profileAcc, initialVisibility: 'direct' })}
-                    >
-                      <Mail size={14} aria-hidden="true" />
-                      Message
-                    </button>
-                  </div>
+                  <ProfilePrimaryActions
+                    account={profileAcc}
+                    rel={profileRel}
+                    busy={profileRelationshipBusy}
+                    onToggleFollow={handleToggleFollow}
+                    compact
+                  />
                 )}
               </div>
               <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
@@ -1566,52 +1437,15 @@ export const ContextualInspector: React.FC = () => {
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>@{profileAcc.acct}</div>
 
               {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                <div className="profile-utility-bar" role="toolbar" aria-label={`Relationship controls for @${profileAcc.username}`}>
-                  {profileRel.following && (
-                    <div className="profile-utility-group">
-                      <ProfileFollowingActions
-                        account={profileAcc}
-                        rel={profileRel}
-                        onRelChange={setProfileRel}
-                        compact
-                        showLabels
-                      />
-                    </div>
-                  )}
-                  <div className="profile-utility-mod">
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-icon profile-util-icon"
-                      aria-pressed={profileRel.muting}
-                      style={profileRel.muting ? { color: 'var(--fav-color)', borderColor: 'var(--fav-color)' } : undefined}
-                      title={profileRel.muting ? `Unmute @${profileAcc.acct}` : `Mute @${profileAcc.acct}`}
-                      aria-label={profileRel.muting ? `Unmute @${profileAcc.username}` : `Mute @${profileAcc.username}`}
-                      onClick={() => void handleToggleMute()}
-                    >
-                      <VolumeX size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-icon profile-util-icon"
-                      aria-pressed={profileRel.blocking}
-                      style={profileRel.blocking ? { color: 'var(--danger-color)', borderColor: 'var(--danger-color)' } : undefined}
-                      title={profileRel.blocking ? `Unblock @${profileAcc.acct}` : `Block @${profileAcc.acct}`}
-                      aria-label={profileRel.blocking ? `Unblock @${profileAcc.username}` : `Block @${profileAcc.username}`}
-                      onClick={() => void handleToggleBlock()}
-                    >
-                      <ShieldBan size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-icon profile-util-icon"
-                      title={`Report @${profileAcc.acct}`}
-                      aria-label={`Report @${profileAcc.username}`}
-                      onClick={() => openReportModal({ account: profileAcc })}
-                    >
-                      <Flag size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
+                <ProfileRelationshipToolbar
+                  account={profileAcc}
+                  rel={profileRel}
+                  onRelChange={setProfileRel}
+                  onToggleMute={handleToggleMute}
+                  onToggleBlock={handleToggleBlock}
+                  busy={profileRelationshipBusy}
+                  compact
+                />
               )}
               <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                 <RichText html={profileAcc.note} emojis={profileAcc.emojis} />
