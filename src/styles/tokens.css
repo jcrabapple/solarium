@@ -17,8 +17,28 @@
   --center-w: 600px;
   --rail-right-w: 440px;
 
+  --mobile-topbar-h: 52px;
+  --center-header-fallback-h: 4.8rem;
+  --mobile-nav-fallback-h: 64px;
+  --scroll-pad-buffer: 12px;
+  --scroll-pad-top: calc(var(--center-header-fallback-h) + var(--scroll-pad-buffer));
+  --scroll-pad-bottom: var(--scroll-pad-buffer);
+
   --text-scale: 1;
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 820px) {
+  :root {
+    --center-header-fallback-h: 4.4rem;
+    --scroll-pad-top: calc(
+      var(--mobile-topbar-h) + env(safe-area-inset-top, 0px) + var(--center-header-fallback-h) +
+        var(--scroll-pad-buffer)
+    );
+    --scroll-pad-bottom: calc(
+      var(--mobile-nav-fallback-h) + env(safe-area-inset-bottom, 0px) + var(--scroll-pad-buffer)
+    );
+  }
 }
 
 :root[data-font-scale='sm'] {

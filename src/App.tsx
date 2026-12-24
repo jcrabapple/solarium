@@ -14,6 +14,7 @@ import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
+import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 
 const AuthScreen = lazy(() =>
   import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen })),
@@ -320,8 +321,14 @@ const FeedbackAnnouncer: React.FC = () => {
 };
 
 const SolariumWorkspace: React.FC = () => {
-  const { activeSession, client, lists, route } = useAppCore();
+  const { activeSession, client, lists, route, prefs } = useAppCore();
   const { navigate, openComposer } = useAppActions();
+
+  useChromeScrollOffsets({
+    active: Boolean(activeSession && client),
+    route,
+    fontScale: prefs.fontScale,
+  });
 
   if (!activeSession) {
     return (
