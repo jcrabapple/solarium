@@ -4,6 +4,7 @@ import {
   BarChart2,
   CalendarClock,
   Crosshair,
+  FileText,
   Film,
   Image as ImageIcon,
   Mail,
@@ -19,18 +20,25 @@ import {
 } from 'lucide-react';
 import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
 import { useApp } from '../state/AppContext';
+import {
+  createComposerDraftId,
+  deleteDraft,
+  isDraftMediaPotentiallyExpired,
+  isExpiredMediaError,
+  saveDraft,
+  toDraftDirectMeta,
+  toDraftTargetMeta,
+  type DraftDirectMeta,
+  type DraftMediaItem,
+  type DraftRecord,
+  type DraftTargetMeta,
+} from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
 
-interface DraftMedia {
-  id: string;
-  type: MediaAttachment['type'];
-  previewUrl: string | null;
-  description: string;
-  focus: { x: number; y: number } | null;
-}
+type DraftMedia = DraftMediaItem;
 
 export function pointerToMastodonFocus(
   clientX: number,
@@ -55,6 +63,7 @@ function focusToCssPercent(focus: { x: number; y: number } | null): { left: numb
 
 export const ComposerModal: React.FC = () => {
   const {
+    activeSession,
     client,
     capabilities,
     currentAccount,
@@ -62,8 +71,10 @@ export const ComposerModal: React.FC = () => {
     customEmojis,
     prefs,
     composer,
+    draftCount,
     closeComposer,
     setScheduledModalOpen,
+    setDraftsModalOpen,
     bumpTimeline,
     notifyReplyCreated,
     announce,
@@ -113,16 +124,137 @@ export const ComposerModal: React.FC = () => {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiQuery, setEmojiQuery] = useState('');
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [expiredMediaIds, setExpiredMediaIds] = useState<Set<string>>(new Set());
+  const [expiredMediaNotice, setExpiredMediaNotice] = useState<string | null>(null);
+  const [restoredReplyTo, setRestoredReplyTo] = useState<DraftTargetMeta | null>(null);
+  const [restoredQuoteStatus, setRestoredQuoteStatus] = useState<DraftTargetMeta | null>(null);
+  const [restoredDirectTo, setRestoredDirectTo] = useState<DraftDirectMeta | null>(null);
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
   const draggingFocusRef = useRef(false);
 
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
   const initialMediaCountRef = useRef(0);
+  const mentionPrefixRef = useRef('');
+  const activeDraftIdRef = useRef<string | null>(null);
+  const draftCreatedAtRef = useRef<number | null>(null);
+  const draftDebounceRef = useRef<number | null>(null);
+  const composerReadyRef = useRef(false);
+  const hasSavedDraftRef = useRef(false);
 
   useDialogFocusTrap(composer.open, cardRef, textareaRef);
 
   const isEditing = Boolean(composer.editStatus);
+  const activeSessionId = activeSession?.id ?? null;
+
+  const effectiveReplyMeta: DraftTargetMeta | null = useMemo(() => {
+    if (composer.replyTo) return toDraftTargetMeta(composer.replyTo);
+    return restoredReplyTo;
+  }, [composer.replyTo, restoredReplyTo]);
+
+  const effectiveQuoteMeta: DraftTargetMeta | null = useMemo(() => {
+    if (composer.quoteStatus) return toDraftTargetMeta(composer.quoteStatus);
+    return restoredQuoteStatus;
+  }, [composer.quoteStatus, restoredQuoteStatus]);
+
+  const effectiveDirectMeta: DraftDirectMeta | null = useMemo(() => {
+    if (composer.directTo) return toDraftDirectMeta(composer.directTo);
+    return restoredDirectTo;
+  }, [composer.directTo, restoredDirectTo]);
+
+  const hasDraftContent = useCallback(() => {
+    const trimmedText = text.trim();
+    const prefixTrim = mentionPrefixRef.current.trim();
+    const hasMeaningfulText = trimmedText.length > 0 && trimmedText !== prefixTrim;
+    const hasSpoiler = spoilerText.trim().length > 0;
+    const hasMedia = media.length > 0;
+    const hasPoll = showPoll && pollOptions.some((o) => o.trim().length > 0);
+    const hasSchedule = scheduleOpen && scheduledAt.trim().length > 0;
+    return hasMeaningfulText || hasSpoiler || hasMedia || hasPoll || hasSchedule;
+  }, [text, spoilerText, media.length, showPoll, pollOptions, scheduleOpen, scheduledAt]);
+
+  const buildDraftPayload = useCallback((): Omit<DraftRecord, 'storageKey'> | null => {
+    if (isEditing || !activeSessionId || !activeDraftIdRef.current) return null;
+    const now = Date.now();
+    if (!draftCreatedAtRef.current) draftCreatedAtRef.current = now;
+    return {
+      id: activeDraftIdRef.current,
+      sessionId: activeSessionId,
+      surface: 'composer',
+      text,
+      spoilerText,
+      showCW,
+      visibility,
+      quotePolicy,
+      language: postLanguage,
+      sensitiveMedia,
+      media: media.map((m) => ({
+        id: m.id,
+        type: m.type,
+        previewUrl: m.previewUrl,
+        description: m.description,
+        focus: m.focus ? { ...m.focus } : null,
+        uploadedAt: m.uploadedAt,
+      })),
+      poll: showPoll
+        ? {
+            options: [...pollOptions],
+            expiresIn: pollExpiresIn,
+            multiple: pollMultiple,
+            hideTotals: pollHideTotals,
+          }
+        : null,
+      scheduleOpen,
+      scheduledAt,
+      replyTo: effectiveReplyMeta,
+      quoteStatus: effectiveQuoteMeta,
+      directTo: effectiveDirectMeta,
+      createdAt: draftCreatedAtRef.current,
+      updatedAt: now,
+    };
+  }, [
+    isEditing,
+    activeSessionId,
+    text,
+    spoilerText,
+    showCW,
+    visibility,
+    quotePolicy,
+    postLanguage,
+    sensitiveMedia,
+    media,
+    showPoll,
+    pollOptions,
+    pollExpiresIn,
+    pollMultiple,
+    pollHideTotals,
+    scheduleOpen,
+    scheduledAt,
+    effectiveReplyMeta,
+    effectiveQuoteMeta,
+    effectiveDirectMeta,
+  ]);
+
+  const flushDraftNow = useCallback(async (): Promise<boolean> => {
+    if (draftDebounceRef.current) {
+      window.clearTimeout(draftDebounceRef.current);
+      draftDebounceRef.current = null;
+    }
+    if (isEditing || !activeSessionId || !activeDraftIdRef.current) return false;
+    if (hasDraftContent()) {
+      const payload = buildDraftPayload();
+      if (payload) {
+        await saveDraft(payload);
+        hasSavedDraftRef.current = true;
+        return true;
+      }
+    } else if (hasSavedDraftRef.current) {
+      await deleteDraft(activeSessionId, activeDraftIdRef.current);
+      hasSavedDraftRef.current = false;
+    }
+    return false;
+  }, [isEditing, activeSessionId, hasDraftContent, buildDraftPayload]);
 
   const hasUnsavedDraft = useCallback(() => {
     const textChanged = text.trim() !== initialTextRef.current.trim();
@@ -132,10 +264,37 @@ export const ComposerModal: React.FC = () => {
     return textChanged || spoilerChanged || mediaAdded || pollFilled;
   }, [text, spoilerText, media.length, showPoll, pollOptions]);
 
+  const handleSaveAndClose = useCallback(async () => {
+    if (submitting) return;
+    await flushDraftNow();
+    setCloseConfirmOpen(false);
+    closeComposer();
+    announce('Draft saved');
+  }, [submitting, flushDraftNow, closeComposer, announce]);
+
+  const handleDiscardAndClose = useCallback(async () => {
+    if (submitting) return;
+    if (draftDebounceRef.current) {
+      window.clearTimeout(draftDebounceRef.current);
+      draftDebounceRef.current = null;
+    }
+    if (!isEditing && activeSessionId && activeDraftIdRef.current) {
+      await deleteDraft(activeSessionId, activeDraftIdRef.current);
+      hasSavedDraftRef.current = false;
+    }
+    setCloseConfirmOpen(false);
+    closeComposer();
+  }, [submitting, isEditing, activeSessionId, closeComposer]);
+
   const attemptClose = useCallback(() => {
     if (submitting) return;
     if (hasUnsavedDraft()) {
-      if (!window.confirm('Discard your unsaved draft?')) return;
+      setCloseConfirmOpen(true);
+      return;
+    }
+    if (draftDebounceRef.current) {
+      window.clearTimeout(draftDebounceRef.current);
+      draftDebounceRef.current = null;
     }
     closeComposer();
   }, [submitting, hasUnsavedDraft, closeComposer]);
@@ -151,12 +310,16 @@ export const ComposerModal: React.FC = () => {
           setEmojiOpen(false);
           return;
         }
+        if (closeConfirmOpen) {
+          setCloseConfirmOpen(false);
+          return;
+        }
         attemptClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, emojiOpen, attemptClose]);
+  }, [composer.open, emojiOpen, closeConfirmOpen, attemptClose]);
 
   useEffect(() => {
     if (!emojiOpen) return;
@@ -198,10 +361,34 @@ export const ComposerModal: React.FC = () => {
   }, [composer.open]);
 
   useEffect(() => {
-    if (!composer.open) return;
+    if (!composer.open) {
+      composerReadyRef.current = false;
+      if (draftDebounceRef.current) {
+        window.clearTimeout(draftDebounceRef.current);
+        draftDebounceRef.current = null;
+      }
+      return;
+    }
     let cancelled = false;
+    composerReadyRef.current = false;
+    if (draftDebounceRef.current) {
+      window.clearTimeout(draftDebounceRef.current);
+      draftDebounceRef.current = null;
+    }
+    setCloseConfirmOpen(false);
+    setExpiredMediaIds(new Set());
+    setExpiredMediaNotice(null);
 
     if (composer.editStatus) {
+      // Exclude post editing from standalone draft creation
+      activeDraftIdRef.current = null;
+      draftCreatedAtRef.current = null;
+      hasSavedDraftRef.current = false;
+      mentionPrefixRef.current = '';
+      setRestoredReplyTo(null);
+      setRestoredQuoteStatus(null);
+      setRestoredDirectTo(null);
+
       const target = composer.editStatus;
       const fallbackText = htmlToPlainText(target.content);
       const initMedia: DraftMedia[] = target.media_attachments.map((m) => ({
@@ -250,7 +437,67 @@ export const ComposerModal: React.FC = () => {
             if (!cancelled) setLoadingSource(false);
           });
       }
+    } else if (composer.draft) {
+      const restored = composer.draft;
+      activeDraftIdRef.current = restored.id;
+      draftCreatedAtRef.current = restored.createdAt;
+      hasSavedDraftRef.current = true;
+      mentionPrefixRef.current = '';
+      setRestoredReplyTo(restored.replyTo);
+      setRestoredQuoteStatus(restored.quoteStatus);
+      setRestoredDirectTo(restored.directTo);
+
+      setText(restored.text);
+      setSpoilerText(restored.spoilerText);
+      setShowCW(restored.showCW || Boolean(restored.spoilerText));
+      setVisibility(restored.visibility);
+      setQuotePolicy(restored.quotePolicy);
+      setPostLanguage(restored.language);
+      setSensitiveMedia(restored.sensitiveMedia);
+      setMedia(restored.media);
+      if (restored.poll && restored.poll.options.length >= 2) {
+        setShowPoll(true);
+        setPollOptions(restored.poll.options.slice(0, capabilities.maxPollOptions));
+        setPollExpiresIn(restored.poll.expiresIn ?? 86400);
+        setPollMultiple(Boolean(restored.poll.multiple));
+        setPollHideTotals(Boolean(restored.poll.hideTotals));
+      } else {
+        setShowPoll(false);
+        setPollOptions(['', '']);
+        setPollExpiresIn(86400);
+        setPollMultiple(false);
+        setPollHideTotals(false);
+      }
+      setScheduleOpen(Boolean(restored.scheduleOpen));
+      setScheduledAt(restored.scheduledAt);
+      setEmojiOpen(false);
+      setAltConfirmOpen(false);
+      setActiveFocusId(null);
+
+      const potentiallyExpired = restored.media
+        .filter((m) => isDraftMediaPotentiallyExpired(m))
+        .map((m) => m.id);
+      if (potentiallyExpired.length > 0) {
+        setExpiredMediaIds(new Set(potentiallyExpired));
+        setExpiredMediaNotice(
+          'One or more media attachments from this older draft may have expired on the server and may need to be re-uploaded before publishing.',
+        );
+      }
+
+      initialTextRef.current = restored.text;
+      initialSpoilerRef.current = restored.spoilerText;
+      initialMediaCountRef.current = restored.media.length;
+      composerReadyRef.current = true;
     } else {
+      const newDraftId = createComposerDraftId();
+      const now = Date.now();
+      activeDraftIdRef.current = newDraftId;
+      draftCreatedAtRef.current = now;
+      hasSavedDraftRef.current = false;
+      setRestoredReplyTo(null);
+      setRestoredQuoteStatus(null);
+      setRestoredDirectTo(null);
+
       let mentionPrefix = '';
       if (composer.replyTo) {
         const seen = new Set<string>();
@@ -270,18 +517,23 @@ export const ComposerModal: React.FC = () => {
       } else if (composer.directTo) {
         mentionPrefix = `@${composer.directTo.acct} `;
       }
+      mentionPrefixRef.current = mentionPrefix;
+
       const startText = composer.initialText ?? mentionPrefix;
       const startSpoiler = composer.initialSpoiler ?? composer.replyTo?.spoiler_text ?? '';
+      const startVisibility: Visibility =
+        composer.initialVisibility ??
+        (composer.directTo ? 'direct' : undefined) ??
+        composer.replyTo?.visibility ??
+        defaultVisibility;
+      const startQuotePolicy: QuoteApprovalPolicy =
+        composer.initialQuotePolicy ?? defaultQuotePolicy;
+
       setText(startText);
       setSpoilerText(startSpoiler);
       setShowCW(Boolean(startSpoiler));
-      setVisibility(
-        composer.initialVisibility ??
-          (composer.directTo ? 'direct' : undefined) ??
-          composer.replyTo?.visibility ??
-          defaultVisibility,
-      );
-      setQuotePolicy(composer.initialQuotePolicy ?? defaultQuotePolicy);
+      setVisibility(startVisibility);
+      setQuotePolicy(startQuotePolicy);
       setPostLanguage(defaultLanguage);
       setSensitiveMedia(defaultSensitive);
       setMedia([]);
@@ -302,9 +554,35 @@ export const ComposerModal: React.FC = () => {
       setEmojiOpen(false);
       setAltConfirmOpen(false);
       setActiveFocusId(null);
-      initialTextRef.current = startText;
+      initialTextRef.current = composer.fromTransfer ? mentionPrefix : startText;
       initialSpoilerRef.current = startSpoiler;
       initialMediaCountRef.current = 0;
+      composerReadyRef.current = true;
+
+      if (composer.fromTransfer && startText.trim() && activeSessionId) {
+        hasSavedDraftRef.current = true;
+        void saveDraft({
+          id: newDraftId,
+          sessionId: activeSessionId,
+          surface: 'composer',
+          text: startText,
+          spoilerText: startSpoiler,
+          showCW: Boolean(startSpoiler),
+          visibility: startVisibility,
+          quotePolicy: startQuotePolicy,
+          language: defaultLanguage,
+          sensitiveMedia: defaultSensitive,
+          media: [],
+          poll: null,
+          scheduleOpen: false,
+          scheduledAt: '',
+          replyTo: composer.replyTo ? toDraftTargetMeta(composer.replyTo) : null,
+          quoteStatus: composer.quoteStatus ? toDraftTargetMeta(composer.quoteStatus) : null,
+          directTo: composer.directTo ? toDraftDirectMeta(composer.directTo) : null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     }
 
     const focusTimer = window.setTimeout(() => {
@@ -318,7 +596,48 @@ export const ComposerModal: React.FC = () => {
       cancelled = true;
       window.clearTimeout(focusTimer);
     };
-  }, [composer, client, currentAccount?.acct, defaultVisibility, defaultQuotePolicy, defaultLanguage, defaultSensitive, capabilities.maxPollOptions]);
+  }, [
+    composer,
+    client,
+    activeSessionId,
+    currentAccount?.acct,
+    defaultVisibility,
+    defaultQuotePolicy,
+    defaultLanguage,
+    defaultSensitive,
+    capabilities.maxPollOptions,
+  ]);
+
+  // Debounced auto-save for ComposerModal drafts (excluded when editing published posts)
+  useEffect(() => {
+    if (!composer.open || isEditing || !composerReadyRef.current || !activeSessionId || !activeDraftIdRef.current) {
+      return;
+    }
+    if (draftDebounceRef.current) {
+      window.clearTimeout(draftDebounceRef.current);
+    }
+    const draftId = activeDraftIdRef.current;
+    const shouldSave = hasDraftContent();
+    const payload = shouldSave ? buildDraftPayload() : null;
+
+    draftDebounceRef.current = window.setTimeout(() => {
+      draftDebounceRef.current = null;
+      if (payload) {
+        hasSavedDraftRef.current = true;
+        void saveDraft(payload);
+      } else if (hasSavedDraftRef.current) {
+        hasSavedDraftRef.current = false;
+        void deleteDraft(activeSessionId, draftId);
+      }
+    }, 300);
+
+    return () => {
+      if (draftDebounceRef.current) {
+        window.clearTimeout(draftDebounceRef.current);
+        draftDebounceRef.current = null;
+      }
+    };
+  }, [composer.open, isEditing, activeSessionId, hasDraftContent, buildDraftPayload]);
 
   const visibleEmojis = useMemo(() => {
     const pickerList = customEmojis.filter((e) => e.visible_in_picker !== false);
@@ -386,6 +705,7 @@ export const ComposerModal: React.FC = () => {
           previewUrl: uploaded.preview_url || uploaded.url || null,
           description: uploaded.description ?? '',
           focus: uploaded.meta?.focus ?? null,
+          uploadedAt: Date.now(),
         });
       }
       setMedia((prev) => [...prev, ...next]);
@@ -437,10 +757,12 @@ export const ComposerModal: React.FC = () => {
       }
       const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
       const isSensitive = sensitiveMedia || (showCW && Boolean(spoilerText.trim()));
+      const effectiveReplyToId = composer.replyTo?.id ?? restoredReplyTo?.id;
+      const effectiveQuoteStatusId = composer.quoteStatus?.id ?? restoredQuoteStatus?.id;
       const basePayload = {
         status: text.trim(),
-        in_reply_to_id: composer.replyTo?.id,
-        quoted_status_id: composer.quoteStatus?.id,
+        in_reply_to_id: effectiveReplyToId,
+        quoted_status_id: effectiveQuoteStatusId,
         quote_approval_policy:
           visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         spoiler_text: showCW && spoilerText.trim() ? spoilerText.trim() : undefined,
@@ -459,6 +781,17 @@ export const ComposerModal: React.FC = () => {
             : undefined,
       };
 
+      const clearActiveDraft = async () => {
+        if (draftDebounceRef.current) {
+          window.clearTimeout(draftDebounceRef.current);
+          draftDebounceRef.current = null;
+        }
+        if (activeSessionId && activeDraftIdRef.current) {
+          await deleteDraft(activeSessionId, activeDraftIdRef.current);
+          hasSavedDraftRef.current = false;
+        }
+      };
+
       if (scheduleOpen) {
         const targetTime = new Date(scheduledAt);
         if (!scheduledAt || Number.isNaN(targetTime.getTime()) || targetTime.getTime() < Date.now() + 5 * 60_000) {
@@ -470,14 +803,16 @@ export const ComposerModal: React.FC = () => {
           ...basePayload,
           scheduled_at: targetTime.toISOString(),
         });
+        await clearActiveDraft();
         closeComposer();
         announce(`Post scheduled for ${formatFullDate(scheduled.scheduled_at)}`);
         return;
       }
 
       const created = await client.createStatus(basePayload);
-      if (composer.replyTo && visibility !== 'direct') {
-        notifyReplyCreated(created, composer.replyTo.id);
+      await clearActiveDraft();
+      if (effectiveReplyToId && visibility !== 'direct') {
+        notifyReplyCreated(created, effectiveReplyToId);
       } else {
         bumpTimeline();
       }
@@ -485,14 +820,22 @@ export const ComposerModal: React.FC = () => {
       announce(
         visibility === 'direct'
           ? 'Private message sent'
-          : composer.quoteStatus
+          : effectiveQuoteStatusId
             ? 'Quote post published'
-            : composer.replyTo
+            : effectiveReplyToId
               ? 'Reply published'
               : 'Post published',
       );
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not publish post');
+      if (media.length > 0 && isExpiredMediaError(err)) {
+        setExpiredMediaIds(new Set(media.map((m) => m.id)));
+        const notice =
+          'One or more previously uploaded media attachments have expired on the server and cannot be published. Remove them or re-upload before publishing.';
+        setExpiredMediaNotice(notice);
+        announce(notice);
+      } else {
+        announce(err instanceof Error ? err.message : 'Could not publish post');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -541,33 +884,130 @@ export const ComposerModal: React.FC = () => {
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
               ? 'Edit Post'
-              : composer.directTo
-                ? `Private Message to @${composer.directTo.username}`
-                : composer.quoteStatus
+              : effectiveDirectMeta
+                ? `Private Message to @${effectiveDirectMeta.username}`
+                : effectiveQuoteMeta
                   ? 'Quote Post'
-                  : composer.replyTo
-                    ? `Reply to @${composer.replyTo.account.username}`
+                  : effectiveReplyMeta
+                    ? `Reply to @${effectiveReplyMeta.username}`
                     : 'New Post'}
           </h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {!isEditing && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  closeComposer();
-                  setScheduledModalOpen(true);
-                }}
-              >
-                <CalendarClock size={14} aria-hidden="true" />
-                Scheduled
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
+                  onClick={() => {
+                    void (async () => {
+                      await flushDraftNow();
+                      closeComposer();
+                      setDraftsModalOpen(true);
+                    })();
+                  }}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  <span>Drafts</span>
+                  {draftCount > 0 && (
+                    <span className="rail-count-pill is-on" aria-hidden="true">
+                      {draftCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    void (async () => {
+                      await flushDraftNow();
+                      closeComposer();
+                      setScheduledModalOpen(true);
+                    })();
+                  }}
+                >
+                  <CalendarClock size={14} aria-hidden="true" />
+                  Scheduled
+                </button>
+              </>
             )}
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Close composer" onClick={attemptClose}>
               <X size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
+
+        {closeConfirmOpen && (
+          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                  {isEditing ? 'Discard unsaved edits?' : 'Save this draft before closing?'}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {isEditing
+                    ? 'Your edits to this published post will not be saved.'
+                    : 'You can save your unfinished post to Drafts, discard it, or keep editing.'}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setCloseConfirmOpen(false);
+                  textareaRef.current?.focus();
+                }}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ color: 'var(--danger-color)' }}
+                onClick={() => void handleDiscardAndClose()}
+              >
+                Discard
+              </button>
+              {!isEditing && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleSaveAndClose()}
+                >
+                  <Save size={13} aria-hidden="true" />
+                  Save draft
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {expiredMediaNotice && (
+          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <div style={{ flex: 1, fontSize: '0.82rem' }}>{expiredMediaNotice}</div>
+            </div>
+            {expiredMediaIds.size > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setMedia((prev) => prev.filter((item) => !expiredMediaIds.has(item.id)));
+                    setExpiredMediaIds(new Set());
+                    setExpiredMediaNotice(null);
+                  }}
+                >
+                  Remove expired attachments
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {composer.redraftNotice && (
           <div className="alt-gate-banner" style={{ marginBottom: 12 }}>
@@ -596,7 +1036,7 @@ export const ComposerModal: React.FC = () => {
           </div>
         )}
 
-        {composer.replyTo && (
+        {(composer.replyTo || restoredReplyTo) && (
           <div
             style={{
               padding: 10,
@@ -607,13 +1047,22 @@ export const ComposerModal: React.FC = () => {
               color: 'var(--text-secondary)',
             }}
           >
-            <strong>
-              <AccountName
-                name={composer.replyTo.account.display_name || composer.replyTo.account.username}
-                emojis={composer.replyTo.account.emojis}
-              />:
-            </strong>{' '}
-            {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
+            {composer.replyTo ? (
+              <>
+                <strong>
+                  <AccountName
+                    name={composer.replyTo.account.display_name || composer.replyTo.account.username}
+                    emojis={composer.replyTo.account.emojis}
+                  />:
+                </strong>{' '}
+                {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
+              </>
+            ) : restoredReplyTo ? (
+              <>
+                <strong>{restoredReplyTo.displayName || `@${restoredReplyTo.username}`}:</strong>{' '}
+                {restoredReplyTo.snippet}
+              </>
+            ) : null}
           </div>
         )}
 
@@ -661,14 +1110,14 @@ export const ComposerModal: React.FC = () => {
             />
           </div>
 
-          {composer.quoteStatus && (
+          {effectiveQuoteMeta && (
             <div className="quote-card" style={{ marginTop: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--accent-text)', fontWeight: 700, marginBottom: 4 }}>
                 <Quote size={13} aria-hidden="true" />
-                Quoting @{composer.quoteStatus.account.acct}
+                Quoting @{effectiveQuoteMeta.acct}
               </div>
               <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                {htmlToPlainText(composer.quoteStatus.content).slice(0, 200)}
+                {effectiveQuoteMeta.snippet}
               </div>
             </div>
           )}
@@ -695,6 +1144,14 @@ export const ComposerModal: React.FC = () => {
                         <img
                           src={m.previewUrl}
                           alt=""
+                          onError={() => {
+                            if (composer.draft) {
+                              setExpiredMediaIds((prev) => new Set(prev).add(m.id));
+                              setExpiredMediaNotice(
+                                'One or more media previews from this draft could not be loaded and may have expired on the server.',
+                              );
+                            }
+                          }}
                           style={{
                             width: 58,
                             height: 58,
@@ -764,6 +1221,13 @@ export const ComposerModal: React.FC = () => {
                           setAltConfirmOpen(false);
                           if (activeFocusId === m.id) setActiveFocusId(null);
                           setMedia((prev) => prev.filter((item) => item.id !== m.id));
+                          setExpiredMediaIds((prev) => {
+                            if (!prev.has(m.id)) return prev;
+                            const next = new Set(prev);
+                            next.delete(m.id);
+                            if (next.size === 0) setExpiredMediaNotice(null);
+                            return next;
+                          });
                           if (!isEditing) {
                             void client?.deleteMedia(m.id).catch(() => {});
                           }
