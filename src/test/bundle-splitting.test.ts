@@ -41,6 +41,7 @@ describe('Production bundle code-splitting regression check', () => {
       'src/components/EditProfileModal.tsx',
       'src/components/ReportModal.tsx',
       'src/components/ScheduledPostsModal.tsx',
+      'src/components/DraftsModal.tsx',
       'src/components/MediaLightbox.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/AuthScreen.tsx',
@@ -51,6 +52,7 @@ describe('Production bundle code-splitting regression check', () => {
       'src/components/ProfileView.tsx',
       'src/components/ExploreView.tsx',
       'src/components/ListsView.tsx',
+      'src/components/SearchView.tsx',
     ];
 
     for (const relPath of forbiddenInEntry) {

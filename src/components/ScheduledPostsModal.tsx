@@ -13,7 +13,7 @@ function toLocalDateTimeValue(iso: string): string {
 }
 
 export const ScheduledPostsModal: React.FC = () => {
-  const { client, scheduledModalOpen, setScheduledModalOpen, announce } = useApp();
+  const { client, scheduledModalOpen, confirmDialog, setScheduledModalOpen, announce, confirm } = useApp();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [items, setItems] = useState<ScheduledStatus[]>([]);
@@ -48,6 +48,7 @@ export const ScheduledPostsModal: React.FC = () => {
     if (!scheduledModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
         setScheduledModalOpen(false);
@@ -55,7 +56,7 @@ export const ScheduledPostsModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [scheduledModalOpen, setScheduledModalOpen]);
+  }, [scheduledModalOpen, confirmDialog, setScheduledModalOpen]);
 
   if (!scheduledModalOpen || !client?.isAuthenticated) return null;
 
@@ -80,7 +81,13 @@ export const ScheduledPostsModal: React.FC = () => {
   };
 
   const handleCancel = async (id: string) => {
-    if (!window.confirm('Cancel and delete this scheduled post?')) return;
+    const confirmed = await confirm({
+      title: 'Cancel scheduled post?',
+      description: 'This scheduled post will be permanently deleted and will not be published.',
+      confirmLabel: 'Delete scheduled post',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setBusyId(id);
     try {
       await client.deleteScheduledStatus(id);
