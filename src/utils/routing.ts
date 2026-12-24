@@ -1,6 +1,76 @@
+import type { List } from '../api/types';
 import type { RouteState, SearchTab } from '../state/AppContext';
 
+export const APP_TITLE = 'Solarium';
+
+const MAX_TITLE_SEGMENT_LENGTH = 60;
+
+export interface RouteTitleOptions {
+  lists?: ReadonlyArray<Pick<List, 'id' | 'title'>>;
+  profileName?: string | null;
+}
+
 const VALID_SEARCH_TABS: ReadonlySet<SearchTab> = new Set(['all', 'posts', 'accounts', 'hashtags']);
+
+function truncateTitleSegment(value: string, maxLength = MAX_TITLE_SEGMENT_LENGTH): string {
+  const normalized = value.trim().replace(/\s+/g, ' ');
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+export function formatDocumentTitle(viewLabel: string): string {
+  const normalized = viewLabel.trim().replace(/\s+/g, ' ');
+  return normalized ? `${normalized} — ${APP_TITLE}` : APP_TITLE;
+}
+
+export function routeToTitle(route: RouteState, options?: RouteTitleOptions): string {
+  switch (route.view) {
+    case 'home':
+      return formatDocumentTitle('Home');
+    case 'notifications':
+      return formatDocumentTitle('Notifications');
+    case 'messages':
+      return formatDocumentTitle('Messages');
+    case 'local':
+      return formatDocumentTitle('Local Timeline');
+    case 'federated':
+      return formatDocumentTitle('Federated Timeline');
+    case 'explore':
+      return formatDocumentTitle('Explore');
+    case 'search': {
+      const query = route.query ? truncateTitleSegment(route.query) : '';
+      return formatDocumentTitle(query ? `Search: ${query}` : 'Search');
+    }
+    case 'bookmarks':
+      return formatDocumentTitle('Bookmarks');
+    case 'favourites':
+      return formatDocumentTitle('Favourites');
+    case 'lists':
+      return formatDocumentTitle('Lists');
+    case 'list': {
+      const rawTitle =
+        route.title?.trim() ||
+        options?.lists?.find((l) => l.id === route.listId)?.title?.trim() ||
+        '';
+      const label = rawTitle ? truncateTitleSegment(rawTitle) : 'List';
+      return formatDocumentTitle(label);
+    }
+    case 'topics':
+      return formatDocumentTitle('Topics');
+    case 'tag': {
+      const cleanTag = truncateTitleSegment(route.tag.replace(/^#+/, ''));
+      return formatDocumentTitle(cleanTag ? `#${cleanTag}` : 'Hashtag');
+    }
+    case 'profile': {
+      const profileName = options?.profileName ? truncateTitleSegment(options.profileName) : '';
+      return formatDocumentTitle(profileName || 'Profile');
+    }
+    case 'settings':
+      return formatDocumentTitle('Settings');
+  }
+}
 
 function safeDecode(segment: string): string {
   try {

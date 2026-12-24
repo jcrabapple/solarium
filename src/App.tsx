@@ -13,6 +13,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { TimelineView } from './components/TimelineView';
+import { formatDocumentTitle, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 
@@ -329,6 +330,14 @@ const SolariumWorkspace: React.FC = () => {
     route,
     fontScale: prefs.fontScale,
   });
+
+  const documentTitle = activeSession
+    ? routeToTitle(route, { lists })
+    : formatDocumentTitle('Sign in');
+
+  useEffect(() => {
+    document.title = documentTitle;
+  }, [documentTitle, route]);
 
   if (!activeSession) {
     return (

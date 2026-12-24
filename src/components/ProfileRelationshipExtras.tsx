@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { usePopoverDialog } from '../utils/usePopoverDialog';
 
 export { useProfileRelationship } from '../state/useProfileRelationship';
 export type {
@@ -189,29 +190,20 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   const [memberListIds, setMemberListIds] = useState<Set<string>>(new Set());
   const [loadingLists, setLoadingLists] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const listsTriggerRef = useRef<HTMLButtonElement>(null);
+  const listsPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setListsOpen(false);
   }, [account.id]);
 
-  useEffect(() => {
-    if (!listsOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setListsOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setListsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [listsOpen]);
+  const { closeAndRestoreFocus: closeListsPopover } = usePopoverDialog({
+    open: listsOpen,
+    onClose: () => setListsOpen(false),
+    wrapperRef: wrapRef,
+    popoverRef: listsPopoverRef,
+    triggerRef: listsTriggerRef,
+  });
 
   if (!client?.isAuthenticated || !rel.following) return null;
 
@@ -359,6 +351,7 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
 
       <div className={`list-picker-wrap ${showLabels ? 'align-left' : ''}`} ref={wrapRef}>
         <button
+          ref={listsTriggerRef}
           type="button"
           className={btnClass}
           aria-haspopup="dialog"
@@ -372,7 +365,13 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
         </button>
 
         {listsOpen && (
-          <div className="list-picker-popover" role="dialog" aria-label={`Lists for @${account.username}`}>
+          <div
+            ref={listsPopoverRef}
+            tabIndex={-1}
+            className="list-picker-popover"
+            role="dialog"
+            aria-label={`Lists for @${account.username}`}
+          >
             <div className="list-picker-header">
               <span>Add to Lists</span>
               <button
@@ -380,7 +379,7 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
                 className="btn btn-ghost btn-icon"
                 style={{ width: 24, height: 24 }}
                 aria-label="Close list picker"
-                onClick={() => setListsOpen(false)}
+                onClick={closeListsPopover}
               >
                 <X size={13} aria-hidden="true" />
               </button>
