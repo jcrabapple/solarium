@@ -7,6 +7,7 @@ import { buildTimelineEntriesFromPages, matchesTimelineFilters } from '../utils/
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
+import { ViewErrorState } from './ViewErrorState';
 
 interface TimelineViewProps {
   kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag';
@@ -27,6 +28,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastFailedMaxIdRef = useRef<string | undefined>(undefined);
+  const requestSeqRef = useRef(0);
+  const prevIdentityRef = useRef<{
+    client: typeof client;
+    kind: typeof kind;
+    listId: typeof listId;
+    tag: typeof tag;
+  } | null>(null);
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
@@ -52,6 +61,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const load = useCallback(
     async (maxId?: string) => {
       if (!client) return;
+      const reqId = ++requestSeqRef.current;
       if (maxId) setLoadingMore(true);
       else setLoading(true);
       setError(null);
@@ -65,6 +75,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           exclude_replies: serverExcludeReplies ? true : undefined,
           only_media: prefs.onlyMedia ? true : undefined,
         });
+        if (requestSeqRef.current !== reqId) return;
         setNextMaxId(page.nextMaxId);
         setPages((prev) => {
           if (!maxId) return page.items.length > 0 ? [page.items] : [];
@@ -76,19 +87,43 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           setQueuedNew([]);
           setKbdSelectedId(null);
         }
+        lastFailedMaxIdRef.current = undefined;
       } catch (err) {
+        if (requestSeqRef.current !== reqId) return;
+        lastFailedMaxIdRef.current = maxId;
         setError(err instanceof Error ? err.message : 'Unable to load timeline');
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (requestSeqRef.current === reqId) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [client, kind, listId, tag, serverExcludeReblogs, serverExcludeReplies, prefs.onlyMedia],
   );
 
   useEffect(() => {
+    const prev = prevIdentityRef.current;
+    const identityChanged =
+      !prev ||
+      prev.client !== client ||
+      prev.kind !== kind ||
+      prev.listId !== listId ||
+      prev.tag !== tag;
+    prevIdentityRef.current = { client, kind, listId, tag };
+    if (identityChanged) {
+      setPages([]);
+      setNextMaxId(null);
+      setQueuedNew([]);
+      setKbdSelectedId(null);
+      setError(null);
+      lastFailedMaxIdRef.current = undefined;
+    }
     void load();
-  }, [load, timelineVersion]);
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, [client, kind, listId, tag, load, timelineVersion]);
 
   // Load follow state when viewing a #hashtag timeline
   useEffect(() => {
@@ -463,17 +498,23 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       )}
 
-      {error && (
-        <div className="state-banner" role="alert">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+      {error && entries.length > 0 && (
+        <ViewErrorState
+          variant="banner"
+          message={error}
+          onRetry={() => void load(lastFailedMaxIdRef.current)}
+        />
       )}
 
       {loading ? (
         <div className="empty-state" role="status" aria-live="polite">
           Loading posts…
         </div>
+      ) : error && entries.length === 0 ? (
+        <ViewErrorState
+          message={error}
+          onRetry={() => void load(lastFailedMaxIdRef.current)}
+        />
       ) : entries.length === 0 ? (
         <div className="empty-state">
           <p style={{ margin: 0, fontWeight: 600 }}>No posts match the current timeline filters.</p>

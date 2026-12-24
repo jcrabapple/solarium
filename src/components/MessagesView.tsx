@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCheck, Mail, MessageCircle, PenSquare, RefreshCw, Trash2 } from 'lucide-react';
 import type { Conversation } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 export const MessagesView: React.FC = () => {
   const {
@@ -17,37 +19,43 @@ export const MessagesView: React.FC = () => {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [nextMaxId, setNextMaxId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!client?.isAuthenticated) {
+  const isAuthenticated = Boolean(client?.isAuthenticated);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
       setConversations([]);
-      setLoading(false);
-      return;
+      setNextMaxId(null);
     }
-    setLoading(true);
-    try {
-      const page = await client.getConversations({ limit: 25 });
-      setConversations(page.items);
-      setNextMaxId(page.nextMaxId);
-      setUnreadMessagesCount(page.items.filter((c) => c.unread).length);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load private messages');
-    } finally {
-      setLoading(false);
-    }
-  }, [client, setUnreadMessagesCount, announce]);
+  }, [isAuthenticated]);
+
+  const messagesState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) {
+        return { items: [] as Conversation[], nextMaxId: null };
+      }
+      return client.getConversations({ limit: 25 });
+    },
+    [client, timelineVersion],
+    {
+      enabled: isAuthenticated,
+      fallbackError: 'Failed to load private messages',
+      onSuccess: (page) => {
+        setConversations(page.items);
+        setNextMaxId(page.nextMaxId);
+        setUnreadMessagesCount(page.items.filter((c) => c.unread).length);
+      },
+    },
+  );
+
+  const loading = messagesState.loading;
 
   useEffect(() => {
-    void load();
-  }, [load, timelineVersion]);
-
-  useEffect(() => {
-    if (!loading) {
+    if (!loading && !messagesState.error) {
       setUnreadMessagesCount(conversations.filter((c) => c.unread).length);
     }
-  }, [conversations, loading, setUnreadMessagesCount]);
+  }, [conversations, loading, messagesState.error, setUnreadMessagesCount]);
 
   const loadOlder = async () => {
     if (!client?.isAuthenticated || !nextMaxId || loadingMore) return;
@@ -118,7 +126,7 @@ export const MessagesView: React.FC = () => {
             type="button"
             className="btn btn-ghost btn-icon"
             aria-label="Refresh messages"
-            onClick={() => void load()}
+            onClick={() => messagesState.retry()}
           >
             <RefreshCw size={15} aria-hidden="true" />
           </button>
@@ -137,6 +145,11 @@ export const MessagesView: React.FC = () => {
         <div className="empty-state" role="status">
           Loading private messages…
         </div>
+      ) : messagesState.error && conversations.length === 0 ? (
+        <ViewErrorState
+          message={messagesState.error}
+          onRetry={messagesState.retry}
+        />
       ) : conversations.length === 0 ? (
         <div className="empty-state">
           <Mail size={28} style={{ opacity: 0.6, marginBottom: 8 }} aria-hidden="true" />
@@ -157,6 +170,13 @@ export const MessagesView: React.FC = () => {
         </div>
       ) : (
         <>
+          {messagesState.error && (
+            <ViewErrorState
+              variant="banner"
+              message={messagesState.error}
+              onRetry={messagesState.retry}
+            />
+          )}
           <ul className="conversation-list" aria-label="Private conversations">
             {conversations.map((conv) => {
               const last = conv.last_status;
