@@ -4,6 +4,11 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: var(--scroll-pad-top);
+  scroll-padding-bottom: var(--scroll-pad-bottom);
+}
+
 html,
 body {
   margin: 0;
@@ -189,7 +194,7 @@ button {
 
 .new-posts-bar {
   position: sticky;
-  top: calc(4.8rem + 8px);
+  top: calc(var(--scroll-pad-top) - var(--scroll-pad-buffer) + 8px);
   z-index: 19;
   height: 0;
   overflow: visible;
@@ -2869,7 +2874,7 @@ button {
   .center-column {
     border-left: none;
     border-right: none;
-    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--scroll-pad-bottom) + 12px);
   }
   .btn.tablet-search-btn {
     display: none;
@@ -2881,7 +2886,7 @@ button {
     position: sticky;
     top: 0;
     z-index: 25;
-    height: calc(52px + env(safe-area-inset-top, 0px));
+    height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px));
     padding: env(safe-area-inset-top, 0px) 12px 0;
     background: var(--bg-header);
     backdrop-filter: blur(14px);
@@ -2928,11 +2933,8 @@ button {
     flex-shrink: 0;
   }
   .center-header {
-    top: calc(52px + env(safe-area-inset-top, 0px));
+    top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px));
     padding: 11px 14px;
-  }
-  .new-posts-bar {
-    top: calc(52px + 4.4rem + env(safe-area-inset-top, 0px));
   }
   .center-header-title {
     font-size: 1.18rem;
