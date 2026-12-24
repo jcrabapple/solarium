@@ -1,7 +1,7 @@
 /**
- * fediscrobble-pill — Zero-dependency client SDK & <fediscrobble-pill> Web Component
- * for displaying post-time ("Listening to...") and live Now Playing pills in
- * Fediverse clients (Solarium, Elk, Phanpy, Mammut, etc.).
+ * FediScrobble — Zero-dependency client SDK for displaying post-time
+ * ("Listening to...") and live Now Playing pills in Fediverse clients
+ * (Solarium, Elk, Phanpy, Mammut, etc.).
  *
  * MIT License — safe to vendor as a single file or install as a package.
  */
@@ -319,7 +319,6 @@ export class FediScrobbleClient {
 
 	private readonly atCache = new Map<string, CacheEntry<ListeningTrack | null>>();
 	private readonly nowPlayingCache = new Map<string, CacheEntry<ListeningTrack | null>>();
-	private readonly wellKnownCache = new Map<string, CacheEntry<boolean>>();
 	private readonly originBackoffUntil = new Map<string, number>();
 	private readonly pendingBatches = new Map<
 		string,
@@ -338,14 +337,6 @@ export class FediScrobbleClient {
 		this.liveCacheTtlMs = options.liveCacheTtlMs ?? 30 * 1000;
 		this.timeoutMs = options.timeoutMs ?? 2500;
 		this.originBackoffMs = options.originBackoffMs ?? 60 * 1000;
-	}
-
-	/** Clear all in-memory caches and origin backoffs. */
-	clearCache() {
-		this.atCache.clear();
-		this.nowPlayingCache.clear();
-		this.wellKnownCache.clear();
-		this.originBackoffUntil.clear();
 	}
 
 	private isBackedOff(origin: string): boolean {
@@ -374,35 +365,6 @@ export class FediScrobbleClient {
 			return await this.fetchImpl(input, { ...init, signal: controller.signal });
 		} finally {
 			clearTimeout(timer);
-		}
-	}
-
-	/** Verify an arbitrary origin speaks FediScrobble via `/.well-known/fediscrobble`. */
-	async isFediScrobbleOrigin(origin: string): Promise<boolean> {
-		const normalized = origin.replace(/\/+$/, '');
-		const cached = this.wellKnownCache.get(normalized);
-		if (cached && cached.expiresAt > Date.now()) {
-			return cached.value;
-		}
-		if (this.isBackedOff(normalized)) return false;
-
-		try {
-			const res = await this.fetchWithTimeout(`${normalized}/.well-known/fediscrobble`);
-			if (!res.ok) {
-				if (res.status >= 500) this.recordOriginFailure(normalized);
-				this.wellKnownCache.set(normalized, { value: false, expiresAt: Date.now() + 5 * 60_000 });
-				return false;
-			}
-			const body = (await res.json()) as { software?: string };
-			const ok = body.software === 'fediscrobble';
-			this.wellKnownCache.set(normalized, {
-				value: ok,
-				expiresAt: Date.now() + (ok ? 60 * 60_000 : 5 * 60_000)
-			});
-			return ok;
-		} catch {
-			this.recordOriginFailure(normalized);
-			return false;
 		}
 	}
 
@@ -607,196 +569,4 @@ export class FediScrobbleClient {
 			item.resolve(results.get(item.ts) ?? null);
 		}
 	}
-}
-
-const defaultClient = new FediScrobbleClient();
-
-export function fetchListeningAt(
-	profile: Pick<DiscoveredFediScrobbleProfile, 'origin' | 'handle'>,
-	timestamp: string | Date
-): Promise<ListeningTrack | null> {
-	return defaultClient.getListeningAt(profile, timestamp);
-}
-
-export function fetchListeningBatch(
-	profile: Pick<DiscoveredFediScrobbleProfile, 'origin' | 'handle'>,
-	timestamps: readonly (string | Date)[]
-): Promise<Map<string, ListeningTrack | null>> {
-	return defaultClient.getListeningBatch(profile, timestamps);
-}
-
-export function fetchNowPlaying(
-	profile: Pick<DiscoveredFediScrobbleProfile, 'origin' | 'handle'>
-): Promise<ListeningTrack | null> {
-	return defaultClient.getNowPlaying(profile);
-}
-
-function escapeHtml(str: string): string {
-	return str
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
-}
-
-/**
- * Registers the `<fediscrobble-pill>` Web Component.
- *
- * Attributes:
- * - `origin`: FediScrobble origin (e.g. `https://fediscrobble.app`)
- * - `handle`: listener username or handle (e.g. `jason`)
- * - `ts`: optional ISO 8601 post timestamp (omit to show live Now Playing)
- * - `hide-artwork`: optional boolean attribute to skip remote cover images
- */
-export function registerFediScrobblePillElement(
-	tagName = 'fediscrobble-pill',
-	client: FediScrobbleClient = defaultClient
-) {
-	if (typeof customElements === 'undefined' || typeof HTMLElement === 'undefined') {
-		return;
-	}
-	if (customElements.get(tagName)) {
-		return;
-	}
-
-	class FediScrobblePillElement extends HTMLElement {
-		static get observedAttributes() {
-			return ['origin', 'handle', 'ts', 'hide-artwork'];
-		}
-
-		private readonly root: ShadowRoot;
-		private renderSeq = 0;
-
-		constructor() {
-			super();
-			this.root = this.attachShadow({ mode: 'open' });
-			this.hidden = true;
-		}
-
-		connectedCallback() {
-			void this.refresh();
-		}
-
-		attributeChangedCallback() {
-			if (this.isConnected) {
-				void this.refresh();
-			}
-		}
-
-		private async refresh() {
-			const seq = ++this.renderSeq;
-			const origin = this.getAttribute('origin')?.trim();
-			const handle = this.getAttribute('handle')?.trim();
-			const ts = this.getAttribute('ts')?.trim();
-			const hideArtwork = this.hasAttribute('hide-artwork');
-
-			if (!origin || !handle) {
-				this.hidden = true;
-				return;
-			}
-
-			const track = ts
-				? await client.getListeningAt({ origin, handle }, ts)
-				: await client.getNowPlaying({ origin, handle });
-
-			if (seq !== this.renderSeq) return;
-
-			if (!track || !track.track || !track.artist) {
-				this.hidden = true;
-				this.root.innerHTML = '';
-				return;
-			}
-
-			this.hidden = false;
-			const label = `${track.artist} — ${track.track}`;
-			const fallbackHref = `${origin.replace(/\/+$/, '')}/users/${encodeURIComponent(handle)}`;
-			const safeHref = sanitizeHttpUrl(track.url, fallbackHref);
-			const coverHtml =
-				!hideArtwork && track.cover_url && /^https?:\/\//i.test(track.cover_url)
-					? `<img class="cover" src="${escapeHtml(track.cover_url)}" alt="" loading="lazy" />`
-					: `<span class="note" aria-hidden="true">&#9835;</span>`;
-
-			this.root.innerHTML = `
-				<style>
-					:host { display: inline-block; max-width: 100%; font-family: system-ui, -apple-system, sans-serif; }
-					.pill {
-						display: inline-flex;
-						align-items: center;
-						gap: 6px;
-						max-width: 100%;
-						padding: 3px 10px 3px 5px;
-						border-radius: var(--fs-pill-radius, 9999px);
-						border: 1px solid var(--fs-pill-border, rgba(45, 212, 191, 0.28));
-						background: var(--fs-pill-bg, rgba(20, 184, 166, 0.08));
-						color: var(--fs-pill-text, inherit);
-						text-decoration: none;
-						font-size: 12px;
-						line-height: 1.3;
-						transition: border-color 120ms ease, background 120ms ease;
-					}
-					.pill:hover {
-						border-color: var(--fs-pill-accent, #2dd4bf);
-						background: var(--fs-pill-bg-hover, rgba(20, 184, 166, 0.14));
-					}
-					@media (prefers-reduced-motion: reduce) {
-						.pill { transition: none; }
-					}
-					.cover {
-						width: 18px;
-						height: 18px;
-						border-radius: 9999px;
-						object-fit: cover;
-						flex-shrink: 0;
-					}
-					.note {
-						display: inline-flex;
-						align-items: center;
-						justify-content: center;
-						width: 18px;
-						height: 18px;
-						border-radius: 9999px;
-						background: rgba(45, 212, 191, 0.18);
-						color: var(--fs-pill-accent, #2dd4bf);
-						font-size: 11px;
-						flex-shrink: 0;
-					}
-					.text {
-						overflow: hidden;
-						text-overflow: ellipsis;
-						white-space: nowrap;
-					}
-					.prefix { opacity: 0.72; font-weight: 500; }
-					.live-prefix { color: var(--fs-pill-accent, #2dd4bf); font-weight: 600; }
-					.artist { font-weight: 600; }
-					.sep { opacity: 0.55; }
-					.live-dot {
-						width: 6px;
-						height: 6px;
-						border-radius: 9999px;
-						background: var(--fs-pill-accent, #2dd4bf);
-						flex-shrink: 0;
-					}
-				</style>
-				<a
-					class="pill"
-					href="${escapeHtml(safeHref)}"
-					target="_blank"
-					rel="noopener noreferrer"
-					aria-label="${track.live ? 'Listening now to' : 'Listening to'} ${escapeHtml(label)}"
-					title="${escapeHtml(track.album ? `${label} (${track.album})` : label)}"
-				>
-					${coverHtml}
-					${!ts && track.live ? '<span class="live-dot" aria-hidden="true"></span>' : ''}
-					<span class="text">
-						${ts ? '<span class="prefix">Listening to: </span>' : '<span class="live-prefix">Listening now · </span>'}
-						<span class="artist">${escapeHtml(track.artist)}</span>
-						<span class="sep"> — </span>
-						<span class="track">${escapeHtml(track.track)}</span>
-					</span>
-				</a>
-			`;
-		}
-	}
-
-	customElements.define(tagName, FediScrobblePillElement);
 }
