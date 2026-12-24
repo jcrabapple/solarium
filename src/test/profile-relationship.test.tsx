@@ -448,4 +448,43 @@ describe('useProfileRelationship and shared profile relationship controls', () =
     expect(bumpTimeline).toHaveBeenCalledTimes(2);
     expect(announce).toHaveBeenCalledWith('Blocked @marcus@remote.example');
   });
+
+  it('list-picker-popover focuses its first interactive control even while lists are loading and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    const acc = makeAccount('acc-3', 'nadia');
+    const followingRel = makeRel('acc-3', { following: true });
+    let resolveLists: ((lists: []) => void) | undefined;
+    const pendingLists = new Promise<[]>((resolve) => {
+      resolveLists = resolve;
+    });
+
+    createMockContext({
+      inspector: { kind: 'profile', accountId: 'acc-3' },
+      client: {
+        getAccount: vi.fn().mockResolvedValue(acc),
+        getRelationships: vi.fn().mockResolvedValue([followingRel]),
+        getAccountLists: vi.fn().mockReturnValue(pendingLists),
+      },
+    });
+
+    render(<ContextualInspector />);
+
+    const listsTrigger = await screen.findByRole('button', { name: 'Manage lists for @nadia' });
+    await user.click(listsTrigger);
+
+    expect(screen.getByText('Loading lists…')).toBeInTheDocument();
+    const closeBtn = screen.getByRole('button', { name: 'Close list picker' });
+    await waitFor(() => {
+      expect(closeBtn).toHaveFocus();
+    });
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Lists for @nadia' })).not.toBeInTheDocument();
+    expect(listsTrigger).toHaveFocus();
+
+    // Clean up pending promise
+    await act(async () => {
+      resolveLists?.([]);
+    });
+  });
 });

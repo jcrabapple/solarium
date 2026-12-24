@@ -35,6 +35,7 @@ import {
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { usePopoverDialog } from '../utils/usePopoverDialog';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
 
@@ -120,6 +121,8 @@ export const ComposerModal: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const altInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const emojiWrapRef = useRef<HTMLDivElement>(null);
+  const emojiTriggerRef = useRef<HTMLButtonElement>(null);
+  const emojiPopoverRef = useRef<HTMLDivElement>(null);
   const emojiSearchRef = useRef<HTMLInputElement>(null);
 
   const defaultVisibility: Visibility =
@@ -362,10 +365,6 @@ export const ComposerModal: React.FC = () => {
         if (confirmDialog) return;
         e.preventDefault();
         e.stopPropagation();
-        if (emojiOpen) {
-          setEmojiOpen(false);
-          return;
-        }
         if (closeConfirmOpen) {
           setCloseConfirmOpen(false);
           return;
@@ -375,19 +374,16 @@ export const ComposerModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, confirmDialog, emojiOpen, closeConfirmOpen, attemptClose]);
+  }, [composer.open, confirmDialog, closeConfirmOpen, attemptClose]);
 
-  useEffect(() => {
-    if (!emojiOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!emojiWrapRef.current?.contains(e.target as Node)) {
-        setEmojiOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.setTimeout(() => emojiSearchRef.current?.focus(), 20);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [emojiOpen]);
+  usePopoverDialog({
+    open: emojiOpen,
+    onClose: () => setEmojiOpen(false),
+    wrapperRef: emojiWrapRef,
+    popoverRef: emojiPopoverRef,
+    triggerRef: emojiTriggerRef,
+    initialFocusRef: emojiSearchRef,
+  });
 
   // Track mobile visualViewport so composer stays cleanly above the on-screen keyboard (mobile widths only)
   useEffect(() => {
@@ -1650,6 +1646,7 @@ export const ComposerModal: React.FC = () => {
 
             <div className="emoji-picker-wrap" ref={emojiWrapRef}>
               <button
+                ref={emojiTriggerRef}
                 type="button"
                 className="btn btn-sm"
                 aria-haspopup="dialog"
@@ -1666,7 +1663,13 @@ export const ComposerModal: React.FC = () => {
               </button>
 
               {emojiOpen && (
-                <div className="emoji-picker-popover" role="dialog" aria-label="Custom emoji picker">
+                <div
+                  ref={emojiPopoverRef}
+                  tabIndex={-1}
+                  className="emoji-picker-popover"
+                  role="dialog"
+                  aria-label="Custom emoji picker"
+                >
                   <div className="search-box" style={{ marginBottom: 8 }}>
                     <Search size={13} aria-hidden="true" />
                     <input
