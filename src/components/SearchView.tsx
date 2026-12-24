@@ -12,6 +12,7 @@ import {
 } from '../utils/recentSearches';
 import { AccountName } from './RichText';
 import { StatusCard } from './StatusCard';
+import { ViewErrorState } from './ViewErrorState';
 
 interface SearchViewProps {
   query?: string;
@@ -76,6 +77,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetryTick, setSearchRetryTick] = useState(0);
 
   const tabRefs = useRef<Partial<Record<SearchTab, HTMLButtonElement | null>>>({});
   const inputRef = useRef<HTMLInputElement>(null);
@@ -172,7 +174,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
     return () => {
       cancelled = true;
     };
-  }, [client, trimmedQuery, tab, sessionKey]);
+  }, [client, trimmedQuery, tab, sessionKey, searchRetryTick]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,6 +283,10 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
           {bio && <div className="search-account-bio">{bio}</div>}
           <div className="search-account-stats">
             <span>
+              <strong>{formatCompactNumber(acc.following_count)}</strong> following
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
               <strong>{formatCompactNumber(acc.followers_count)}</strong> followers
             </span>
             <span aria-hidden="true">·</span>
@@ -322,12 +328,20 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   const renderEmptyState = (kind: SearchTab) => {
     if (searchError) {
       return (
-        <div className="empty-state" role="status">
-          <p style={{ margin: '0 0 6px', fontWeight: 600, color: 'var(--text-primary)' }}>
-            Couldn’t complete search
-          </p>
-          <p style={{ margin: 0 }}>{searchError}</p>
-          <p style={{ margin: '8px 0 0', fontSize: '0.84rem' }}>
+        <div>
+          <ViewErrorState
+            title="Couldn’t complete search"
+            message={searchError}
+            onRetry={() => setSearchRetryTick((t) => t + 1)}
+          />
+          <p
+            style={{
+              margin: '-12px 20px 24px',
+              textAlign: 'center',
+              fontSize: '0.84rem',
+              color: 'var(--text-muted)',
+            }}
+          >
             Some Mastodon servers restrict or disable full-text search, especially for signed-out sessions.
           </p>
         </div>

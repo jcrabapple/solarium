@@ -185,6 +185,15 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
       expect(accountsTab).toHaveAttribute('aria-selected', 'true');
       expect(window.location.search).toContain('tab=accounts');
 
+      // Account rows render following, followers, and posts counts
+      await waitFor(() => {
+        expect(screen.getAllByText(/\bfollowing\b/i).length).toBeGreaterThan(0);
+      });
+      const accountsPanel = screen.getByRole('tabpanel', { name: 'Accounts' });
+      expect(within(accountsPanel).getAllByText(/\bfollowing\b/i).length).toBeGreaterThan(0);
+      expect(within(accountsPanel).getAllByText(/\bfollowers\b/i).length).toBeGreaterThan(0);
+      expect(within(accountsPanel).getAllByText(/\bposts\b/i).length).toBeGreaterThan(0);
+
       // Simulate browser Back to Posts tab
       window.history.replaceState(
         {
@@ -421,9 +430,9 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
       render(<App />);
 
       await waitFor(() => {
-        expect(
-          screen.getByText(/Full-text search is disabled on this server/i),
-        ).toBeInTheDocument();
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(/Full-text search is disabled on this server/i);
+        expect(within(alert).getByRole('button', { name: /Retry/i })).toBeInTheDocument();
       });
     }, 15_000);
   });

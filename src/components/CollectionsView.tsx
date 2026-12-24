@@ -8,7 +8,7 @@ interface CollectionsViewProps {
 }
 
 export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
-  const { client, currentAccount, capabilities, openInspector, refreshSidebarData, announce } =
+  const { client, currentAccount, capabilities, openInspector, refreshSidebarData, announce, confirm } =
     useApp();
   const [items, setItems] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -136,7 +136,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
           <div>
             <h1 className="center-header-title">Collections</h1>
             <div className="center-header-subtitle">
-              Mastodon 4.6 / 5.0 Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+              Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
             </div>
           </div>
           {capabilities.collections && client?.isAuthenticated && (
@@ -155,7 +155,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       {!capabilities.collections && (
         <div className="state-banner">
           <span>
-            This server runs API v{capabilities.apiVersion}. Collections require Mastodon 4.6+ (API v10+).
+            Your server does not support Collections yet. Collections require Mastodon 4.6 or newer.
           </span>
         </div>
       )}
@@ -268,7 +268,13 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
                     className="btn btn-ghost btn-icon"
                     aria-label={`Delete collection ${col.name}`}
                     onClick={async () => {
-                      if (!window.confirm(`Delete collection “${col.name}”? This cannot be undone.`)) {
+                      const confirmed = await confirm({
+                        title: `Delete collection “${col.name}”?`,
+                        description: 'This collection will be permanently deleted and cannot be undone.',
+                        confirmLabel: 'Delete collection',
+                        tone: 'danger',
+                      });
+                      if (!confirmed) {
                         return;
                       }
                       try {

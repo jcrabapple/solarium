@@ -85,6 +85,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     openReportModal,
     bumpTimeline,
     announce,
+    confirm,
   } = useAppActions();
 
   const boostedBy = status.reblog ? status.account : null;
@@ -255,12 +256,14 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
   const performBoost = async (visibilityOverride?: Visibility) => {
     if (!client?.isAuthenticated || busyAction) return;
-    if (
-      !localStatus.reblogged &&
-      prefs.confirmBeforeBoost &&
-      !window.confirm(`Boost this post by @${localStatus.account.acct}?`)
-    ) {
-      return;
+    if (!localStatus.reblogged && prefs.confirmBeforeBoost) {
+      const confirmed = await confirm({
+        title: 'Boost post?',
+        description: `Boost this post by @${localStatus.account.acct} to your followers?`,
+        confirmLabel: 'Boost post',
+        tone: 'default',
+      });
+      if (!confirmed) return;
     }
     setBusyAction('boost');
     try {
@@ -365,7 +368,13 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     const confirmMsg = hadMedia
       ? 'Delete this post and open its text in the composer? Attached media will need to be re-uploaded.'
       : 'Delete this post and re-open it in the composer as a new draft?';
-    if (!window.confirm(confirmMsg)) return;
+    const confirmed = await confirm({
+      title: 'Delete and redraft post?',
+      description: confirmMsg,
+      confirmLabel: 'Delete & redraft',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     let draftText = htmlToPlainText(localStatus.content);
     let draftSpoiler = localStatus.spoiler_text ?? '';
@@ -415,7 +424,13 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const handleDelete = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    if (!window.confirm('Delete this post permanently?')) return;
+    const confirmed = await confirm({
+      title: 'Delete post?',
+      description: 'This post will be permanently deleted and cannot be recovered.',
+      confirmLabel: 'Delete post',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await client.deleteStatus(localStatus.id);
       onStatusDelete?.(localStatus.id);
@@ -444,7 +459,13 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const handleBlockAuthor = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    if (!window.confirm(`Block @${localStatus.account.acct}? You won’t see their posts or notifications.`)) return;
+    const confirmed = await confirm({
+      title: `Block @${localStatus.account.acct}?`,
+      description: 'You won’t see their posts or notifications.',
+      confirmLabel: 'Block account',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await client.blockAccount(localStatus.account.id, true);
       onAccountHidden?.(localStatus.account.id);

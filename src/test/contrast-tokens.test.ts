@@ -170,6 +170,21 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
       expect(contrastRatio(tokens['--accent-fg'], tokens['--accent-strong'])).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)('theme "%s" danger filled buttons (--danger-fg on --danger-bg and --danger-bg-hover) meet >= 4.5:1', (theme) => {
+      const tokens = getThemeTokens(theme);
+      expect(tokens['--danger-bg']).toBeDefined();
+      expect(tokens['--danger-bg-hover']).toBeDefined();
+      expect(tokens['--danger-fg']).toBeDefined();
+      expect(
+        contrastRatio(tokens['--danger-fg'], tokens['--danger-bg']),
+        `${theme} --danger-fg on --danger-bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(tokens['--danger-fg'], tokens['--danger-bg-hover']),
+        `${theme} --danger-fg on --danger-bg-hover`,
+      ).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('terracotta filled buttons achieve >= 5.0:1 contrast', () => {
       const terracotta = getAccentTokens('terracotta');
       expect(contrastRatio(terracotta['--accent-fg'], terracotta['--accent'])).toBeGreaterThanOrEqual(5.0);

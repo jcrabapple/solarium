@@ -621,6 +621,64 @@ button {
   font-weight: 600;
 }
 
+.rail-about-footer {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 4px;
+}
+
+.rail-about-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.rail-about-trigger:hover,
+.rail-about-trigger[aria-current='page'] {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+.diag-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-2, var(--bg-canvas));
+  font-size: 0.84rem;
+}
+
+.diag-row dt {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.diag-row dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+}
+
 /* Common Buttons & Inputs */
 .btn {
   display: inline-flex;
@@ -657,6 +715,15 @@ button {
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
+}
+.btn-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-bg-hover);
+  border-color: var(--danger-bg-hover);
 }
 .btn-ghost {
   border-color: transparent;
@@ -1839,6 +1906,98 @@ button {
   padding: 20px;
 }
 
+.modal-backdrop.confirm-dialog-backdrop {
+  z-index: 300;
+}
+
+.modal-card.confirm-dialog-card {
+  max-width: 440px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.confirm-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.confirm-dialog-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--badge-bg);
+  color: var(--accent-text);
+}
+
+.confirm-dialog-icon.is-danger {
+  color: var(--danger-color);
+}
+
+.confirm-dialog-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.confirm-dialog-description {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.composer-card {
+  position: relative;
+}
+
+.composer-card.is-drag-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-lg);
+}
+
+.composer-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent);
+  backdrop-filter: blur(2px);
+}
+
+.composer-drop-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 0.94rem;
+  box-shadow: var(--shadow-md);
+}
+
 .auth-modal-wrap {
   width: 100%;
   max-width: 520px;
@@ -1945,6 +2104,55 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+.view-error-panel {
+  display: flex;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+.view-error-card {
+  margin: 0;
+  width: 100%;
+  max-width: 460px;
+  text-align: left;
+  align-items: center;
+  color: var(--text-primary);
+}
+
+.view-error-banner {
+  align-items: center;
+  color: var(--text-primary);
+}
+
+.view-error-banner.is-compact {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  gap: 8px;
+}
+
+.view-error-icon {
+  flex-shrink: 0;
+  color: var(--danger-color);
+}
+
+.view-error-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  word-break: break-word;
+}
+
+.view-error-title {
+  font-weight: 700;
+}
+
+.view-error-retry {
+  flex-shrink: 0;
 }
 
 /* Notifications & Collections & Profile */
