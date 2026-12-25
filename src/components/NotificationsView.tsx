@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AtSign,
   BarChart2,
@@ -23,6 +23,7 @@ import type {
   NotificationRequest,
   NotificationType,
 } from '../api/types';
+import { CardSkeleton } from './Skeleton';
 import { useApp } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
@@ -69,6 +70,7 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce, confirm } = useApp();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
+  const [policyRequested, setPolicyRequested] = useState(false);
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [followRequests, setFollowRequests] = useState<Account[]>([]);
@@ -76,37 +78,76 @@ export const NotificationsView: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
 
-  const notifState = useAsyncViewState(
+  const isFeedTab = tab === 'all' || tab === 'mentions' || tab === 'quotes';
+
+  const selectTab = (nextTab: NotifTab) => {
+    setTab(nextTab);
+    if (nextTab === 'policy') {
+      setPolicyRequested(true);
+    }
+  };
+
+  const feedState = useAsyncViewState(
     async () => {
       if (!client?.isAuthenticated) throw new Error('Not authenticated');
       const types =
         tab === 'mentions' ? ['mention'] : tab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
-      const [g, reqs, fReqs, pol] = await Promise.all([
-        client.getGroupedNotifications({ types, limit: 30 }),
-        capabilities.notificationRequests ? client.getNotificationRequests() : Promise.resolve([]),
-        client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
-        capabilities.notificationRequests ? client.getNotificationPolicy().catch(() => null) : Promise.resolve(null),
-      ]);
-      return { g, reqs, fReqs, pol };
+      return client.getGroupedNotifications({ types, limit: 30 });
     },
-    [client, tab, capabilities.notificationRequests],
+    [client, tab],
     {
-      enabled: Boolean(client?.isAuthenticated),
+      enabled: Boolean(client?.isAuthenticated && isFeedTab),
       fallbackError: 'Failed to load notifications',
-      onSuccess: ({ g, reqs, fReqs, pol }) => {
+      onSuccess: (g) => {
         setGrouped(g);
-        setRequests(reqs);
-        setFollowRequests(fReqs.items);
-        setPolicy(pol);
         setHasMore(g.notification_groups.length >= 25);
 
-        const newestId = g.notification_groups[0]?.most_recent_notification_id;
-        markNotificationsRead(newestId);
+        if (isFeedTab) {
+          const newestId = g.notification_groups[0]?.most_recent_notification_id;
+          markNotificationsRead(newestId);
+        }
       },
     },
   );
 
-  const loading = notifState.loading;
+  const requestsState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) throw new Error('Not authenticated');
+      const [reqs, fReqs] = await Promise.all([
+        capabilities.notificationRequests ? client.getNotificationRequests() : Promise.resolve([]),
+        client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
+      ]);
+      return { reqs, fReqs };
+    },
+    [client, capabilities.notificationRequests],
+    {
+      enabled: Boolean(client?.isAuthenticated),
+      fallbackError: 'Failed to load notification requests',
+      onSuccess: ({ reqs, fReqs }) => {
+        setRequests(reqs);
+        setFollowRequests(fReqs.items);
+      },
+    },
+  );
+
+  const policyState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) throw new Error('Not authenticated');
+      return client.getNotificationPolicy();
+    },
+    [client, capabilities.notificationRequests],
+    {
+      enabled: Boolean(client?.isAuthenticated && capabilities.notificationRequests && policyRequested),
+      fallbackError: 'Failed to load notification policy',
+      onSuccess: (pol) => {
+        setPolicy(pol);
+      },
+    },
+  );
+
+  const activeLoader =
+    tab === 'requests' ? requestsState : tab === 'policy' ? policyState : feedState;
+  const loading = activeLoader.loading;
 
   const loadOlder = async () => {
     if (!client?.isAuthenticated || !grouped || loadingMore) return;
@@ -146,9 +187,18 @@ export const NotificationsView: React.FC = () => {
     }
   };
 
-  const accountMap = new Map(grouped?.accounts.map((a) => [a.id, a]) ?? []);
-  const statusMap = new Map(grouped?.statuses.map((s) => [s.id, s]) ?? []);
-  const collectionMap = new Map(grouped?.collections?.map((c) => [c.id, c]) ?? []);
+  const accountMap = useMemo(
+    () => new Map(grouped?.accounts.map((a) => [a.id, a]) ?? []),
+    [grouped],
+  );
+  const statusMap = useMemo(
+    () => new Map(grouped?.statuses.map((s) => [s.id, s]) ?? []),
+    [grouped],
+  );
+  const collectionMap = useMemo(
+    () => new Map(grouped?.collections?.map((c) => [c.id, c]) ?? []),
+    [grouped],
+  );
 
   const handlePolicyChange = async (key: keyof NotificationPolicy, val: NotificationPolicyRule) => {
     if (!client || !policy) return;
@@ -224,7 +274,11 @@ export const NotificationsView: React.FC = () => {
               if (!confirmed) return;
               try {
                 await client.clearNotifications();
-                notifState.retry();
+                setGrouped(null);
+                setHasMore(false);
+                if (isFeedTab) {
+                  feedState.retry();
+                }
                 announce('Cleared notifications');
               } catch (err) {
                 announce(extractErrorMessage(err, 'Could not clear notifications'));
@@ -245,10 +299,10 @@ export const NotificationsView: React.FC = () => {
           const i = tabItems.findIndex(([id]) => id === tab);
           if (e.key === 'ArrowRight') {
             e.preventDefault();
-            setTab(tabItems[(i + 1) % tabItems.length][0]);
+            selectTab(tabItems[(i + 1) % tabItems.length][0]);
           } else if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            setTab(tabItems[(i - 1 + tabItems.length) % tabItems.length][0]);
+            selectTab(tabItems[(i - 1 + tabItems.length) % tabItems.length][0]);
           }
         }}
       >
@@ -262,7 +316,7 @@ export const NotificationsView: React.FC = () => {
             aria-controls={`notif-panel-${id}`}
             tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
-            onClick={() => setTab(id)}
+            onClick={() => selectTab(id)}
           >
             {label}
           </button>
@@ -271,13 +325,11 @@ export const NotificationsView: React.FC = () => {
 
       <div id={`notif-panel-${tab}`} role="tabpanel" aria-labelledby={`notif-tab-${tab}`}>
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading notifications…
-          </div>
-        ) : notifState.error ? (
+          <CardSkeleton count={5} variant="row" showAvatar lines={2} label="Loading notifications" />
+        ) : activeLoader.error ? (
           <ViewErrorState
-            message={notifState.error}
-            onRetry={notifState.retry}
+            message={activeLoader.error}
+            onRetry={activeLoader.retry}
           />
         ) : tab === 'requests' ? (
           totalRequestCount === 0 ? (

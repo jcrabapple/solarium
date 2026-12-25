@@ -340,6 +340,11 @@ button {
   transform: none;
 }
 
+.left-rail-drafts-btn {
+  margin-top: -6px;
+  margin-bottom: 10px;
+}
+
 .rail-section {
   margin-top: 10px;
   padding: 12px;
@@ -2015,6 +2020,112 @@ button {
   box-shadow: var(--shadow-md);
 }
 
+.composer-thread-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.composer-thread-segment {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.composer-thread-segment.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.composer-thread-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  padding-top: 2px;
+}
+
+.composer-thread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-thread-connector {
+  width: 2px;
+  flex: 1;
+  min-height: 16px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.composer-thread-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.composer-thread-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer-thread-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.composer-thread-add-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.composer-thread-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.draft-thread-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: transparent;
+  font-weight: 700;
+}
+
 .auth-modal-wrap {
   width: 100%;
   max-width: 520px;
@@ -3212,6 +3323,26 @@ button {
   .mobile-topbar .brand-mark {
     display: inline-flex;
   }
+  .mobile-topbar .mobile-menu-btn {
+    position: relative;
+  }
+  .mobile-menu-draft-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 0.65rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px var(--bg-header);
+  }
   .mobile-topbar .mobile-menu-btn.is-avatar-trigger,
   .mobile-topbar .mobile-search-btn.is-drawer-trigger {
     align-items: center;
@@ -3281,10 +3412,10 @@ button {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 56px;
+    min-width: 48px;
     min-height: 46px;
-    font-size: 0.7rem;
-    padding: 5px 8px;
+    font-size: 0.68rem;
+    padding: 5px 4px;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
   }
@@ -3905,3 +4036,208 @@ button {
     padding: 12px 14px 4px;
   }
 }
+
+/* ===========================
+   Optimistic Pending States
+   =========================== */
+.action-btn.is-pending,
+.btn.is-pending {
+  opacity: 0.72;
+  cursor: progress;
+  animation: solarium-pending-pulse 1.1s ease-in-out infinite;
+}
+
+.action-btn.is-pending:disabled,
+.btn.is-pending:disabled {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+@keyframes solarium-pending-pulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+/* ===========================
+   Reusable View Skeletons
+   =========================== */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-block {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface-hover) 25%,
+    var(--bg-surface-elevated) 50%,
+    var(--bg-surface-hover) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+:root[data-theme='high-contrast'] .skeleton-block {
+  border: 1px solid var(--border-subtle);
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+
+.skeleton-circle {
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.skeleton-avatar {
+  width: 44px;
+  height: 44px;
+}
+
+.skeleton-avatar-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.skeleton-avatar-xs {
+  width: 24px;
+  height: 24px;
+}
+
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeleton-card-stack {
+  padding: 14px 20px;
+  gap: 12px;
+}
+
+.skeleton-status-card:hover {
+  background: transparent;
+}
+
+.skeleton-status-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-media {
+  width: 100%;
+  height: 180px;
+  border-radius: var(--radius-md);
+  margin-top: 2px;
+}
+
+.skeleton-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 4px;
+}
+
+.skeleton-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.skeleton-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.skeleton-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-profile-banner {
+  width: 100%;
+  height: 175px;
+  border-radius: 0;
+}
+
+.skeleton-profile-header.is-compact .skeleton-profile-banner {
+  height: 120px;
+}
+
+.skeleton-profile-avatar {
+  width: 76px;
+  height: 76px;
+  border: 3px solid var(--bg-canvas);
+}
+
+.skeleton-profile-stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    background: var(--bg-surface-hover);
+  }
+  .action-btn.is-pending,
+  .btn.is-pending {
+    animation: none;
+  }
+}
+
+:root[data-reduce-motion='true'] .skeleton-block {
+  animation: none;
+  background: var(--bg-surface-hover);
+}
+
+:root[data-reduce-motion='true'] .action-btn.is-pending,
+:root[data-reduce-motion='true'] .btn.is-pending {
+  animation: none;
+}
+

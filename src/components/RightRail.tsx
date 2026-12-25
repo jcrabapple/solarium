@@ -6,6 +6,7 @@ import {
   Clock,
   Contrast,
   Expand,
+  FileText,
   Hash,
   Keyboard,
   Moon,
@@ -39,6 +40,7 @@ import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
@@ -48,9 +50,7 @@ const ContextualInspector = lazy(() =>
 const InspectorLoadingFallback: React.FC = () => (
   <section className="inspector-panel" aria-label="Loading inspector">
     <div className="inspector-body">
-      <div className="empty-state" role="status" aria-live="polite">
-        Loading…
-      </div>
+      <StatusSkeleton count={2} compact label="Loading inspector" />
     </div>
   </section>
 );
@@ -80,6 +80,8 @@ export const RightRail: React.FC = () => {
     setShortcutsOpen,
     mobileSearchOpen,
     setMobileSearchOpen,
+    draftCount,
+    setDraftsModalOpen,
   } = useApp();
 
   const activeSessionId = activeSession?.id ?? null;
@@ -270,6 +272,24 @@ export const RightRail: React.FC = () => {
         quickDraftCreatedAtRef.current = null;
         quickUserEditedRef.current = false;
         setQuickText('');
+      } else if (ev.type === 'save' && ev.draftId === QUICK_DRAFT_ID) {
+        if (ev.origin === 'right-rail') return;
+        if (quickDebounceRef.current) {
+          window.clearTimeout(quickDebounceRef.current);
+          quickDebounceRef.current = null;
+        }
+        quickUserEditedRef.current = false;
+        if (ev.draft) {
+          quickDraftCreatedAtRef.current = ev.draft.createdAt;
+          setQuickText(ev.draft.text);
+        } else {
+          void getDraft(activeSessionId, QUICK_DRAFT_ID).then((draft) => {
+            if (cancelled || !draft) return;
+            quickDraftCreatedAtRef.current = draft.createdAt;
+            quickUserEditedRef.current = false;
+            setQuickText(draft.text);
+          });
+        }
       }
     });
 
@@ -300,27 +320,30 @@ export const RightRail: React.FC = () => {
       if (textToSave.trim()) {
         const now = Date.now();
         if (!quickDraftCreatedAtRef.current) quickDraftCreatedAtRef.current = now;
-        void saveDraft({
-          id: QUICK_DRAFT_ID,
-          sessionId: activeSessionId,
-          surface: 'quick',
-          text: textToSave,
-          spoilerText: '',
-          showCW: false,
-          visibility: defaultVisibility,
-          quotePolicy: defaultQuotePolicy,
-          language: currentAccount?.source?.language ?? '',
-          sensitiveMedia: false,
-          media: [],
-          poll: null,
-          scheduleOpen: false,
-          scheduledAt: '',
-          replyTo: null,
-          quoteStatus: null,
-          directTo: null,
-          createdAt: quickDraftCreatedAtRef.current,
-          updatedAt: now,
-        });
+        void saveDraft(
+          {
+            id: QUICK_DRAFT_ID,
+            sessionId: activeSessionId,
+            surface: 'quick',
+            text: textToSave,
+            spoilerText: '',
+            showCW: false,
+            visibility: defaultVisibility,
+            quotePolicy: defaultQuotePolicy,
+            language: currentAccount?.source?.language ?? '',
+            sensitiveMedia: false,
+            media: [],
+            poll: null,
+            scheduleOpen: false,
+            scheduledAt: '',
+            replyTo: null,
+            quoteStatus: null,
+            directTo: null,
+            createdAt: quickDraftCreatedAtRef.current,
+            updatedAt: now,
+          },
+          { origin: 'right-rail' },
+        );
       } else {
         quickDraftCreatedAtRef.current = null;
         void deleteDraft(activeSessionId, QUICK_DRAFT_ID);
@@ -662,31 +685,91 @@ export const RightRail: React.FC = () => {
             <section className="rail-section" style={{ marginTop: 0 }} aria-label="Quick post composer">
               <div className="rail-section-title">
                 <span>Quick Compose</span>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
-                  onClick={() => {
-                    const transferred = quickText;
-                    if (quickDebounceRef.current) {
-                      window.clearTimeout(quickDebounceRef.current);
-                      quickDebounceRef.current = null;
-                    }
-                    quickDraftCreatedAtRef.current = null;
-                    quickUserEditedRef.current = false;
-                    setQuickText('');
-                    if (activeSessionId) {
-                      void deleteDraft(activeSessionId, QUICK_DRAFT_ID);
-                    }
-                    openComposer({
-                      initialText: transferred || undefined,
-                      fromTransfer: Boolean(transferred.trim()),
-                    });
-                  }}
-                >
-                  <Expand size={12} aria-hidden="true" />
-                  Full editor
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}
+                    aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
+                    onClick={() => {
+                      const openDrafts = async () => {
+                        if (quickDebounceRef.current && activeSessionId) {
+                          window.clearTimeout(quickDebounceRef.current);
+                          quickDebounceRef.current = null;
+                          if (quickUserEditedRef.current) {
+                            if (quickText.trim()) {
+                              const now = Date.now();
+                              if (!quickDraftCreatedAtRef.current) quickDraftCreatedAtRef.current = now;
+                              await saveDraft(
+                                {
+                                  id: QUICK_DRAFT_ID,
+                                  sessionId: activeSessionId,
+                                  surface: 'quick',
+                                  text: quickText,
+                                  spoilerText: '',
+                                  showCW: false,
+                                  visibility: defaultVisibility,
+                                  quotePolicy: defaultQuotePolicy,
+                                  language: currentAccount?.source?.language ?? '',
+                                  sensitiveMedia: false,
+                                  media: [],
+                                  poll: null,
+                                  scheduleOpen: false,
+                                  scheduledAt: '',
+                                  replyTo: null,
+                                  quoteStatus: null,
+                                  directTo: null,
+                                  createdAt: quickDraftCreatedAtRef.current,
+                                  updatedAt: now,
+                                },
+                                { origin: 'right-rail' },
+                              );
+                            } else {
+                              quickDraftCreatedAtRef.current = null;
+                              await deleteDraft(activeSessionId, QUICK_DRAFT_ID);
+                            }
+                          }
+                        }
+                        setMobileSearchOpen(false);
+                        setDraftsModalOpen(true);
+                      };
+                      void openDrafts();
+                    }}
+                  >
+                    <FileText size={12} aria-hidden="true" />
+                    <span>Drafts</span>
+                    {draftCount > 0 && (
+                      <span className="rail-count-pill is-on" aria-hidden="true">
+                        {draftCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
+                    onClick={() => {
+                      const transferred = quickText;
+                      if (quickDebounceRef.current) {
+                        window.clearTimeout(quickDebounceRef.current);
+                        quickDebounceRef.current = null;
+                      }
+                      quickDraftCreatedAtRef.current = null;
+                      quickUserEditedRef.current = false;
+                      setQuickText('');
+                      if (activeSessionId) {
+                        void deleteDraft(activeSessionId, QUICK_DRAFT_ID);
+                      }
+                      openComposer({
+                        initialText: transferred || undefined,
+                        fromTransfer: Boolean(transferred.trim()),
+                      });
+                    }}
+                  >
+                    <Expand size={12} aria-hidden="true" />
+                    Full editor
+                  </button>
+                </div>
               </div>
               <form onSubmit={handleQuickPost} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <label htmlFor="quick-compose-input" className="sr-only">
@@ -765,9 +848,7 @@ export const RightRail: React.FC = () => {
               {trendingOpen && (
                 <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {trendingLoading && tags.length === 0 && links.length === 0 ? (
-                    <div className="empty-state" role="status" style={{ padding: '10px 8px', fontSize: '0.8rem' }}>
-                      Loading trending…
-                    </div>
+                    <CardSkeleton count={4} variant="compact" lines={1} label="Loading trending" />
                   ) : tags.length === 0 && links.length === 0 ? (
                     <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       No trending topics right now.

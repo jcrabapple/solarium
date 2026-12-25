@@ -18,6 +18,7 @@ import {
 } from './ProfileRelationshipExtras';
 import { StatusCard } from './StatusCard';
 import { ListeningPill } from './ListeningPill';
+import { ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 interface ProfileViewProps {
@@ -153,8 +154,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   if (profileState.loading) {
     return (
-      <div className="empty-state" role="status">
-        Loading profile…
+      <div>
+        <ProfileHeaderSkeleton label="Loading profile" />
+        <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
     );
   }
@@ -170,8 +172,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   if (!account) {
     return (
-      <div className="empty-state" role="status">
-        Loading profile…
+      <div>
+        <ProfileHeaderSkeleton label="Loading profile" />
+        <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
     );
   }
@@ -347,9 +350,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
             )}
           </div>
         ) : tabState.loading ? (
-          <div className="empty-state" role="status">
-            Loading posts…
-          </div>
+          <StatusSkeleton count={3} label="Loading posts" />
         ) : tabState.error ? (
           <ViewErrorState
             message={tabState.error}

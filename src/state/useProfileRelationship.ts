@@ -61,9 +61,28 @@ export function useProfileRelationship({
     const targetId = account.id;
     const targetAcct = account.acct;
     const targetLocked = account.locked;
-    const wasFollowing = rel.following;
-    const wasRequested = rel.requested;
+    const prevRel = rel;
+    const prevFollowersCount = account.followers_count;
+    const wasFollowing = prevRel.following;
+    const wasRequested = prevRel.requested;
     const shouldFollow = !isFollowingOrRequested;
+
+    const optimisticRel: Relationship = shouldFollow
+      ? targetLocked
+        ? { ...prevRel, following: false, requested: true }
+        : { ...prevRel, following: true, requested: false }
+      : { ...prevRel, following: false, requested: false };
+
+    const optimisticDelta = shouldFollow ? (targetLocked ? 0 : 1) : wasFollowing ? -1 : 0;
+
+    setRel(optimisticRel);
+    if (optimisticDelta !== 0) {
+      setAccount((prev) =>
+        prev && prev.id === targetId
+          ? { ...prev, followers_count: Math.max(0, prev.followers_count + optimisticDelta) }
+          : prev,
+      );
+    }
 
     try {
       const next = await client.followAccount(targetId, shouldFollow);
@@ -71,11 +90,20 @@ export function useProfileRelationship({
 
       setRel(next);
       if (next.following) {
-        setAccount((prev) =>
-          prev && prev.id === targetId ? { ...prev, followers_count: prev.followers_count + 1 } : prev,
-        );
+        if (optimisticDelta !== 1) {
+          setAccount((prev) =>
+            prev && prev.id === targetId
+              ? { ...prev, followers_count: prevFollowersCount + 1 }
+              : prev,
+          );
+        }
         announce(`Following @${targetAcct}`);
       } else if (next.requested) {
+        if (optimisticDelta !== 0) {
+          setAccount((prev) =>
+            prev && prev.id === targetId ? { ...prev, followers_count: prevFollowersCount } : prev,
+          );
+        }
         announce(
           targetLocked
             ? `Follow request sent to @${targetAcct}`
@@ -107,11 +135,15 @@ export function useProfileRelationship({
           }
         }
       } else {
-        if (wasFollowing) {
+        if (wasFollowing && optimisticDelta !== -1) {
           setAccount((prev) =>
             prev && prev.id === targetId
-              ? { ...prev, followers_count: Math.max(0, prev.followers_count - 1) }
+              ? { ...prev, followers_count: Math.max(0, prevFollowersCount - 1) }
               : prev,
+          );
+        } else if (!wasFollowing && optimisticDelta !== 0) {
+          setAccount((prev) =>
+            prev && prev.id === targetId ? { ...prev, followers_count: prevFollowersCount } : prev,
           );
         }
         announce(
@@ -121,6 +153,14 @@ export function useProfileRelationship({
         );
       }
     } catch (err) {
+      if (mountedRef.current && activeAccountIdRef.current === targetId) {
+        setRel(prevRel);
+        if (optimisticDelta !== 0) {
+          setAccount((prev) =>
+            prev && prev.id === targetId ? { ...prev, followers_count: prevFollowersCount } : prev,
+          );
+        }
+      }
       announce(err instanceof Error ? err.message : 'Follow action failed');
     } finally {
       if (mountedRef.current) setBusy(false);

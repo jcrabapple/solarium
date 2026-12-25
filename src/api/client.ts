@@ -45,6 +45,39 @@ import type {
   WebPushSubscription,
 } from './types';
 
+export function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export type StreamEventType =
   | 'update'
   | 'notification'
@@ -99,7 +132,11 @@ export interface IMastodonClient {
   muteStatus(id: string, mute: boolean): Promise<Status>;
   translateStatus(id: string, lang?: string): Promise<Translation>;
   votePoll(pollId: string, choices: number[]): Promise<Poll>;
-  uploadMedia(file: File, description?: string): Promise<MediaAttachment>;
+  uploadMedia(
+    file: File,
+    description?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<MediaAttachment>;
   updateMedia(
     id: string,
     patch: string | { description?: string; focus?: string },
@@ -823,28 +860,41 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
-  async uploadMedia(file: File, description?: string): Promise<MediaAttachment> {
+  async uploadMedia(
+    file: File,
+    description?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<MediaAttachment> {
+    const signal = opts?.signal;
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     const form = new FormData();
     form.append('file', file);
     if (description) form.append('description', description);
     const { data, status } = await this.requestWithMeta<MediaAttachment>('/api/v2/media', {
       method: 'POST',
       body: form,
+      signal,
     });
     // Mastodon returns 202 Accepted (url: null) while transcoding video/GIFV/large images
     if (status === 202 || !data.url) {
       let latest = data;
       for (let attempt = 0; attempt < 12; attempt++) {
-        await new Promise((resolve) => window.setTimeout(resolve, Math.min(2000, 400 + attempt * 250)));
+        await sleepWithSignal(Math.min(2000, 400 + attempt * 250), signal);
         try {
           const poll = await this.requestWithMeta<MediaAttachment>(
             `/api/v1/media/${encodeURIComponent(data.id)}`,
+            { signal },
           );
           latest = poll.data;
           if (poll.status === 200 && latest.url) {
             return latest;
           }
-        } catch {
+        } catch (err) {
+          if (signal?.aborted || isAbortError(err)) {
+            throw err;
+          }
           break;
         }
       }

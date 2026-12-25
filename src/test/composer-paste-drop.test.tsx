@@ -349,7 +349,7 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('queues concurrent pastes and drops in FIFO order, shows per-file placeholders, and enforces maxMediaAttachments', async () => {
+  it('handles concurrent pastes and drops in FIFO order, shows per-file placeholders, and enforces maxMediaAttachments', async () => {
     const deferreds = new Map<string, ReturnType<typeof createDeferred<MediaAttachment>>>();
     const uploadOrder: string[] = [];
     vi.spyOn(DemoMastodonClient.prototype, 'uploadMedia').mockImplementation((file: File) => {
@@ -361,7 +361,7 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
 
     const { dialog, card, textarea } = await openComposerInDemo();
 
-    // First batch via paste (2 files)
+    // First batch via paste (2 files -> both start uploading within concurrency pool)
     const pasteEvent = createEvent.paste(textarea);
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: makeClipboardData({
@@ -371,13 +371,11 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
     fireEvent(textarea, pasteEvent);
 
     await waitFor(() => {
-      expect(within(dialog).getByText('first.png')).toBeInTheDocument();
-      expect(within(dialog).getByText('second.png')).toBeInTheDocument();
+      expect(within(dialog).getByRole('status', { name: /Uploading first\.png/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole('status', { name: /Uploading second\.png/i })).toBeInTheDocument();
     });
-    expect(within(dialog).getByRole('status', { name: /Uploading first\.png/i })).toBeInTheDocument();
-    expect(within(dialog).getByRole('status', { name: /Queued second\.png/i })).toBeInTheDocument();
 
-    // Concurrent drop while first.png is still uploading (3 more files -> only 2 fit before cap of 4)
+    // Concurrent drop while first batch is still uploading (3 more files -> only 2 fit before cap of 4)
     const dropEvent = createEvent.drop(card);
     Object.defineProperty(dropEvent, 'dataTransfer', {
       value: makeDragTransfer({
@@ -392,30 +390,29 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
     fireEvent(card, dropEvent);
 
     await waitFor(() => {
-      expect(within(dialog).getByText('third.png')).toBeInTheDocument();
-      expect(within(dialog).getByText('fourth.png')).toBeInTheDocument();
+      expect(within(dialog).getByRole('status', { name: /Uploading third\.png/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole('status', { name: /Uploading fourth\.png/i })).toBeInTheDocument();
     });
     expect(within(dialog).queryByText('fifth.png')).not.toBeInTheDocument();
     expect(screen.getAllByText(/You can attach up to 4 media files per post/i).length).toBeGreaterThan(0);
 
-    // Resolve uploads sequentially and verify incremental commits
+    // Resolve uploads and verify incremental commits and placeholder removal
     deferreds.get('first.png')!.resolve(makeAttachment('m1'));
     await waitFor(() => {
       expect(within(dialog).getByLabelText(/Alt description for attachment 1/i)).toBeInTheDocument();
       expect(within(dialog).queryByText('first.png')).not.toBeInTheDocument();
-      expect(within(dialog).getByRole('status', { name: /Uploading second\.png/i })).toBeInTheDocument();
     });
 
     deferreds.get('second.png')!.resolve(makeAttachment('m2'));
     await waitFor(() => {
       expect(within(dialog).getByLabelText(/Alt description for attachment 2/i)).toBeInTheDocument();
-      expect(within(dialog).getByRole('status', { name: /Uploading third\.png/i })).toBeInTheDocument();
+      expect(within(dialog).queryByText('second.png')).not.toBeInTheDocument();
     });
 
     deferreds.get('third.png')!.resolve(makeAttachment('m3'));
     await waitFor(() => {
       expect(within(dialog).getByLabelText(/Alt description for attachment 3/i)).toBeInTheDocument();
-      expect(within(dialog).getByRole('status', { name: /Uploading fourth\.png/i })).toBeInTheDocument();
+      expect(within(dialog).queryByText('third.png')).not.toBeInTheDocument();
     });
 
     deferreds.get('fourth.png')!.resolve(makeAttachment('m4'));
@@ -501,22 +498,42 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
   });
 
   it('ignores in-flight and queued upload results if the composer modal closes mid-upload', async () => {
-    const firstDeferred = createDeferred<MediaAttachment>();
+    const origGetInstance = DemoMastodonClient.prototype.getInstance;
+    vi.spyOn(DemoMastodonClient.prototype, 'getInstance').mockImplementation(async function (
+      this: DemoMastodonClient,
+    ) {
+      const info = await origGetInstance.call(this);
+      return {
+        ...info,
+        configuration: {
+          ...info.configuration,
+          statuses: {
+            ...info.configuration?.statuses,
+            max_media_attachments: 6,
+          },
+        },
+      };
+    });
+
+    const deferreds: Array<ReturnType<typeof createDeferred<MediaAttachment>>> = [];
     const uploadSpy = vi.spyOn(DemoMastodonClient.prototype, 'uploadMedia').mockImplementation(() => {
-      return firstDeferred.promise;
+      const d = createDeferred<MediaAttachment>();
+      deferreds.push(d);
+      return d.promise;
     });
 
     const { user, dialog, textarea } = await openComposerInDemo();
     const pasteEvent = createEvent.paste(textarea);
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: makeClipboardData({
-        files: [makeFile('mid-close-1.png', 'image/png'), makeFile('mid-close-2.png', 'image/png')],
+        files: [1, 2, 3, 4, 5].map((n) => makeFile(`mid-close-${n}.png`, 'image/png')),
       }),
     });
     fireEvent(textarea, pasteEvent);
 
     await waitFor(() => {
       expect(within(dialog).getByRole('status', { name: /Uploading mid-close-1\.png/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole('status', { name: /Queued mid-close-5\.png/i })).toBeInTheDocument();
     });
 
     await user.click(within(dialog).getByRole('button', { name: /Close composer/i }));
@@ -524,15 +541,15 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
       expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
     });
 
-    // Resolve after close -> must not leak into reopened composer or start queued second upload
-    firstDeferred.resolve(makeAttachment('leaked-1'));
+    // Resolve after close -> must not leak into reopened composer or start queued 5th upload
+    deferreds.forEach((d, idx) => d.resolve(makeAttachment(`leaked-${idx + 1}`)));
     await new Promise((r) => setTimeout(r, 30));
 
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const reopenedDialog = await screen.findByRole('dialog', { name: /New Post/i });
     expect(within(reopenedDialog).queryByLabelText(/Alt description for attachment 1/i)).not.toBeInTheDocument();
     expect(within(reopenedDialog).queryByText(/mid-close/i)).not.toBeInTheDocument();
-    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(uploadSpy).toHaveBeenCalledTimes(4);
   });
 
   it('toggles sensitiveMedia on new posts and keeps non-empty CW forcing sensitive: true', async () => {

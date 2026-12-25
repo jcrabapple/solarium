@@ -61,6 +61,7 @@ import {
 } from '../utils/thread';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { MediaGrid } from './MediaGrid';
 import { MentionTextarea } from './MentionTextarea';
 import { PollCard } from './PollCard';
@@ -410,6 +411,26 @@ export const ContextualInspector: React.FC = () => {
         prefilledReplyTargetIdRef.current = null;
         replyUserEditedRef.current = false;
         setReplyText('');
+      } else if (ev.type === 'save' && ev.draftId === draftId) {
+        if (ev.origin === 'contextual-inspector') return;
+        if (replyDebounceRef.current) {
+          window.clearTimeout(replyDebounceRef.current);
+          replyDebounceRef.current = null;
+        }
+        replyUserEditedRef.current = false;
+        if (ev.draft) {
+          prefilledReplyTargetIdRef.current = target.id;
+          replyDraftCreatedAtRef.current = ev.draft.createdAt;
+          setReplyText(ev.draft.text);
+        } else {
+          void getDraft(activeSessionId, draftId).then((draft) => {
+            if (cancelled || !draft) return;
+            prefilledReplyTargetIdRef.current = target.id;
+            replyDraftCreatedAtRef.current = draft.createdAt;
+            replyUserEditedRef.current = false;
+            setReplyText(draft.text);
+          });
+        }
       }
     });
 
@@ -461,27 +482,30 @@ export const ContextualInspector: React.FC = () => {
           vis === 'private' || vis === 'direct'
             ? 'nobody'
             : (currentAccount?.source?.quote_policy ?? 'public');
-        void saveDraft({
-          id: draftId,
-          sessionId: activeSessionId,
-          surface: 'inline-reply',
-          text: textToSave,
-          spoilerText: target.spoiler_text || '',
-          showCW: Boolean(target.spoiler_text),
-          visibility: vis,
-          quotePolicy: qp,
-          language: currentAccount?.source?.language ?? '',
-          sensitiveMedia: Boolean(target.spoiler_text),
-          media: [],
-          poll: null,
-          scheduleOpen: false,
-          scheduledAt: '',
-          replyTo: toDraftTargetMeta(target),
-          quoteStatus: null,
-          directTo: null,
-          createdAt: replyDraftCreatedAtRef.current,
-          updatedAt: now,
-        });
+        void saveDraft(
+          {
+            id: draftId,
+            sessionId: activeSessionId,
+            surface: 'inline-reply',
+            text: textToSave,
+            spoilerText: target.spoiler_text || '',
+            showCW: Boolean(target.spoiler_text),
+            visibility: vis,
+            quotePolicy: qp,
+            language: currentAccount?.source?.language ?? '',
+            sensitiveMedia: Boolean(target.spoiler_text),
+            media: [],
+            poll: null,
+            scheduleOpen: false,
+            scheduledAt: '',
+            replyTo: toDraftTargetMeta(target),
+            quoteStatus: null,
+            directTo: null,
+            createdAt: replyDraftCreatedAtRef.current,
+            updatedAt: now,
+          },
+          { origin: 'contextual-inspector' },
+        );
       } else {
         replyDraftCreatedAtRef.current = null;
         void deleteDraft(activeSessionId, draftId);
@@ -881,9 +905,13 @@ export const ContextualInspector: React.FC = () => {
 
       <div ref={inspectorBodyRef} className="inspector-body">
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading…
-          </div>
+          inspector.kind === 'profile' ? (
+            <ProfileHeaderSkeleton compact label="Loading profile" />
+          ) : inspector.kind === 'collection' ? (
+            <CardSkeleton count={3} variant="card" lines={2} label="Loading collection" />
+          ) : (
+            <StatusSkeleton count={3} compact label="Loading thread" />
+          )
         ) : inspectorState.error ? (
           <ViewErrorState
             message={inspectorState.error}

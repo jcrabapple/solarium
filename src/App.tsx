@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
+import { Bell, Compass, FileText, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import {
   AppProvider,
   useAppActions,
@@ -12,6 +12,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
+import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
 import { formatDocumentTitle, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
@@ -67,21 +68,21 @@ const ShortcutsModal = lazy(() =>
 );
 
 const ViewLoadingFallback: React.FC = () => (
-  <div className="empty-state" role="status" aria-live="polite">
-    Loading…
-  </div>
+  <StatusSkeleton count={3} label="Loading view" />
 );
 
 const AuthLoadingFallback: React.FC = () => (
-  <main className="auth-page" role="status" aria-live="polite">
-    <div className="empty-state">Loading…</div>
+  <main className="auth-page">
+    <div className="auth-card">
+      <CardSkeleton count={2} variant="card" lines={3} label="Loading sign-in" />
+    </div>
   </main>
 );
 
 const ModalLoadingFallback: React.FC = () => (
-  <div className="modal-backdrop" role="status" aria-live="polite">
-    <div className="modal-card" style={{ maxWidth: 320, textAlign: 'center' }}>
-      <div className="empty-state">Loading…</div>
+  <div className="modal-backdrop">
+    <div className="modal-card" style={{ maxWidth: 440 }}>
+      <CardSkeleton count={2} variant="card" lines={3} label="Loading dialog" />
     </div>
   </div>
 );
@@ -179,9 +180,11 @@ const GlobalKeyboardShortcuts: React.FC = () => {
 };
 
 const MobileMenuButton: React.FC = () => {
-  const { currentAccount } = useAppCore();
-  const { mobileMenuOpen } = useAppOverlays();
+  const { activeSession, currentAccount } = useAppCore();
+  const { mobileMenuOpen, draftCount } = useAppOverlays();
   const { setMobileMenuOpen } = useAppActions();
+  const authed = Boolean(activeSession && activeSession.mode !== 'public');
+  const hasDrafts = authed && draftCount > 0;
 
   return (
     <button
@@ -191,8 +194,16 @@ const MobileMenuButton: React.FC = () => {
           ? 'btn btn-ghost mobile-menu-btn is-avatar-trigger'
           : 'btn btn-ghost btn-icon mobile-menu-btn'
       }
-      title="Open navigation menu and timeline filters"
-      aria-label="Open navigation menu and timeline filters"
+      title={
+        hasDrafts
+          ? `Open navigation menu and timeline filters (${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'})`
+          : 'Open navigation menu and timeline filters'
+      }
+      aria-label={
+        hasDrafts
+          ? `Open navigation menu and timeline filters (${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'})`
+          : 'Open navigation menu and timeline filters'
+      }
       aria-expanded={mobileMenuOpen}
       onClick={() => setMobileMenuOpen(true)}
     >
@@ -207,6 +218,11 @@ const MobileMenuButton: React.FC = () => {
         </>
       ) : (
         <Menu size={20} aria-hidden="true" />
+      )}
+      {hasDrafts && (
+        <span className="mobile-menu-draft-dot" aria-hidden="true">
+          {draftCount > 9 ? '9+' : draftCount}
+        </span>
       )}
     </button>
   );
@@ -240,6 +256,20 @@ const MobileNotifBadge: React.FC = () => {
       <span className="sr-only"> ({unreadNotifCount} unread)</span>
       <span className="mobile-nav-dot" aria-hidden="true">
         {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+      </span>
+    </>
+  );
+};
+
+const MobileDraftsBadge: React.FC = () => {
+  const { draftCount } = useAppOverlays();
+  if (draftCount <= 0) return null;
+
+  return (
+    <>
+      <span className="sr-only"> ({draftCount})</span>
+      <span className="mobile-nav-dot" aria-hidden="true">
+        {draftCount > 9 ? '9+' : draftCount}
       </span>
     </>
   );
@@ -323,7 +353,7 @@ const FeedbackAnnouncer: React.FC = () => {
 
 const SolariumWorkspace: React.FC = () => {
   const { activeSession, client, lists, route, prefs } = useAppCore();
-  const { navigate, openComposer } = useAppActions();
+  const { navigate, openComposer, setDraftsModalOpen } = useAppActions();
 
   useChromeScrollOffsets({
     active: Boolean(activeSession && client),
@@ -465,6 +495,17 @@ const SolariumWorkspace: React.FC = () => {
           >
             <Hash size={20} aria-hidden="true" />
             <span>Topics</span>
+          </button>
+        )}
+        {authed && (
+          <button
+            type="button"
+            onClick={() => setDraftsModalOpen(true)}
+            style={{ position: 'relative' }}
+          >
+            <FileText size={20} aria-hidden="true" />
+            <span>Drafts</span>
+            <MobileDraftsBadge />
           </button>
         )}
         {authed ? (

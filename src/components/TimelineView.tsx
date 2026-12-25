@@ -13,6 +13,7 @@ import {
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
+import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 interface TimelineViewProps {
@@ -25,7 +26,7 @@ interface TimelineViewProps {
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
   const { client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } = useAppCore();
-  const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce } = useAppActions();
+  const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce, confirm } = useAppActions();
   const { inspector } = useAppOverlays();
 
   const [pages, setPages] = useState<Status[][]>([]);
@@ -40,6 +41,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
+  const activeTagRef = useRef<string | undefined>(tag);
+  activeTagRef.current = tag;
+  const pendingShortcutActionsRef = useRef<Set<string>>(new Set());
 
   const statuses = useMemo(() => pages.flat(), [pages]);
   const loadedIndex = useMemo(() => buildLoadedStatusIndex(statuses), [statuses]);
@@ -157,16 +161,40 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     };
   }, [client, kind, tag]);
 
+  const replaceStatusInPages = useCallback((updated: Status) => {
+    const unwrapped = updated.reblog ?? updated;
+    setPages((prev) =>
+      prev.map((page) =>
+        page.map((s) =>
+          s.id === unwrapped.id
+            ? unwrapped
+            : s.reblog?.id === unwrapped.id
+              ? { ...s, reblog: unwrapped }
+              : s,
+        ),
+      ),
+    );
+  }, []);
+
   const handleToggleFollowTag = async () => {
     if (!client?.isAuthenticated || !tag || tagBusy) return;
-    const nextState = !tagFollowing;
+    const targetTag = tag;
+    const prevFollowing = tagFollowing;
+    const nextState = !prevFollowing;
+    setTagFollowing(nextState);
     setTagBusy(true);
     try {
-      const updated = await client.followTag(tag, nextState);
-      setTagFollowing(Boolean(updated.following ?? nextState));
-      announce(nextState ? `Followed #${tag}` : `Unfollowed #${tag}`);
+      const updated = await client.followTag(targetTag, nextState);
+      const resolved = Boolean(updated.following ?? nextState);
+      if (activeTagRef.current === targetTag) {
+        setTagFollowing(resolved);
+      }
+      announce(resolved ? `Followed #${targetTag}` : `Unfollowed #${targetTag}`);
     } catch (err) {
-      announce(err instanceof Error ? err.message : `Could not update #${tag}`);
+      if (activeTagRef.current === targetTag) {
+        setTagFollowing(prevFollowing);
+      }
+      announce(err instanceof Error ? err.message : `Could not update #${targetTag}`);
     } finally {
       setTagBusy(false);
     }
@@ -341,29 +369,67 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         openComposer({ quoteStatus: actual });
       } else if (e.key === 'f' && client?.isAuthenticated) {
         e.preventDefault();
-        void client.favouriteStatus(actual.id, !actual.favourited).then((updated) => {
-          setPages((prev) =>
-            prev.map((page) =>
-              page.map((s) =>
-                s.id === updated.id ? updated : s.reblog?.id === updated.id ? { ...s, reblog: updated } : s,
-              ),
-            ),
-          );
-          announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
+        const actionKey = `fav:${actual.id}`;
+        if (pendingShortcutActionsRef.current.has(actionKey)) return;
+        pendingShortcutActionsRef.current.add(actionKey);
+        const prevStatus = actual;
+        const nextFav = !prevStatus.favourited;
+        replaceStatusInPages({
+          ...prevStatus,
+          favourited: nextFav,
+          favourites_count: Math.max(0, prevStatus.favourites_count + (nextFav ? 1 : -1)),
         });
+        void client
+          .favouriteStatus(prevStatus.id, nextFav)
+          .then((updated) => {
+            replaceStatusInPages(updated);
+            announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
+          })
+          .catch((err) => {
+            replaceStatusInPages(prevStatus);
+            announce(err instanceof Error ? err.message : 'Failed to update favourite');
+          })
+          .finally(() => {
+            pendingShortcutActionsRef.current.delete(actionKey);
+          });
       } else if (e.key === 'b' && client?.isAuthenticated && canBoost) {
         e.preventDefault();
-        void client.reblogStatus(actual.id, !actual.reblogged).then((updated) => {
-          const unwrapped = updated.reblog ?? updated;
-          setPages((prev) =>
-            prev.map((page) =>
-              page.map((s) =>
-                s.id === unwrapped.id ? unwrapped : s.reblog?.id === unwrapped.id ? { ...s, reblog: unwrapped } : s,
-              ),
-            ),
-          );
-          announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
-        });
+        const actionKey = `boost:${actual.id}`;
+        if (pendingShortcutActionsRef.current.has(actionKey)) return;
+        pendingShortcutActionsRef.current.add(actionKey);
+        const prevStatus = actual;
+        void (async () => {
+          try {
+            if (!prevStatus.reblogged && prefs.confirmBeforeBoost) {
+              const confirmed = await confirm({
+                title: 'Boost post?',
+                description: `Boost this post by @${prevStatus.account.acct} to your followers?`,
+                confirmLabel: 'Boost post',
+                tone: 'default',
+              });
+              if (!confirmed) return;
+            }
+            const nextBoost = !prevStatus.reblogged;
+            replaceStatusInPages({
+              ...prevStatus,
+              reblogged: nextBoost,
+              reblogs_count: Math.max(0, prevStatus.reblogs_count + (nextBoost ? 1 : -1)),
+            });
+            const updated = await client.reblogStatus(
+              prevStatus.id,
+              nextBoost,
+              nextBoost ? prefs.defaultBoostVisibility : undefined,
+            );
+            const unwrapped = updated.reblog ?? updated;
+            replaceStatusInPages(unwrapped);
+            announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
+          } catch (err) {
+            replaceStatusInPages(prevStatus);
+            announce(err instanceof Error ? err.message : 'Failed to update boost');
+          } finally {
+            pendingShortcutActionsRef.current.delete(actionKey);
+          }
+        })();
       }
     }
   });
@@ -461,8 +527,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           {kind === 'tag' && tag && client?.isAuthenticated && tagFollowing !== null && (
             <button
               type="button"
-              className={`btn btn-sm ${tagFollowing ? '' : 'btn-primary'}`}
+              className={`btn btn-sm ${tagFollowing ? '' : 'btn-primary'} ${tagBusy ? 'is-pending' : ''}`.trim()}
               disabled={tagBusy}
+              aria-busy={tagBusy || undefined}
               onClick={() => void handleToggleFollowTag()}
             >
               {tagFollowing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
@@ -524,9 +591,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       )}
 
       {loading ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          Loading posts…
-        </div>
+        <StatusSkeleton count={4} showMedia label="Loading posts" />
       ) : error && entries.length === 0 ? (
         <ViewErrorState
           message={error}
