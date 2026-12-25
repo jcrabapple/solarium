@@ -95,10 +95,13 @@ export type RouteState =
   | { view: 'profile'; accountId: string }
   | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about' };
 
+export type ReactionsTab = 'reblogs' | 'favourites';
+
 export type InspectorTarget =
   | { kind: 'thread'; statusId: string; focusReply?: boolean; replyFocusNonce?: number }
   | { kind: 'profile'; accountId: string }
   | { kind: 'history'; statusId: string }
+  | { kind: 'reactions'; statusId: string; tab?: ReactionsTab }
   | { kind: 'collection'; collectionId: string };
 
 export interface ReplyCreatedEvent {
@@ -1252,10 +1255,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
           (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
           (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
+          (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
           (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
       if (sameTarget) {
         if (target.kind === 'thread' && target.focusReply) {
           return [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
+        }
+        if (top.kind === 'reactions' && target.kind === 'reactions') {
+          const prevTab = top.tab ?? 'reblogs';
+          const nextTab = target.tab ?? 'reblogs';
+          if (prevTab !== nextTab) {
+            return [...prev.slice(0, -1), { ...top, tab: nextTab }];
+          }
         }
         return prev;
       }

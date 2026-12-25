@@ -24,6 +24,7 @@ import {
   Star,
   Trash2,
   Unlock,
+  Users,
   VolumeX,
 } from 'lucide-react';
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
@@ -753,6 +754,20 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                             <span>Open original</span>
                           </a>
                         )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="status-menu-item"
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            const target = await ensureLocalStatus();
+                            if (!target) return;
+                            openInspector({ kind: 'reactions', statusId: target.id, tab: 'reblogs' });
+                          }}
+                        >
+                          <Users size={14} aria-hidden="true" />
+                          <span>Show reactions</span>
+                        </button>
                         {canTranslate && (
                           <button
                             type="button"

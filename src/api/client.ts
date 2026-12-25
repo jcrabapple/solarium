@@ -115,6 +115,14 @@ export interface IMastodonClient {
   getStatus(id: string): Promise<Status>;
   getStatusSource(id: string): Promise<StatusSource>;
   getStatusContext(id: string): Promise<StatusContext>;
+  getStatusRebloggedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>>;
+  getStatusFavouritedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>>;
   fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext>;
   resolveStatus(urlOrUri: string): Promise<Status | null>;
   resolveAccount(acctOrUrl: string): Promise<Account | null>;
@@ -715,6 +723,28 @@ export class RestMastodonClient implements IMastodonClient {
 
   getStatusContext(id: string): Promise<StatusContext> {
     return this.request<StatusContext>(`/api/v1/statuses/${encodeURIComponent(id)}/context`);
+  }
+
+  async getStatusRebloggedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(
+      `/api/v1/statuses/${encodeURIComponent(id)}/reblogged_by${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async getStatusFavouritedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(
+      `/api/v1/statuses/${encodeURIComponent(id)}/favourited_by${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
   }
 
   async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
