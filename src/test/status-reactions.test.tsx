@@ -495,4 +495,41 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
     await user.click(within(reactionsFromThread).getByRole('button', { name: 'Back in inspector' }));
     expect(await screen.findByRole('region', { name: 'Thread Inspector' })).toBeInTheDocument();
   });
+
+  it('supports keyboard ArrowRight/ArrowLeft navigation and roving tabindex on Reactions tabs', async () => {
+    const user = userEvent.setup();
+    const status = makeStatus('st-kbd', { reblogs_count: 1, favourites_count: 1 });
+    const booster = makeAccount('b1', 'booster');
+    const favouriter = makeAccount('f1', 'favouriter');
+
+    renderWithMockApp(<ContextualInspector />, {
+      initialInspector: { kind: 'reactions', statusId: 'st-kbd', tab: 'reblogs' },
+      currentAccount: makeAccount('me', 'me'),
+      client: {
+        isAuthenticated: true,
+        getStatus: vi.fn().mockResolvedValue(status),
+        getStatusRebloggedBy: vi.fn().mockResolvedValue({ items: [booster], nextMaxId: null }),
+        getStatusFavouritedBy: vi.fn().mockResolvedValue({ items: [favouriter], nextMaxId: null }),
+        getRelationships: vi.fn().mockResolvedValue([makeRel('b1'), makeRel('f1')]),
+      },
+    });
+
+    const reblogsTab = await screen.findByRole('tab', { name: /Boosted by/i });
+    const favsTab = screen.getByRole('tab', { name: /Favourited by/i });
+    expect(reblogsTab).toHaveAttribute('tabindex', '0');
+    expect(favsTab).toHaveAttribute('tabindex', '-1');
+
+    reblogsTab.focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(favsTab).toHaveAttribute('aria-selected', 'true');
+    expect(favsTab).toHaveAttribute('tabindex', '0');
+    expect(reblogsTab).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(favsTab);
+    expect(await screen.findByText('@favouriter@example.social')).toBeInTheDocument();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(reblogsTab).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(reblogsTab);
+  });
 });
