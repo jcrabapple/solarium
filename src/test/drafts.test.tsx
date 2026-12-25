@@ -19,6 +19,7 @@ import {
   QUICK_DRAFT_ID,
   resetDraftStoreForTests,
   saveDraft,
+  subscribeDraftChanges,
   toDraftDirectMeta,
   toDraftTargetMeta,
   type DraftRecord,
@@ -863,5 +864,256 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       expect(await countDrafts(sessionA)).toBe(0);
       expect(within(draftsDialog).getByText(/No saved drafts for this account/i)).toBeInTheDocument();
     });
+  }, 15_000);
+
+  it('exposes signed-in Drafts entries with live badges in LeftRail, Quick Compose, SettingsView, and mobile nav (and hides them in guest mode)', async () => {
+    const sessionA = 'demo:solarium.demo';
+    await saveDraft(
+      makeDraftInput({ id: 'composer:workspace-1', sessionId: sessionA, text: 'Workspace draft one' }),
+    );
+
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    // 1. LeftRail Drafts button shows live count 1 and opens DraftsModal directly (closing mobile drawer)
+    const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
+    const leftDraftsBtn = await within(leftRail).findByRole('button', { name: /^Drafts \(1\)$/i });
+    await user.click(leftDraftsBtn);
+    let draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Drafts \(1\)/i })).not.toBeInTheDocument();
+    });
+
+    // 2. RightRail Quick Compose Drafts button shows live count 1 and opens DraftsModal directly
+    const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
+    const quickDraftsBtn = within(quickSection).getByRole('button', { name: /^Drafts \(1\)$/i });
+    await user.click(quickDraftsBtn);
+    draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Drafts \(1\)/i })).not.toBeInTheDocument();
+    });
+
+    // 3. Mobile navigation & mobile menu button reflect live draft count and open DraftsModal directly
+    const mobileMenuBtn = screen.getByRole('button', {
+      name: /Open navigation menu and timeline filters \(1 draft\)/i,
+    });
+    expect(mobileMenuBtn).toBeInTheDocument();
+    const mobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i });
+    const mobileDraftsBtn = within(mobileNav).getByRole('button', { name: /Drafts \(1\)/i });
+    await user.click(mobileDraftsBtn);
+    draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
+
+    // 4. Live count updates immediately across surfaces when another draft is saved
+    await act(async () => {
+      await saveDraft(
+        makeDraftInput({ id: 'composer:workspace-2', sessionId: sessionA, text: 'Workspace draft two' }),
+      );
+    });
+    await waitFor(() => {
+      expect(within(leftRail).getByRole('button', { name: /^Drafts \(2\)$/i })).toBeInTheDocument();
+      expect(within(quickSection).getByRole('button', { name: /^Drafts \(2\)$/i })).toBeInTheDocument();
+      expect(within(mobileNav).getByRole('button', { name: /Drafts \(2\)/i })).toBeInTheDocument();
+    });
+
+    // 5. Account Settings Profile & Queue exposes Manage drafts with live count 2
+    await user.click(within(leftRail).getByRole('button', { name: /^Settings$/i }));
+    const accountTab = await screen.findByRole('tab', { name: /Account/i });
+    await user.click(accountTab);
+    const manageDraftsBtn = await screen.findByRole('button', { name: /^Manage drafts \(2\)$/i });
+    await user.click(manageDraftsBtn);
+    draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(2\)/i });
+    expect(within(draftsDialog).getByText(/Workspace draft two/i)).toBeInTheDocument();
+    await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
+
+    // 6. Signed-out public guest mode hides Drafts triggers
+    unmount();
+    localStorage.clear();
+    localStorage.setItem(
+      'solarium:sessions:v1',
+      JSON.stringify([
+        {
+          id: 'public:mastodon.social',
+          instance: 'mastodon.social',
+          accessToken: '',
+          mode: 'public',
+        },
+      ]),
+    );
+    localStorage.setItem('solarium:active-session:v1', 'public:mastodon.social');
+
+    render(<App />);
+    const guestLeftRail = await screen.findByRole('complementary', {
+      name: /Primary navigation and timeline controls/i,
+    });
+    expect(within(guestLeftRail).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
+    const guestMobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i });
+    expect(within(guestMobileNav).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
+  }, 15_000);
+
+  it('syncs restored quick draft edits from ComposerModal back to RightRail without an auto-save loop', async () => {
+    const sessionA = 'demo:solarium.demo';
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    // Type in Quick Compose and wait for auto-save
+    const quickInput = screen.getByLabelText(/Write a quick post/i) as HTMLTextAreaElement;
+    await user.type(quickInput, 'Original quick text');
+    await waitFor(
+      async () => {
+        expect((await getDraft(sessionA, QUICK_DRAFT_ID))?.text).toBe('Original quick text');
+      },
+      { timeout: 2000 },
+    );
+
+    // Open DraftsModal from Quick Compose header and restore the quick draft into ComposerModal
+    const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
+    await user.click(within(quickSection).getByRole('button', { name: /^Drafts \(1\)$/i }));
+    const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Restore/i }));
+
+    const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
+    const composerTextarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
+    expect(composerTextarea.value).toBe('Original quick text');
+
+    // Track save events emitted for QUICK_DRAFT_ID
+    let quickSaveCount = 0;
+    const unsubscribe = subscribeDraftChanges((ev) => {
+      if (ev.type === 'save' && ev.sessionId === sessionA && ev.draftId === QUICK_DRAFT_ID) {
+        quickSaveCount += 1;
+      }
+    });
+
+    try {
+      // Edit in ComposerModal and save via Close -> Save draft
+      fireEvent.change(composerTextarea, { target: { value: 'Updated quick text from composer' } });
+      await user.click(within(composerDialog).getByRole('button', { name: /Close composer/i }));
+      await user.click(within(composerDialog).getByRole('button', { name: /Save draft/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+      });
+
+      // RightRail Quick Compose immediately reflects updated text without reload
+      await waitFor(() => {
+        expect(quickInput.value).toBe('Updated quick text from composer');
+      });
+
+      const savesAfterSync = quickSaveCount;
+      expect(savesAfterSync).toBeGreaterThanOrEqual(1);
+
+      // Wait past Quick Compose's 300ms debounce to confirm zero write-back loop
+      await new Promise((r) => setTimeout(r, 450));
+      expect(quickSaveCount).toBe(savesAfterSync);
+
+      // Deleting the quick draft still clears RightRail Quick Compose
+      await act(async () => {
+        await deleteDraft(sessionA, QUICK_DRAFT_ID);
+      });
+      await waitFor(() => {
+        expect(quickInput.value).toBe('');
+      });
+    } finally {
+      unsubscribe();
+    }
+  }, 15_000);
+
+  it('syncs restored inline-reply draft edits from ComposerModal back to ContextualInspector without an auto-save loop', async () => {
+    const sessionA = 'demo:solarium.demo';
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    // Open thread inspector and write an inline reply draft
+    const feed = screen.getByRole('region', { name: 'Home' });
+    const firstCard = within(feed).getAllByRole('article')[0];
+    await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
+
+    const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
+    const inlineReply = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
+    const replyBox = within(inlineReply).getByRole('textbox') as HTMLTextAreaElement;
+
+    await waitFor(() => {
+      expect(replyBox.value).toMatch(/^@[\w.@+-]+\s$/);
+    });
+    const mentionPrefix = replyBox.value;
+    await user.type(replyBox, 'Initial inline reply draft');
+
+    let inlineDraftId = '';
+    await waitFor(
+      async () => {
+        const saved = (await listDrafts(sessionA)).find((d) => d.surface === 'inline-reply');
+        expect(saved?.text).toContain('Initial inline reply draft');
+        inlineDraftId = saved!.id;
+      },
+      { timeout: 2000 },
+    );
+
+    // Open DraftsModal from LeftRail and restore the inline-reply draft while Thread Inspector stays open
+    const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
+    await user.click(within(leftRail).getByRole('button', { name: /^Drafts \(1\)$/i }));
+    const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
+    await user.click(within(draftsDialog).getByRole('button', { name: /Restore/i }));
+
+    const composerDialog = await screen.findByRole('dialog', { name: /Reply to @/i });
+    const composerTextarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
+
+    let inlineSaveCount = 0;
+    const unsubscribe = subscribeDraftChanges((ev) => {
+      if (ev.type === 'save' && ev.sessionId === sessionA && ev.draftId === inlineDraftId) {
+        inlineSaveCount += 1;
+      }
+    });
+
+    try {
+      const updatedReply = `${mentionPrefix}Updated inline reply from composer`;
+      fireEvent.change(composerTextarea, { target: { value: updatedReply } });
+
+      // Wait for ComposerModal's debounced auto-save to sync into ContextualInspector
+      await waitFor(
+        () => {
+          expect(replyBox.value).toBe(updatedReply);
+        },
+        { timeout: 2000 },
+      );
+
+      // Close ComposerModal cleanly
+      await user.click(within(composerDialog).getByRole('button', { name: /Close composer/i }));
+      await user.click(within(composerDialog).getByRole('button', { name: /Save draft/i }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: /Reply to @/i })).not.toBeInTheDocument();
+      });
+
+      const savesAfterSync = inlineSaveCount;
+      expect(savesAfterSync).toBeGreaterThanOrEqual(1);
+
+      // Wait past ContextualInspector's 300ms debounce to verify zero write-back loop
+      await new Promise((r) => setTimeout(r, 450));
+      expect(inlineSaveCount).toBe(savesAfterSync);
+
+      // Deleting the inline draft still clears ContextualInspector's reply box
+      await act(async () => {
+        await deleteDraft(sessionA, inlineDraftId);
+      });
+      await waitFor(() => {
+        expect(replyBox.value).toBe('');
+      });
+    } finally {
+      unsubscribe();
+    }
   }, 15_000);
 });

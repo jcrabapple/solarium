@@ -340,6 +340,11 @@ button {
   transform: none;
 }
 
+.left-rail-drafts-btn {
+  margin-top: -6px;
+  margin-bottom: 10px;
+}
+
 .rail-section {
   margin-top: 10px;
   padding: 12px;
@@ -2015,6 +2020,112 @@ button {
   box-shadow: var(--shadow-md);
 }
 
+.composer-thread-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.composer-thread-segment {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.composer-thread-segment.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.composer-thread-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  padding-top: 2px;
+}
+
+.composer-thread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-thread-connector {
+  width: 2px;
+  flex: 1;
+  min-height: 16px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.composer-thread-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.composer-thread-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer-thread-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.composer-thread-add-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.composer-thread-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.draft-thread-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: transparent;
+  font-weight: 700;
+}
+
 .auth-modal-wrap {
   width: 100%;
   max-width: 520px;
@@ -3212,6 +3323,26 @@ button {
   .mobile-topbar .brand-mark {
     display: inline-flex;
   }
+  .mobile-topbar .mobile-menu-btn {
+    position: relative;
+  }
+  .mobile-menu-draft-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 0.65rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px var(--bg-header);
+  }
   .mobile-topbar .mobile-menu-btn.is-avatar-trigger,
   .mobile-topbar .mobile-search-btn.is-drawer-trigger {
     align-items: center;
@@ -3281,10 +3412,10 @@ button {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 56px;
+    min-width: 48px;
     min-height: 46px;
-    font-size: 0.7rem;
-    padding: 5px 8px;
+    font-size: 0.68rem;
+    padding: 5px 4px;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
   }

@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Download,
   ExternalLink,
+  FileText,
   GitCommitHorizontal,
   Info,
   Music,
@@ -54,6 +55,8 @@ export const SettingsView: React.FC = () => {
     resetPrefs,
     setEditProfileOpen,
     setScheduledModalOpen,
+    draftCount,
+    setDraftsModalOpen,
     announce,
     confirm,
   } = useApp();
@@ -806,6 +809,20 @@ export const SettingsView: React.FC = () => {
                 >
                   <CalendarClock size={14} aria-hidden="true" />
                   Manage scheduled posts
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label={draftCount > 0 ? `Manage drafts (${draftCount})` : 'Manage drafts'}
+                  onClick={() => setDraftsModalOpen(true)}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  <span>Manage drafts</span>
+                  {draftCount > 0 && (
+                    <span className="rail-count-pill is-on" aria-hidden="true">
+                      {draftCount}
+                    </span>
+                  )}
                 </button>
               </div>
             </section>
