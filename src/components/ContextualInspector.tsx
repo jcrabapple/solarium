@@ -36,15 +36,9 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
+import { useDraftAutosave } from '../state/useDraftAutosave';
 import { useProfileRelationship } from '../state/useProfileRelationship';
-import {
-  deleteDraft,
-  getDraft,
-  inlineReplyDraftId,
-  saveDraft,
-  subscribeDraftChanges,
-  toDraftTargetMeta,
-} from '../utils/drafts';
+import { inlineReplyDraftId, toDraftTargetMeta } from '../utils/drafts';
 import {
   countMastodonCharacters,
   formatFullDate,
@@ -136,7 +130,6 @@ export const ContextualInspector: React.FC = () => {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [flashedId, setFlashedId] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<Status | null>(null);
-  const [replyText, setReplyText] = useState('');
   const [replySending, setReplySending] = useState(false);
   const [inlineFocusTick, setInlineFocusTick] = useState(0);
 
@@ -160,12 +153,6 @@ export const ContextualInspector: React.FC = () => {
   threadCtxRef.current = threadCtx;
   const lastHandledFocusNonceRef = useRef<number | null>(null);
   const prefilledReplyTargetIdRef = useRef<string | null>(null);
-  const replyDebounceRef = useRef<number | null>(null);
-  const hydratedReplyKeyRef = useRef<string | null>(null);
-  const replyUserEditedRef = useRef(false);
-  const replyDraftCreatedAtRef = useRef<number | null>(null);
-  const replyTextRef = useRef(replyText);
-  replyTextRef.current = replyText;
 
   const inspectorKind = inspector?.kind ?? null;
   const inspectorTargetId =
@@ -178,6 +165,81 @@ export const ContextualInspector: React.FC = () => {
           : null;
   const threadFocusReply = inspector?.kind === 'thread' ? Boolean(inspector.focusReply) : false;
   const threadFocusNonce = inspector?.kind === 'thread' ? (inspector.replyFocusNonce ?? 0) : 0;
+
+  const activeSessionId = activeSession?.id ?? null;
+  const activeReplyTargetForDraft = replyTarget ?? threadStatus;
+  const activeReplyDraftId = activeReplyTargetForDraft
+    ? inlineReplyDraftId(activeReplyTargetForDraft.id)
+    : null;
+  const isReplyAuthed = Boolean(client?.isAuthenticated && activeSessionId);
+
+  const {
+    text: replyText,
+    handleUserChange: handleReplyTextChange,
+    setTextProgrammatically: setReplyTextProgrammatically,
+    clearDraft: clearReplyDraft,
+  } = useDraftAutosave({
+    enabled: inspectorKind === 'thread' && isReplyAuthed && Boolean(activeReplyTargetForDraft),
+    sessionId: activeSessionId,
+    draftId: activeReplyDraftId,
+    origin: 'contextual-inspector',
+    shouldHydrate: (draft, currentText) => {
+      if (!draft.text.trim() || !activeReplyTargetForDraft) return false;
+      const prefixTrim = buildReplyMentionPrefix(activeReplyTargetForDraft, currentAccount).trim();
+      const currentTrim = currentText.trim();
+      return !currentTrim || currentTrim === prefixTrim;
+    },
+    isMeaningful: (value) => {
+      if (!activeReplyTargetForDraft) return false;
+      const prefixTrim = buildReplyMentionPrefix(activeReplyTargetForDraft, currentAccount).trim();
+      const trimmed = value.trim();
+      return trimmed.length > 0 && trimmed !== prefixTrim;
+    },
+    buildDraft: ({ text, sessionId, draftId, createdAt, updatedAt }) => {
+      if (!activeReplyTargetForDraft) return null;
+      const target = activeReplyTargetForDraft;
+      const vis: Visibility = target.visibility ?? currentAccount?.source?.privacy ?? 'public';
+      const qp: QuoteApprovalPolicy =
+        vis === 'private' || vis === 'direct'
+          ? 'nobody'
+          : (currentAccount?.source?.quote_policy ?? 'public');
+      return {
+        id: draftId,
+        sessionId,
+        surface: 'inline-reply',
+        text,
+        spoilerText: target.spoiler_text || '',
+        showCW: Boolean(target.spoiler_text),
+        visibility: vis,
+        quotePolicy: qp,
+        language: currentAccount?.source?.language ?? '',
+        sensitiveMedia: Boolean(target.spoiler_text),
+        media: [],
+        poll: null,
+        scheduleOpen: false,
+        scheduledAt: '',
+        replyTo: toDraftTargetMeta(target),
+        quoteStatus: null,
+        directTo: null,
+        createdAt,
+        updatedAt,
+      };
+    },
+    saveDeps: [activeReplyTargetForDraft, currentAccount],
+    onHydrate: () => {
+      if (activeReplyTargetForDraft) {
+        prefilledReplyTargetIdRef.current = activeReplyTargetForDraft.id;
+      }
+    },
+    onExternalSave: () => {
+      if (activeReplyTargetForDraft) {
+        prefilledReplyTargetIdRef.current = activeReplyTargetForDraft.id;
+      }
+    },
+    onExternalReset: () => {
+      prefilledReplyTargetIdRef.current = null;
+    },
+  });
 
   const scrollInspectorToBottom = useCallback(() => {
     const body = inspectorBodyRef.current;
@@ -256,8 +318,7 @@ export const ContextualInspector: React.FC = () => {
         setRemoteFetchState({ status: 'idle' });
         setUnrollCwOpen(new Set());
         setReplyTarget(null);
-        replyUserEditedRef.current = false;
-        setReplyText('');
+        setReplyTextProgrammatically('');
         lastHandledFocusNonceRef.current = null;
         prefilledReplyTargetIdRef.current = null;
       },
@@ -281,9 +342,20 @@ export const ContextualInspector: React.FC = () => {
     lastHandledFocusNonceRef.current = threadFocusNonce;
     prefilledReplyTargetIdRef.current = threadStatus.id;
     setReplyTarget(threadStatus);
-    setReplyText((prev) => (prev.trim() ? prev : buildReplyMentionPrefix(threadStatus, currentAccount)));
+    setReplyTextProgrammatically((prev) =>
+      prev.trim() ? prev : buildReplyMentionPrefix(threadStatus, currentAccount),
+    );
     setInlineFocusTick((t) => t + 1);
-  }, [inspectorKind, inspectorTargetId, threadFocusReply, threadFocusNonce, loading, threadStatus, currentAccount]);
+  }, [
+    inspectorKind,
+    inspectorTargetId,
+    threadFocusReply,
+    threadFocusNonce,
+    loading,
+    threadStatus,
+    currentAccount,
+    setReplyTextProgrammatically,
+  ]);
 
   // After React commits the inline reply target/text, scroll inspector to bottom and focus input without scrolling window
   useEffect(() => {
@@ -358,180 +430,11 @@ export const ContextualInspector: React.FC = () => {
     });
   }, [subscribeReplyCreated, scrollInspectorToBottom]);
 
-  // Hydrate inline reply draft for the active account + target status ID
-  const activeSessionId = activeSession?.id ?? null;
-  const activeReplyTargetForDraft = replyTarget ?? threadStatus;
-  const activeReplyTargetId = activeReplyTargetForDraft?.id ?? null;
-  const isReplyAuthed = Boolean(client?.isAuthenticated && activeSessionId);
-
-  useEffect(() => {
-    if (replyDebounceRef.current) {
-      window.clearTimeout(replyDebounceRef.current);
-      replyDebounceRef.current = null;
-    }
-    hydratedReplyKeyRef.current = null;
-    replyDraftCreatedAtRef.current = null;
-    replyUserEditedRef.current = false;
-
-    if (inspectorKind !== 'thread' || !isReplyAuthed || !activeSessionId || !activeReplyTargetForDraft) {
-      return;
-    }
-
-    const target = activeReplyTargetForDraft;
-    const draftId = inlineReplyDraftId(target.id);
-    const key = `${activeSessionId}::${target.id}`;
-    let cancelled = false;
-
-    void getDraft(activeSessionId, draftId).then((draft) => {
-      if (cancelled) return;
-      if (draft?.text.trim()) {
-        const prefixTrim = buildReplyMentionPrefix(target, currentAccount).trim();
-        const currentTrim = replyTextRef.current.trim();
-        if (!currentTrim || currentTrim === prefixTrim) {
-          prefilledReplyTargetIdRef.current = target.id;
-          replyDraftCreatedAtRef.current = draft.createdAt;
-          replyUserEditedRef.current = false;
-          setReplyText(draft.text);
-        }
-      }
-      hydratedReplyKeyRef.current = key;
-    });
-
-    const unsubscribe = subscribeDraftChanges((ev) => {
-      if (ev.sessionId !== activeSessionId) return;
-      if (
-        ev.type === 'clear-session' ||
-        (ev.type === 'delete' && ev.draftId === draftId)
-      ) {
-        if (replyDebounceRef.current) {
-          window.clearTimeout(replyDebounceRef.current);
-          replyDebounceRef.current = null;
-        }
-        replyDraftCreatedAtRef.current = null;
-        prefilledReplyTargetIdRef.current = null;
-        replyUserEditedRef.current = false;
-        setReplyText('');
-      } else if (ev.type === 'save' && ev.draftId === draftId) {
-        if (ev.origin === 'contextual-inspector') return;
-        if (replyDebounceRef.current) {
-          window.clearTimeout(replyDebounceRef.current);
-          replyDebounceRef.current = null;
-        }
-        replyUserEditedRef.current = false;
-        if (ev.draft) {
-          prefilledReplyTargetIdRef.current = target.id;
-          replyDraftCreatedAtRef.current = ev.draft.createdAt;
-          setReplyText(ev.draft.text);
-        } else {
-          void getDraft(activeSessionId, draftId).then((draft) => {
-            if (cancelled || !draft) return;
-            prefilledReplyTargetIdRef.current = target.id;
-            replyDraftCreatedAtRef.current = draft.createdAt;
-            replyUserEditedRef.current = false;
-            setReplyText(draft.text);
-          });
-        }
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-      if (replyDebounceRef.current) {
-        window.clearTimeout(replyDebounceRef.current);
-        replyDebounceRef.current = null;
-      }
-    };
-  }, [inspectorKind, isReplyAuthed, activeSessionId, activeReplyTargetId, activeReplyTargetForDraft, currentAccount]);
-
-  // Debounced auto-save for inline thread reply keyed by target status ID
-  useEffect(() => {
-    if (
-      inspectorKind !== 'thread' ||
-      !isReplyAuthed ||
-      !activeSessionId ||
-      !activeReplyTargetForDraft
-    ) {
-      return;
-    }
-    const target = activeReplyTargetForDraft;
-    const key = `${activeSessionId}::${target.id}`;
-    if (hydratedReplyKeyRef.current !== key) return;
-
-    if (!replyUserEditedRef.current) {
-      return;
-    }
-
-    if (replyDebounceRef.current) {
-      window.clearTimeout(replyDebounceRef.current);
-    }
-
-    const textToSave = replyText;
-    const draftId = inlineReplyDraftId(target.id);
-    const prefixTrim = buildReplyMentionPrefix(target, currentAccount).trim();
-    const trimmed = textToSave.trim();
-    const isMeaningful = trimmed.length > 0 && trimmed !== prefixTrim;
-
-    replyDebounceRef.current = window.setTimeout(() => {
-      replyDebounceRef.current = null;
-      if (isMeaningful) {
-        const now = Date.now();
-        if (!replyDraftCreatedAtRef.current) replyDraftCreatedAtRef.current = now;
-        const vis: Visibility = target.visibility ?? currentAccount?.source?.privacy ?? 'public';
-        const qp: QuoteApprovalPolicy =
-          vis === 'private' || vis === 'direct'
-            ? 'nobody'
-            : (currentAccount?.source?.quote_policy ?? 'public');
-        void saveDraft(
-          {
-            id: draftId,
-            sessionId: activeSessionId,
-            surface: 'inline-reply',
-            text: textToSave,
-            spoilerText: target.spoiler_text || '',
-            showCW: Boolean(target.spoiler_text),
-            visibility: vis,
-            quotePolicy: qp,
-            language: currentAccount?.source?.language ?? '',
-            sensitiveMedia: Boolean(target.spoiler_text),
-            media: [],
-            poll: null,
-            scheduleOpen: false,
-            scheduledAt: '',
-            replyTo: toDraftTargetMeta(target),
-            quoteStatus: null,
-            directTo: null,
-            createdAt: replyDraftCreatedAtRef.current,
-            updatedAt: now,
-          },
-          { origin: 'contextual-inspector' },
-        );
-      } else {
-        replyDraftCreatedAtRef.current = null;
-        void deleteDraft(activeSessionId, draftId);
-      }
-    }, 300);
-
-    return () => {
-      if (replyDebounceRef.current) {
-        window.clearTimeout(replyDebounceRef.current);
-        replyDebounceRef.current = null;
-      }
-    };
-  }, [
-    replyText,
-    inspectorKind,
-    isReplyAuthed,
-    activeSessionId,
-    activeReplyTargetForDraft,
-    currentAccount,
-  ]);
-
   const handleReplyToInThread = useCallback(
     (target: Status) => {
       prefilledReplyTargetIdRef.current = target.id;
       setReplyTarget((prevTarget) => {
-        setReplyText((prevText) => {
+        setReplyTextProgrammatically((prevText) => {
           if (!prevText.trim() || prevTarget?.id !== target.id) {
             return buildReplyMentionPrefix(target, currentAccount);
           }
@@ -541,7 +444,7 @@ export const ContextualInspector: React.FC = () => {
       });
       setInlineFocusTick((t) => t + 1);
     },
-    [currentAccount],
+    [currentAccount, setReplyTextProgrammatically],
   );
 
   const registerNodeRef = useCallback((id: string, el: HTMLElement | null) => {
@@ -772,17 +675,8 @@ export const ContextualInspector: React.FC = () => {
         spoiler_text: activeReplyTarget.spoiler_text || undefined,
         sensitive: Boolean(activeReplyTarget.spoiler_text),
       });
-      if (replyDebounceRef.current) {
-        window.clearTimeout(replyDebounceRef.current);
-        replyDebounceRef.current = null;
-      }
-      replyDraftCreatedAtRef.current = null;
-      replyUserEditedRef.current = false;
-      setReplyText('');
       prefilledReplyTargetIdRef.current = null;
-      if (activeSessionId) {
-        await deleteDraft(activeSessionId, inlineReplyDraftId(activeReplyTarget.id));
-      }
+      await clearReplyDraft();
       notifyReplyCreated(created, activeReplyTarget.id);
       announce('Reply published');
     } catch (err) {
@@ -1342,17 +1236,8 @@ export const ContextualInspector: React.FC = () => {
                     }}
                     onClick={() => {
                       const transferred = replyText;
-                      if (replyDebounceRef.current) {
-                        window.clearTimeout(replyDebounceRef.current);
-                        replyDebounceRef.current = null;
-                      }
-                      replyDraftCreatedAtRef.current = null;
                       prefilledReplyTargetIdRef.current = null;
-                      replyUserEditedRef.current = false;
-                      setReplyText('');
-                      if (activeSessionId) {
-                        void deleteDraft(activeSessionId, inlineReplyDraftId(activeReplyTarget.id));
-                      }
+                      void clearReplyDraft();
                       openComposer({
                         replyTo: activeReplyTarget,
                         initialText: transferred || undefined,
@@ -1375,7 +1260,7 @@ export const ContextualInspector: React.FC = () => {
                     ) {
                       prefilledReplyTargetIdRef.current = activeReplyTarget.id;
                       const prefix = buildReplyMentionPrefix(activeReplyTarget, currentAccount);
-                      setReplyText(prefix);
+                      setReplyTextProgrammatically(prefix);
                       window.requestAnimationFrame(() => {
                         const el = replyTextareaRef.current;
                         if (el && document.activeElement === el) {
@@ -1403,10 +1288,7 @@ export const ContextualInspector: React.FC = () => {
                     style={{ minHeight: 78 }}
                     placeholder={`Reply to @${activeReplyTarget.account.username}… (@ to mention)`}
                     value={replyText}
-                    onChange={(val) => {
-                      replyUserEditedRef.current = true;
-                      setReplyText(val);
-                    }}
+                    onChange={handleReplyTextChange}
                   />
                   <div className="thread-inline-reply-footer">
                     <span
