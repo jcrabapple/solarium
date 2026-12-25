@@ -981,6 +981,8 @@ export class DemoMastodonClient implements IMastodonClient {
     },
   ];
 
+  private statusSeq = 0;
+
   async getInstance(): Promise<InstanceV2> {
     return DEMO_INSTANCE;
   }
@@ -1344,7 +1346,8 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async createStatus(params: CreateStatusParams): Promise<Status> {
-    const id = `st-new-${Date.now()}`;
+    this.statusSeq += 1;
+    const id = `st-new-${Date.now()}-${this.statusSeq}`;
     const escaped = params.status
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -1450,6 +1453,11 @@ export class DemoMastodonClient implements IMastodonClient {
         const ctx = this.data.contexts.get(parent.id) ?? { ancestors: [], descendants: [] };
         ctx.descendants.push(created);
         this.data.contexts.set(parent.id, ctx);
+        for (const anc of ctx.ancestors) {
+          const ancCtx = this.data.contexts.get(anc.id) ?? { ancestors: [], descendants: [] };
+          ancCtx.descendants.push(created);
+          this.data.contexts.set(anc.id, ancCtx);
+        }
         this.data.contexts.set(created.id, {
           ancestors: [...ctx.ancestors, parent],
           descendants: [],
