@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Visibility } from '../api/types';
+import { isAbortError } from '../api/client';
 import { useApp } from '../state/AppContext';
 import {
   createComposerDraftId,
@@ -40,6 +41,27 @@ import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
 
 type DraftMedia = DraftMediaItem;
+
+export const MEDIA_UPLOAD_CONCURRENCY = 4;
+
+function insertOrderedBatchMedia(
+  prev: DraftMedia[],
+  item: DraftMedia,
+  slotIndex: number,
+  batchSlotByMediaId: Map<string, number>,
+): DraftMedia[] {
+  if (prev.some((existing) => existing.id === item.id)) {
+    return prev;
+  }
+  const insertAt = prev.findIndex((existing) => {
+    const existingSlot = batchSlotByMediaId.get(existing.id);
+    return existingSlot !== undefined && existingSlot > slotIndex;
+  });
+  if (insertAt === -1) {
+    return [...prev, item];
+  }
+  return [...prev.slice(0, insertAt), item, ...prev.slice(insertAt)];
+}
 
 export function pointerToMastodonFocus(
   clientX: number,
@@ -173,6 +195,8 @@ export const ComposerModal: React.FC = () => {
   const [isDragActive, setIsDragActive] = useState(false);
   const draggingFocusRef = useRef(false);
   const dragDepthRef = useRef(0);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadBatchIdRef = useRef(0);
 
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
@@ -413,7 +437,17 @@ export const ComposerModal: React.FC = () => {
   }, [composer.open]);
 
   useEffect(() => {
+    const abortActiveUploads = () => {
+      uploadBatchIdRef.current += 1;
+      if (uploadAbortRef.current) {
+        uploadAbortRef.current.abort();
+        uploadAbortRef.current = null;
+      }
+    };
+
     if (!composer.open) {
+      abortActiveUploads();
+      setUploading(false);
       dragDepthRef.current = 0;
       setIsDragActive(false);
       composerReadyRef.current = false;
@@ -424,6 +458,7 @@ export const ComposerModal: React.FC = () => {
       return;
     }
     let cancelled = false;
+    setUploading(false);
     composerReadyRef.current = false;
     if (draftDebounceRef.current) {
       window.clearTimeout(draftDebounceRef.current);
@@ -655,6 +690,7 @@ export const ComposerModal: React.FC = () => {
     return () => {
       cancelled = true;
       window.clearTimeout(focusTimer);
+      abortActiveUploads();
     };
   }, [
     composer,
@@ -783,29 +819,79 @@ export const ComposerModal: React.FC = () => {
       return;
     }
     const filesToUpload = supportedFiles.slice(0, remainingSlots);
+    const wasTruncated = supportedFiles.length > remainingSlots;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    const batchId = ++uploadBatchIdRef.current;
+    const isStale = () => controller.signal.aborted || uploadBatchIdRef.current !== batchId;
+
     setUploading(true);
+    const batchSlotByMediaId = new Map<string, number>();
+    const failures: Array<{ index: number; fileName: string; message: string }> = [];
+    let nextIndex = 0;
+
+    const runWorker = async () => {
+      while (true) {
+        if (isStale()) return;
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= filesToUpload.length) return;
+        const file = filesToUpload[index];
+        try {
+          const uploaded: MediaAttachment = await client.uploadMedia(file, undefined, {
+            signal: controller.signal,
+          });
+          if (isStale()) return;
+          const draftItem: DraftMedia = {
+            id: uploaded.id,
+            type: uploaded.type,
+            previewUrl: uploaded.preview_url || uploaded.url || null,
+            description: uploaded.description ?? '',
+            focus: uploaded.meta?.focus ?? null,
+            uploadedAt: Date.now(),
+          };
+          batchSlotByMediaId.set(draftItem.id, index);
+          setMedia((prev) => insertOrderedBatchMedia(prev, draftItem, index, batchSlotByMediaId));
+        } catch (err) {
+          if (isStale() || isAbortError(err)) return;
+          failures.push({
+            index,
+            fileName: file.name || `file ${index + 1}`,
+            message: err instanceof Error ? err.message : 'Media upload failed',
+          });
+        }
+      }
+    };
+
     try {
-      const next: DraftMedia[] = [];
-      for (const file of filesToUpload) {
-        const uploaded: MediaAttachment = await client.uploadMedia(file);
-        next.push({
-          id: uploaded.id,
-          type: uploaded.type,
-          previewUrl: uploaded.preview_url || uploaded.url || null,
-          description: uploaded.description ?? '',
-          focus: uploaded.meta?.focus ?? null,
-          uploadedAt: Date.now(),
-        });
+      const workerCount = Math.min(MEDIA_UPLOAD_CONCURRENCY, filesToUpload.length);
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      if (isStale()) return;
+
+      const limitNotice = wasTruncated
+        ? `You can attach up to ${capabilities.maxMediaAttachments} media files per post.`
+        : '';
+
+      if (failures.length > 0) {
+        failures.sort((a, b) => a.index - b.index);
+        const failureNotice =
+          failures.length === 1
+            ? filesToUpload.length === 1
+              ? failures[0].message
+              : `Failed to upload ${failures[0].fileName}: ${failures[0].message}`
+            : `${failures.length} of ${filesToUpload.length} media files failed to upload (${failures.map((f) => f.fileName).join(', ')}).`;
+        announce(limitNotice ? `${failureNotice} ${limitNotice}` : failureNotice);
+      } else if (limitNotice) {
+        announce(limitNotice);
       }
-      setMedia((prev) => [...prev, ...next]);
-      if (supportedFiles.length > remainingSlots) {
-        announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
-      }
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Media upload failed');
     } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (uploadBatchIdRef.current === batchId) {
+        if (uploadAbortRef.current === controller) {
+          uploadAbortRef.current = null;
+        }
+        setUploading(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -852,7 +938,7 @@ export const ComposerModal: React.FC = () => {
   };
 
   const publishNow = async () => {
-    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    if (!client?.isAuthenticated || uploading || (!text.trim() && media.length === 0) || remaining < 0) return;
     setSubmitting(true);
     setAltConfirmOpen(false);
     try {
@@ -977,7 +1063,7 @@ export const ComposerModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    if (!client?.isAuthenticated || uploading || (!text.trim() && media.length === 0) || remaining < 0) return;
     if (missingAlt && !altConfirmOpen) {
       setAltConfirmOpen(true);
       return;
@@ -1615,7 +1701,7 @@ export const ComposerModal: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={media.length > 0}
+                disabled={uploading || media.length > 0}
                 aria-pressed={showPoll}
                 onClick={() => setShowPoll((v) => !v)}
               >
@@ -1776,7 +1862,7 @@ export const ComposerModal: React.FC = () => {
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={submitting || loadingSource || remaining < 0 || (!text.trim() && media.length === 0)}
+                disabled={submitting || uploading || loadingSource || remaining < 0 || (!text.trim() && media.length === 0)}
               >
                 {isEditing ? (
                   <Save size={15} aria-hidden="true" />

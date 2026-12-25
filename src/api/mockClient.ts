@@ -1,4 +1,4 @@
-import type { IMastodonClient } from './client';
+import { createAbortError, type IMastodonClient } from './client';
 import type {
   Account,
   Collection,
@@ -1590,7 +1590,14 @@ export class DemoMastodonClient implements IMastodonClient {
     throw new Error('Poll not found');
   }
 
-  async uploadMedia(file: File, description?: string): Promise<MediaAttachment> {
+  async uploadMedia(
+    file: File,
+    description?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<MediaAttachment> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const id = `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const url = URL.createObjectURL(file);
     const att: MediaAttachment = {
