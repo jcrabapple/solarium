@@ -340,6 +340,11 @@ button {
   transform: none;
 }
 
+.left-rail-drafts-btn {
+  margin-top: -6px;
+  margin-bottom: 10px;
+}
+
 .rail-section {
   margin-top: 10px;
   padding: 12px;
@@ -3212,6 +3217,26 @@ button {
   .mobile-topbar .brand-mark {
     display: inline-flex;
   }
+  .mobile-topbar .mobile-menu-btn {
+    position: relative;
+  }
+  .mobile-menu-draft-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 0.65rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px var(--bg-header);
+  }
   .mobile-topbar .mobile-menu-btn.is-avatar-trigger,
   .mobile-topbar .mobile-search-btn.is-drawer-trigger {
     align-items: center;
@@ -3281,10 +3306,10 @@ button {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 56px;
+    min-width: 48px;
     min-height: 46px;
-    font-size: 0.7rem;
-    padding: 5px 8px;
+    font-size: 0.68rem;
+    padding: 5px 4px;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
   }
