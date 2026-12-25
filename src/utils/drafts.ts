@@ -34,6 +34,15 @@ export interface DraftPollData {
   hideTotals: boolean;
 }
 
+export interface DraftThreadItem {
+  text: string;
+  spoilerText: string;
+  showCW: boolean;
+  sensitiveMedia: boolean;
+  media: DraftMediaItem[];
+  poll: DraftPollData | null;
+}
+
 export interface DraftRecord {
   /** Composite primary key: `${sessionId}::${id}` */
   storageKey: string;
@@ -51,6 +60,8 @@ export interface DraftRecord {
   sensitiveMedia: boolean;
   media: DraftMediaItem[];
   poll: DraftPollData | null;
+  /** Ordered segments for multi-post thread drafts; top-level fields mirror segment 1 for backward compatibility. */
+  threadItems?: DraftThreadItem[];
   scheduleOpen: boolean;
   scheduledAt: string;
   replyTo: DraftTargetMeta | null;
@@ -64,6 +75,12 @@ export interface DraftChangeEvent {
   type: 'save' | 'delete' | 'clear-session';
   sessionId: string;
   draftId?: string;
+  draft?: DraftRecord;
+  origin?: string;
+}
+
+export interface SaveDraftOptions {
+  origin?: string;
 }
 
 export const QUICK_DRAFT_ID = 'quick';
@@ -215,19 +232,36 @@ function openDraftsDb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
+function cloneMediaItems(items: DraftMediaItem[]): DraftMediaItem[] {
+  return items.map((m) => ({
+    ...m,
+    focus: m.focus ? { ...m.focus } : null,
+  }));
+}
+
+function clonePollData(poll: DraftPollData | null): DraftPollData | null {
+  return poll
+    ? {
+        ...poll,
+        options: [...poll.options],
+      }
+    : null;
+}
+
 function cloneRecord(record: DraftRecord): DraftRecord {
   return {
     ...record,
-    media: record.media.map((m) => ({
-      ...m,
-      focus: m.focus ? { ...m.focus } : null,
-    })),
-    poll: record.poll
+    media: cloneMediaItems(record.media),
+    poll: clonePollData(record.poll),
+    ...(Array.isArray(record.threadItems)
       ? {
-          ...record.poll,
-          options: [...record.poll.options],
+          threadItems: record.threadItems.map((item) => ({
+            ...item,
+            media: cloneMediaItems(item.media),
+            poll: clonePollData(item.poll),
+          })),
         }
-      : null,
+      : {}),
     replyTo: record.replyTo ? { ...record.replyTo } : null,
     quoteStatus: record.quoteStatus ? { ...record.quoteStatus } : null,
     directTo: record.directTo ? { ...record.directTo } : null,
@@ -262,7 +296,10 @@ function sortByUpdatedDesc(items: DraftRecord[]): DraftRecord[] {
   return [...items].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise<DraftRecord> {
+export async function saveDraft(
+  input: Omit<DraftRecord, 'storageKey'>,
+  options?: SaveDraftOptions,
+): Promise<DraftRecord> {
   const storageKey = makeDraftStorageKey(input.sessionId, input.id);
   const record: DraftRecord = cloneRecord({
     ...input,
@@ -273,7 +310,13 @@ export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise
   if (db) {
     try {
       await runIdbTransaction(db, 'readwrite', (store) => store.put(record));
-      emitDraftChange({ type: 'save', sessionId: record.sessionId, draftId: record.id });
+      emitDraftChange({
+        type: 'save',
+        sessionId: record.sessionId,
+        draftId: record.id,
+        draft: cloneRecord(record),
+        origin: options?.origin,
+      });
       return record;
     } catch {
       idbUnavailable = true;
@@ -282,7 +325,13 @@ export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise
   }
 
   memoryStore.set(storageKey, record);
-  emitDraftChange({ type: 'save', sessionId: record.sessionId, draftId: record.id });
+  emitDraftChange({
+    type: 'save',
+    sessionId: record.sessionId,
+    draftId: record.id,
+    draft: cloneRecord(record),
+    origin: options?.origin,
+  });
   return record;
 }
 
