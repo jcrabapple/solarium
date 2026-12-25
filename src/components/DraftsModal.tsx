@@ -5,6 +5,7 @@ import {
   Clock,
   FileText,
   Image as ImageIcon,
+  Layers,
   Mail,
   MessageCircle,
   Quote,
@@ -221,26 +222,47 @@ export const DraftsModal: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '60vh', overflowY: 'auto' }}>
             {items.map((item) => {
               const ctx = describeDraftContext(item);
+              const threadItems = Array.isArray(item.threadItems) && item.threadItems.length > 1
+                ? item.threadItems
+                : null;
+              const segmentCount = threadItems ? threadItems.length : 1;
+              const totalMediaCount = threadItems
+                ? threadItems.reduce((sum, seg) => sum + seg.media.length, 0)
+                : item.media.length;
               const pollOptionCount = item.poll
                 ? item.poll.options.filter((o) => o.trim().length > 0).length
                 : 0;
+              const threadPollCount = threadItems
+                ? threadItems.filter((seg) => seg.poll && seg.poll.options.some((o) => o.trim().length > 0)).length
+                : 0;
+              const previewText =
+                item.text.trim() ||
+                (threadItems?.find((seg) => seg.text.trim().length > 0)?.text ?? '');
               const updatedIso = new Date(item.updatedAt).toISOString();
               return (
                 <div key={item.id} className="profile-note-box" style={{ marginTop: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: 'var(--accent-text)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                      }}
-                    >
-                      {ctx.icon}
-                      {ctx.label}
-                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          color: 'var(--accent-text)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        {ctx.icon}
+                        {ctx.label}
+                      </span>
+                      {segmentCount > 1 && (
+                        <span className="cap-chip draft-thread-badge">
+                          <Layers size={11} aria-hidden="true" />
+                          Thread · {segmentCount} posts
+                        </span>
+                      )}
+                    </div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <span
                         style={{
@@ -282,30 +304,39 @@ export const DraftsModal: React.FC = () => {
                   )}
 
                   <div style={{ fontSize: '0.88rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {item.text.trim()
-                      ? item.text.length > 260
-                        ? `${item.text.slice(0, 260)}…`
-                        : item.text
-                      : item.media.length > 0
+                    {previewText.trim()
+                      ? previewText.length > 260
+                        ? `${previewText.slice(0, 260)}…`
+                        : previewText
+                      : totalMediaCount > 0
                         ? '(Media attachment)'
-                        : pollOptionCount > 0
+                        : pollOptionCount > 0 || threadPollCount > 0
                           ? '(Poll draft)'
                           : '(Empty draft)'}
                   </div>
 
-                  {(item.media.length > 0 || pollOptionCount > 0 || (item.scheduleOpen && item.scheduledAt)) && (
+                  {(totalMediaCount > 0 || pollOptionCount > 0 || threadPollCount > 0 || (item.scheduleOpen && item.scheduledAt)) && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {item.media.length > 0 && (
+                      {totalMediaCount > 0 && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <ImageIcon size={12} aria-hidden="true" />
-                          {item.media.length} {item.media.length === 1 ? 'attachment' : 'attachments'}
+                          {totalMediaCount} {totalMediaCount === 1 ? 'attachment' : 'attachments'}
                         </span>
                       )}
-                      {pollOptionCount > 0 && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <BarChart2 size={12} aria-hidden="true" />
-                          Poll ({pollOptionCount} {pollOptionCount === 1 ? 'option' : 'options'})
-                        </span>
+                      {segmentCount > 1 ? (
+                        threadPollCount > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <BarChart2 size={12} aria-hidden="true" />
+                            {threadPollCount} {threadPollCount === 1 ? 'poll' : 'polls'}
+                          </span>
+                        )
+                      ) : (
+                        pollOptionCount > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <BarChart2 size={12} aria-hidden="true" />
+                            Poll ({pollOptionCount} {pollOptionCount === 1 ? 'option' : 'options'})
+                          </span>
+                        )
                       )}
                       {item.scheduleOpen && item.scheduledAt && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
