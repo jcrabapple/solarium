@@ -20,6 +20,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, Visibility } from '../api/types';
+import { FileUploadButton } from './FileUploadButton';
 import {
   useApp,
   type AccentName,
@@ -64,7 +65,6 @@ export const SettingsView: React.FC = () => {
   const [tab, setTab] = useState<SettingsTab>(
     route.view === 'settings' && route.tab ? route.tab : 'preferences',
   );
-  const importInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
@@ -129,7 +129,7 @@ export const SettingsView: React.FC = () => {
     setHideCollections(Boolean(currentAccount?.source?.hide_collections));
   }, [currentAccount, serverPreferences]);
 
-  const handleSaveServerPrefs = async (e: React.FormEvent) => {
+  const handleSaveServerPrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated) return;
     setSaving(true);
@@ -167,7 +167,7 @@ export const SettingsView: React.FC = () => {
     announce('Exported preferences JSON');
   };
 
-  const handleImportPrefs = async (files: FileList | null) => {
+  const handleImportPrefs = async (files: File[] | FileList | null) => {
     const file = files?.[0];
     if (!file) return;
     try {
@@ -176,8 +176,6 @@ export const SettingsView: React.FC = () => {
       announce('Imported preferences');
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Invalid preferences file');
-    } finally {
-      if (importInputRef.current) importInputRef.current.value = '';
     }
   };
 
@@ -685,21 +683,14 @@ export const SettingsView: React.FC = () => {
                   <Download size={14} aria-hidden="true" />
                   Export JSON
                 </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={(e) => void handleImportPrefs(e.target.files)}
-                />
-                <button
-                  type="button"
+                <FileUploadButton
                   className="btn btn-sm"
-                  onClick={() => importInputRef.current?.click()}
+                  accept="application/json,.json"
+                  onFilesSelected={(files) => void handleImportPrefs(files)}
                 >
                   <Upload size={14} aria-hidden="true" />
                   Import JSON
-                </button>
+                </FileUploadButton>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"

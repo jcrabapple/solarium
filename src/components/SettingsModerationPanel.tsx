@@ -63,7 +63,7 @@ export const SettingsModerationPanel: React.FC = () => {
     }
   };
 
-  const handleBlockDomain = async (e: React.FormEvent) => {
+  const handleBlockDomain = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = domainInput.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     if (!clean) return;

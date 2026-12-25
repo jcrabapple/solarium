@@ -26,7 +26,7 @@ export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
     }
   };
 
-  const handleVote = async (e: React.FormEvent) => {
+  const handleVote = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (!client?.isAuthenticated || selected.length === 0) return;

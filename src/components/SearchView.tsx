@@ -177,7 +177,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
     };
   }, [client, trimmedQuery, tab, sessionKey, searchRetryTick]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const next = inputValue.trim();
     if (!next) {

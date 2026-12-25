@@ -13,7 +13,6 @@ import {
   Mail,
   Plus,
   Quote,
-  RotateCcw,
   Save,
   Search,
   Send,
@@ -44,6 +43,10 @@ import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+import { FileUploadButton } from './FileUploadButton';
+import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './FocalPointPicker';
+
+export { pointerToMastodonFocus };
 
 type DraftMedia = DraftMediaItem;
 
@@ -190,27 +193,6 @@ function serializeSegmentsForDirtyCheck(segments: ThreadSegment[]): string {
   );
 }
 
-export function pointerToMastodonFocus(
-  clientX: number,
-  clientY: number,
-  rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
-): { x: number; y: number } {
-  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
-  const relX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-  const relY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-  const x = Math.round((relX * 2 - 1) * 100) / 100;
-  const y = Math.round((1 - relY * 2) * 100) / 100;
-  return { x, y };
-}
-
-function focusToCssPercent(focus: { x: number; y: number } | null): { left: number; top: number } {
-  if (!focus) return { left: 50, top: 50 };
-  return {
-    left: Math.round(((focus.x + 1) / 2) * 100),
-    top: Math.round(((1 - focus.y) / 2) * 100),
-  };
-}
-
 function isSupportedMediaFile(file: File): boolean {
   const type = file.type.toLowerCase();
   return type.startsWith('image/') || type.startsWith('video/') || type.startsWith('audio/');
@@ -268,7 +250,6 @@ export const ComposerModal: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const segmentTextareaRefs = useRef<Map<string, React.RefObject<HTMLTextAreaElement | null>>>(new Map());
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const getSegmentTextareaRef = useCallback(
     (segmentId: string, isFirst: boolean): React.RefObject<HTMLTextAreaElement | null> => {
@@ -282,7 +263,6 @@ export const ComposerModal: React.FC = () => {
     },
     [],
   );
-  const uploadTargetSegmentIdRef = useRef<string | null>(null);
   const altInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const emojiWrapRef = useRef<HTMLDivElement>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
@@ -340,7 +320,6 @@ export const ComposerModal: React.FC = () => {
   const [quoteConsumed, setQuoteConsumed] = useState(false);
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
-  const draggingFocusRef = useRef(false);
   const dragDepthRef = useRef(0);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const uploadSessionIdRef = useRef(0);
@@ -635,7 +614,6 @@ export const ComposerModal: React.FC = () => {
     if (!composer.open) {
       abortActiveUploads();
       setPendingUploads([]);
-      uploadTargetSegmentIdRef.current = null;
       dragDepthRef.current = 0;
       setIsDragActive(false);
       composerReadyRef.current = false;
@@ -649,7 +627,6 @@ export const ComposerModal: React.FC = () => {
     abortActiveUploads();
     setPendingUploads([]);
     segmentsMediaCountRef.current.clear();
-    uploadTargetSegmentIdRef.current = null;
     composerReadyRef.current = false;
     if (draftDebounceRef.current) {
       window.clearTimeout(draftDebounceRef.current);
@@ -1141,8 +1118,6 @@ export const ComposerModal: React.FC = () => {
           if (uploadAbortRef.current === controller) {
             uploadAbortRef.current = null;
           }
-          uploadTargetSegmentIdRef.current = null;
-          if (fileInputRef.current) fileInputRef.current.value = '';
         }
       }
     }
@@ -1174,14 +1149,13 @@ export const ComposerModal: React.FC = () => {
   const handleUploadFiles = (files: FileList | File[] | null, explicitSegmentId?: string) => {
     if (!files || !client) return;
     const fileList = Array.from(files);
-    if (fileInputRef.current) fileInputRef.current.value = '';
     if (fileList.length === 0) return;
     const supportedFiles = fileList.filter(isSupportedMediaFile);
     if (supportedFiles.length === 0) {
       announce('Only image, video, and audio files can be attached.');
       return;
     }
-    const targetId = explicitSegmentId ?? uploadTargetSegmentIdRef.current ?? resolveActiveSegmentId();
+    const targetId = explicitSegmentId ?? resolveActiveSegmentId();
     const targetSeg = segments.find((s) => s.id === targetId) ?? segments[0];
     if (!targetSeg) return;
 
@@ -1534,7 +1508,7 @@ export const ComposerModal: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || uploading || anySegmentInvalid) return;
     if (missingAlt && !altConfirmOpen) {
@@ -1542,19 +1516,6 @@ export const ComposerModal: React.FC = () => {
       return;
     }
     await publishNow();
-  };
-
-  const updateFocusFromPointer = (
-    segmentId: string,
-    mediaId: string,
-    e: React.PointerEvent<HTMLDivElement>,
-  ) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nextFocus = pointerToMastodonFocus(e.clientX, e.clientY, rect);
-    updateSegment(segmentId, (seg) => ({
-      ...seg,
-      media: seg.media.map((item) => (item.id === mediaId ? { ...item, focus: nextFocus } : item)),
-    }));
   };
 
   const backdropStyle: React.CSSProperties | undefined = viewportBox
@@ -1704,59 +1665,23 @@ export const ComposerModal: React.FC = () => {
               </div>
 
               {focusOpen && m.previewUrl && (
-                <div className="focal-picker-panel">
-                  <div className="focal-picker-header">
-                    <span>
-                      Click or drag to set focal point{' '}
-                      <span style={{ color: 'var(--text-muted)' }}>
-                        ({(m.focus?.x ?? 0).toFixed(2)}, {(m.focus?.y ?? 0).toFixed(2)})
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 7px', fontSize: '0.75rem' }}
-                      onClick={() =>
-                        updateSegment(seg.id, (current) => ({
-                          ...current,
-                          media: current.media.map((item) =>
-                            item.id === m.id ? { ...item, focus: null } : item,
-                          ),
-                        }))
-                      }
-                    >
-                      <RotateCcw size={12} aria-hidden="true" />
-                      Reset center
-                    </button>
-                  </div>
-                  <div
-                    className="focal-picker-stage"
-                    role="application"
-                    aria-label={`Focal point picker for attachment ${i + 1}`}
-                    onPointerDown={(e) => {
-                      draggingFocusRef.current = true;
-                      e.currentTarget.setPointerCapture?.(e.pointerId);
-                      updateFocusFromPointer(seg.id, m.id, e);
-                    }}
-                    onPointerMove={(e) => {
-                      if (!draggingFocusRef.current) return;
-                      updateFocusFromPointer(seg.id, m.id, e);
-                    }}
-                    onPointerUp={() => {
-                      draggingFocusRef.current = false;
-                    }}
-                    onPointerCancel={() => {
-                      draggingFocusRef.current = false;
-                    }}
-                  >
-                    <img src={m.previewUrl} alt="" draggable={false} />
-                    <span
-                      className="focal-picker-dot"
-                      style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
+                <FocalPointPicker
+                  previewUrl={m.previewUrl}
+                  focus={m.focus}
+                  label={
+                    isThread
+                      ? `Focal point controls for post ${segIndex + 1} attachment ${i + 1}`
+                      : `Focal point controls for attachment ${i + 1}`
+                  }
+                  onChange={(nextFocus) =>
+                    updateSegment(seg.id, (current) => ({
+                      ...current,
+                      media: current.media.map((item) =>
+                        item.id === m.id ? { ...item, focus: nextFocus } : item,
+                      ),
+                    }))
+                  }
+                />
               )}
             </div>
           );
@@ -2195,15 +2120,6 @@ export const ComposerModal: React.FC = () => {
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*,video/*,audio/*"
-            multiple
-            hidden
-            onChange={(e) => void handleUploadFiles(e.target.files)}
-          />
-
           {!isThread && firstSegment ? (
             <>
               <div
@@ -2393,19 +2309,17 @@ export const ComposerModal: React.FC = () => {
                       {renderSegmentPoll(seg)}
 
                       <div className="composer-thread-tools">
-                        <button
-                          type="button"
+                        <FileUploadButton
                           className="btn btn-sm"
+                          accept="image/*,video/*,audio/*"
+                          multiple
                           disabled={seg.showPoll || seg.media.length + segPendingCount >= capabilities.maxMediaAttachments}
-                          onClick={() => {
-                            setFocusedSegmentId(seg.id);
-                            uploadTargetSegmentIdRef.current = seg.id;
-                            fileInputRef.current?.click();
-                          }}
+                          onBeforeOpen={() => setFocusedSegmentId(seg.id)}
+                          onFilesSelected={(files) => void handleUploadFiles(files, seg.id)}
                         >
                           <ImageIcon size={13} aria-hidden="true" />
                           {isSegUploading ? 'Uploading…' : 'Media'}
-                        </button>
+                        </FileUploadButton>
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -2543,23 +2457,21 @@ export const ComposerModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
             {!isThread && firstSegment && (
               <>
-                <button
-                  type="button"
+                <FileUploadButton
                   className="btn btn-sm"
+                  accept="image/*,video/*,audio/*"
+                  multiple
                   disabled={
                     firstSegment.showPoll ||
                     firstSegment.media.length +
                       pendingUploads.filter((item) => item.segmentId === firstSegment.id).length >=
                       capabilities.maxMediaAttachments
                   }
-                  onClick={() => {
-                    uploadTargetSegmentIdRef.current = firstSegment.id;
-                    fileInputRef.current?.click();
-                  }}
+                  onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
                 >
                   <ImageIcon size={14} aria-hidden="true" />
                   {uploading ? 'Uploading…' : 'Media'}
-                </button>
+                </FileUploadButton>
                 {!isEditing && (
                   <button
                     type="button"
