@@ -96,7 +96,7 @@ export const EditProfileModal: React.FC = () => {
 
   if (!editProfileOpen || !client?.isAuthenticated || !currentAccount) return null;
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);

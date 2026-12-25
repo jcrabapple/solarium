@@ -364,7 +364,7 @@ export const RightRail: React.FC = () => {
     currentAccount?.source?.language,
   ]);
 
-  const handleQuickPost = async (e: React.FormEvent) => {
+  const handleQuickPost = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !quickText.trim() || remaining < 0) return;
     setQuickSending(true);

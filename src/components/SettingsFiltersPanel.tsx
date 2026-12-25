@@ -101,7 +101,7 @@ export const SettingsFiltersPanel: React.FC = () => {
     });
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!title.trim() || contexts.size === 0 || saving) return;
     setSaving(true);

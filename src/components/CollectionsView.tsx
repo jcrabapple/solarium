@@ -48,7 +48,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
     void load();
   }, [load]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client || !name.trim()) return;
     try {
@@ -85,7 +85,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
     setEditDiscoverable(col.discoverable ?? true);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent, colId: string) => {
+  const handleSaveEdit = async (e: React.SubmitEvent<HTMLFormElement>, colId: string) => {
     e.preventDefault();
     if (!client || !editName.trim()) return;
     try {

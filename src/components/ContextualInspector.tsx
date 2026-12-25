@@ -757,7 +757,7 @@ export const ContextualInspector: React.FC = () => {
   const replyRemaining =
     capabilities.maxCharacters - countMastodonCharacters(replyText, capabilities.charactersReservedPerUrl);
 
-  const handleInlineReplySubmit = async (e: React.FormEvent) => {
+  const handleInlineReplySubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !activeReplyTarget || !replyText.trim() || replyRemaining < 0 || replySending) {
       return;
