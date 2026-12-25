@@ -129,6 +129,7 @@ function makeStatus(id: string, overrides: Partial<Status> = {}): Status {
     emojis: [],
     card: null,
     poll: null,
+    edited_at: null,
     ...overrides,
   };
 }
@@ -520,7 +521,7 @@ describe('Reusable view skeletons and accessibility', () => {
         getTrendingStatuses: vi.fn().mockReturnValue(never),
         getTrendingTags: vi.fn().mockReturnValue(never),
         getTrendingLinks: vi.fn().mockReturnValue(never),
-        getConversationsPage: vi.fn().mockReturnValue(never),
+        getConversations: vi.fn().mockReturnValue(never),
         getCollections: vi.fn().mockReturnValue(never),
       },
     });
