@@ -75,6 +75,12 @@ export interface DraftChangeEvent {
   type: 'save' | 'delete' | 'clear-session';
   sessionId: string;
   draftId?: string;
+  draft?: DraftRecord;
+  origin?: string;
+}
+
+export interface SaveDraftOptions {
+  origin?: string;
 }
 
 export const QUICK_DRAFT_ID = 'quick';
@@ -290,7 +296,10 @@ function sortByUpdatedDesc(items: DraftRecord[]): DraftRecord[] {
   return [...items].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise<DraftRecord> {
+export async function saveDraft(
+  input: Omit<DraftRecord, 'storageKey'>,
+  options?: SaveDraftOptions,
+): Promise<DraftRecord> {
   const storageKey = makeDraftStorageKey(input.sessionId, input.id);
   const record: DraftRecord = cloneRecord({
     ...input,
@@ -301,7 +310,13 @@ export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise
   if (db) {
     try {
       await runIdbTransaction(db, 'readwrite', (store) => store.put(record));
-      emitDraftChange({ type: 'save', sessionId: record.sessionId, draftId: record.id });
+      emitDraftChange({
+        type: 'save',
+        sessionId: record.sessionId,
+        draftId: record.id,
+        draft: cloneRecord(record),
+        origin: options?.origin,
+      });
       return record;
     } catch {
       idbUnavailable = true;
@@ -310,7 +325,13 @@ export async function saveDraft(input: Omit<DraftRecord, 'storageKey'>): Promise
   }
 
   memoryStore.set(storageKey, record);
-  emitDraftChange({ type: 'save', sessionId: record.sessionId, draftId: record.id });
+  emitDraftChange({
+    type: 'save',
+    sessionId: record.sessionId,
+    draftId: record.id,
+    draft: cloneRecord(record),
+    origin: options?.origin,
+  });
   return record;
 }
 
