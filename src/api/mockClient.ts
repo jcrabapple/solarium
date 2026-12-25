@@ -982,6 +982,83 @@ export class DemoMastodonClient implements IMastodonClient {
   ];
 
   private statusSeq = 0;
+  private rebloggedBy = new Map<string, Account[]>();
+  private favouritedBy = new Map<string, Account[]>();
+
+  private getOrSeedReactionAccounts(statusId: string, kind: 'reblogs' | 'favourites'): Account[] {
+    const target = this.data.allById.get(statusId);
+    const actual = target ? (target.reblog ?? target) : null;
+    const key = actual?.id ?? statusId;
+    const store = kind === 'reblogs' ? this.rebloggedBy : this.favouritedBy;
+    const existing = store.get(key);
+    if (existing) return existing;
+
+    if (!actual) {
+      store.set(key, []);
+      return [];
+    }
+
+    const count = kind === 'reblogs' ? actual.reblogs_count : actual.favourites_count;
+    const selfReacted = Boolean(kind === 'reblogs' ? actual.reblogged : actual.favourited);
+    if (count <= 0 && !selfReacted) {
+      store.set(key, []);
+      return [];
+    }
+
+    const pool =
+      kind === 'reblogs'
+        ? [ACCOUNTS.elena, ACCOUNTS.kai, ACCOUNTS.mira, ACCOUNTS.sam, ACCOUNTS.devon]
+        : [ACCOUNTS.mira, ACCOUNTS.elena, ACCOUNTS.devon, ACCOUNTS.kai, ACCOUNTS.sam];
+    const seeded: Account[] = [];
+    if (selfReacted) {
+      seeded.push(this.me);
+    }
+    const desired = Math.min(pool.length + (selfReacted ? 1 : 0), Math.max(count, selfReacted ? 1 : 0));
+    for (const acc of pool) {
+      if (seeded.length >= desired) break;
+      if (acc.id === actual.account.id && pool.length > 1 && desired < pool.length) continue;
+      if (!seeded.some((a) => a.id === acc.id)) {
+        seeded.push(acc);
+      }
+    }
+    for (const acc of pool) {
+      if (seeded.length >= desired) break;
+      if (!seeded.some((a) => a.id === acc.id)) {
+        seeded.push(acc);
+      }
+    }
+    store.set(key, seeded);
+    return seeded;
+  }
+
+  private paginateAccounts(
+    accounts: Account[],
+    opts?: { max_id?: string; limit?: number },
+  ): PaginatedResult<Account> {
+    const limit = Math.max(1, opts?.limit ?? 40);
+    let startIdx = 0;
+    if (opts?.max_id) {
+      const idx = accounts.findIndex((a) => a.id === opts.max_id);
+      if (idx === -1) return { items: [], nextMaxId: null };
+      startIdx = idx + 1;
+    }
+    const slice = accounts.slice(startIdx, startIdx + limit);
+    const hasMore = startIdx + slice.length < accounts.length;
+    const nextMaxId = hasMore && slice.length > 0 ? slice[slice.length - 1].id : null;
+    return {
+      items: structuredClone(slice),
+      nextMaxId,
+    };
+  }
+
+  private syncSelfReaction(statusId: string, kind: 'reblogs' | 'favourites', active: boolean): void {
+    const list = this.getOrSeedReactionAccounts(statusId, kind);
+    const target = this.data.allById.get(statusId);
+    const key = (target?.reblog ?? target)?.id ?? statusId;
+    const store = kind === 'reblogs' ? this.rebloggedBy : this.favouritedBy;
+    const withoutMe = list.filter((a) => a.id !== this.me.id);
+    store.set(key, active ? [this.me, ...withoutMe] : withoutMe);
+  }
 
   async getInstance(): Promise<InstanceV2> {
     return DEMO_INSTANCE;
@@ -1345,6 +1422,22 @@ export class DemoMastodonClient implements IMastodonClient {
     ];
   }
 
+  async getStatusRebloggedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const list = this.getOrSeedReactionAccounts(id, 'reblogs');
+    return this.paginateAccounts(list, opts);
+  }
+
+  async getStatusFavouritedBy(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const list = this.getOrSeedReactionAccounts(id, 'favourites');
+    return this.paginateAccounts(list, opts);
+  }
+
   async createStatus(params: CreateStatusParams): Promise<Status> {
     this.statusSeq += 1;
     const id = `st-new-${Date.now()}-${this.statusSeq}`;
@@ -1533,19 +1626,25 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async favouriteStatus(id: string, active: boolean): Promise<Status> {
-    return this.mutateStatus(id, (s) => {
+    this.getOrSeedReactionAccounts(id, 'favourites');
+    const updated = this.mutateStatus(id, (s) => {
       if (Boolean(s.favourited) === active) return;
       s.favourited = active;
       s.favourites_count = Math.max(0, s.favourites_count + (active ? 1 : -1));
     });
+    this.syncSelfReaction(updated.id, 'favourites', active);
+    return updated;
   }
 
   async reblogStatus(id: string, active: boolean, _visibility?: Visibility): Promise<Status> {
-    return this.mutateStatus(id, (s) => {
+    this.getOrSeedReactionAccounts(id, 'reblogs');
+    const updated = this.mutateStatus(id, (s) => {
       if (Boolean(s.reblogged) === active) return;
       s.reblogged = active;
       s.reblogs_count = Math.max(0, s.reblogs_count + (active ? 1 : -1));
     });
+    this.syncSelfReaction(updated.id, 'reblogs', active);
+    return updated;
   }
 
   async bookmarkStatus(id: string, active: boolean): Promise<Status> {

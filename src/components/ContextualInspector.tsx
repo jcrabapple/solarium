@@ -17,8 +17,11 @@ import {
   Maximize2,
   MessageCircle,
   RefreshCw,
+  Repeat2,
   Search,
   Send,
+  Star,
+  UserCheck,
   UserMinus,
   UserPlus,
   X,
@@ -34,7 +37,7 @@ import type {
   StatusEdit,
   Visibility,
 } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useApp, type ReactionsTab } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import {
@@ -79,6 +82,24 @@ const REPLY_VISIBILITY_LABELS: Record<Visibility, string> = {
   unlisted: 'Unlisted',
   private: 'Followers',
   direct: 'Direct',
+};
+
+interface ReactionTabState {
+  items: Account[];
+  nextMaxId: string | null;
+  loaded: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+}
+
+const EMPTY_REACTION_TAB: ReactionTabState = {
+  items: [],
+  nextMaxId: null,
+  loaded: false,
+  loading: false,
+  loadingMore: false,
+  error: null,
 };
 
 function buildReplyMentionPrefix(target: Status, currentAccount: CredentialAccount | null): string {
@@ -145,6 +166,13 @@ export const ContextualInspector: React.FC = () => {
   const [profilePosts, setProfilePosts] = useState<Status[]>([]);
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
+  const [reactionsStatus, setReactionsStatus] = useState<Status | null>(null);
+  const [reactionTabs, setReactionTabs] = useState<Record<ReactionsTab, ReactionTabState>>({
+    reblogs: { ...EMPTY_REACTION_TAB },
+    favourites: { ...EMPTY_REACTION_TAB },
+  });
+  const [reactionRels, setReactionRels] = useState<Record<string, Relationship>>({});
+  const [reactionFollowBusy, setReactionFollowBusy] = useState<Record<string, boolean>>({});
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
   const [colSearch, setColSearch] = useState('');
   const [colSearchResults, setColSearchResults] = useState<Account[]>([]);
@@ -169,15 +197,38 @@ export const ContextualInspector: React.FC = () => {
 
   const inspectorKind = inspector?.kind ?? null;
   const inspectorTargetId =
-    inspector?.kind === 'thread' || inspector?.kind === 'history'
+    inspector?.kind === 'thread' || inspector?.kind === 'history' || inspector?.kind === 'reactions'
       ? inspector.statusId
       : inspector?.kind === 'profile'
         ? inspector.accountId
         : inspector?.kind === 'collection'
           ? inspector.collectionId
           : null;
+  const activeReactionsTab: ReactionsTab =
+    inspector?.kind === 'reactions' ? (inspector.tab ?? 'reblogs') : 'reblogs';
+  const activeReactionsTabRef = useRef<ReactionsTab>(activeReactionsTab);
+  activeReactionsTabRef.current = activeReactionsTab;
+  const inspectorTargetIdRef = useRef<string | null>(inspectorTargetId);
+  inspectorTargetIdRef.current = inspectorTargetId;
   const threadFocusReply = inspector?.kind === 'thread' ? Boolean(inspector.focusReply) : false;
   const threadFocusNonce = inspector?.kind === 'thread' ? (inspector.replyFocusNonce ?? 0) : 0;
+
+  const fetchReactionRelationships = useCallback(
+    async (accounts: Account[]): Promise<Record<string, Relationship>> => {
+      if (!client?.isAuthenticated || accounts.length === 0) return {};
+      const ids = accounts.map((a) => a.id).filter((id) => id !== currentAccount?.id);
+      if (ids.length === 0) return {};
+      try {
+        const rels = await client.getRelationships(ids);
+        const next: Record<string, Relationship> = {};
+        for (const r of rels) next[r.id] = r;
+        return next;
+      } catch {
+        return {};
+      }
+    },
+    [client, currentAccount?.id],
+  );
 
   const scrollInspectorToBottom = useCallback(() => {
     const body = inspectorBodyRef.current;
@@ -230,13 +281,50 @@ export const ContextualInspector: React.FC = () => {
       } else if (inspectorKind === 'history') {
         const list = await client.getStatusHistory(inspectorTargetId);
         if (!signal.cancelled) setEdits(list);
+      } else if (inspectorKind === 'reactions') {
+        const initialTab = activeReactionsTabRef.current;
+        const [st, page] = await Promise.all([
+          client.getStatus(inspectorTargetId),
+          initialTab === 'reblogs'
+            ? client.getStatusRebloggedBy(inspectorTargetId)
+            : client.getStatusFavouritedBy(inspectorTargetId),
+        ]);
+        const relMap = await fetchReactionRelationships(page.items);
+        if (!signal.cancelled) {
+          setReactionsStatus(st);
+          setReactionTabs({
+            reblogs:
+              initialTab === 'reblogs'
+                ? {
+                    items: page.items,
+                    nextMaxId: page.nextMaxId,
+                    loaded: true,
+                    loading: false,
+                    loadingMore: false,
+                    error: null,
+                  }
+                : { ...EMPTY_REACTION_TAB },
+            favourites:
+              initialTab === 'favourites'
+                ? {
+                    items: page.items,
+                    nextMaxId: page.nextMaxId,
+                    loaded: true,
+                    loading: false,
+                    loadingMore: false,
+                    error: null,
+                  }
+                : { ...EMPTY_REACTION_TAB },
+          });
+          setReactionRels(relMap);
+        }
       } else if (inspectorKind === 'collection') {
         const detail = await client.getCollection(inspectorTargetId);
         if (!signal.cancelled) setCollectionDetail(detail);
       }
       return true;
     },
-    [client, inspectorKind, inspectorTargetId, timelineVersion],
+    [client, inspectorKind, inspectorTargetId, timelineVersion, fetchReactionRelationships],
     {
       enabled: Boolean(client && inspectorKind && inspectorTargetId),
       fallbackError: 'Unable to load inspector details',
@@ -247,6 +335,13 @@ export const ContextualInspector: React.FC = () => {
         setProfileRel(null);
         setProfilePosts([]);
         setEdits([]);
+        setReactionsStatus(null);
+        setReactionTabs({
+          reblogs: { ...EMPTY_REACTION_TAB },
+          favourites: { ...EMPTY_REACTION_TAB },
+        });
+        setReactionRels({});
+        setReactionFollowBusy({});
         setCollectionDetail(null);
         setThreadRefreshing(false);
         setCollapsedIds(new Set());
@@ -265,6 +360,135 @@ export const ContextualInspector: React.FC = () => {
   );
 
   const loading = inspectorState.loading;
+
+  const loadReactionsTab = useCallback(
+    async (statusId: string, tab: ReactionsTab) => {
+      if (!client) return;
+      setReactionTabs((prev) => ({
+        ...prev,
+        [tab]: { ...prev[tab], loading: true, error: null },
+      }));
+      try {
+        const page =
+          tab === 'reblogs'
+            ? await client.getStatusRebloggedBy(statusId)
+            : await client.getStatusFavouritedBy(statusId);
+        const relMap = await fetchReactionRelationships(page.items);
+        if (inspectorTargetIdRef.current !== statusId) return;
+        setReactionTabs((prev) => ({
+          ...prev,
+          [tab]: {
+            items: page.items,
+            nextMaxId: page.nextMaxId,
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          },
+        }));
+        if (Object.keys(relMap).length > 0) {
+          setReactionRels((prev) => ({ ...prev, ...relMap }));
+        }
+      } catch (err) {
+        if (inspectorTargetIdRef.current !== statusId) return;
+        setReactionTabs((prev) => ({
+          ...prev,
+          [tab]: {
+            ...prev[tab],
+            loading: false,
+            error: err instanceof Error ? err.message : 'Unable to load reactions',
+          },
+        }));
+      }
+    },
+    [client, fetchReactionRelationships],
+  );
+
+  useEffect(() => {
+    if (inspectorKind !== 'reactions' || !inspectorTargetId || loading || inspectorState.error) return;
+    const tabState = reactionTabs[activeReactionsTab];
+    if (!tabState.loaded && !tabState.loading && !tabState.error) {
+      void loadReactionsTab(inspectorTargetId, activeReactionsTab);
+    }
+  }, [
+    inspectorKind,
+    inspectorTargetId,
+    activeReactionsTab,
+    loading,
+    inspectorState.error,
+    reactionTabs,
+    loadReactionsTab,
+  ]);
+
+  const handleLoadMoreReactions = useCallback(
+    async (tab: ReactionsTab) => {
+      if (!client || inspectorKind !== 'reactions' || !inspectorTargetId) return;
+      const current = reactionTabs[tab];
+      if (!current.nextMaxId || current.loadingMore) return;
+      const statusId = inspectorTargetId;
+      setReactionTabs((prev) => ({
+        ...prev,
+        [tab]: { ...prev[tab], loadingMore: true },
+      }));
+      try {
+        const page =
+          tab === 'reblogs'
+            ? await client.getStatusRebloggedBy(statusId, { max_id: current.nextMaxId })
+            : await client.getStatusFavouritedBy(statusId, { max_id: current.nextMaxId });
+        const relMap = await fetchReactionRelationships(page.items);
+        if (inspectorTargetIdRef.current !== statusId) return;
+        setReactionTabs((prev) => {
+          const existingIds = new Set(prev[tab].items.map((a) => a.id));
+          const merged = [...prev[tab].items, ...page.items.filter((a) => !existingIds.has(a.id))];
+          return {
+            ...prev,
+            [tab]: {
+              ...prev[tab],
+              items: merged,
+              nextMaxId: page.nextMaxId,
+              loadingMore: false,
+            },
+          };
+        });
+        if (Object.keys(relMap).length > 0) {
+          setReactionRels((prev) => ({ ...prev, ...relMap }));
+        }
+      } catch (err) {
+        if (inspectorTargetIdRef.current !== statusId) return;
+        setReactionTabs((prev) => ({
+          ...prev,
+          [tab]: { ...prev[tab], loadingMore: false },
+        }));
+        announce(err instanceof Error ? err.message : 'Unable to load more accounts');
+      }
+    },
+    [client, inspectorKind, inspectorTargetId, reactionTabs, fetchReactionRelationships, announce],
+  );
+
+  const handleToggleReactionFollow = useCallback(
+    async (account: Account) => {
+      if (!client?.isAuthenticated || reactionFollowBusy[account.id]) return;
+      const currentRel = reactionRels[account.id];
+      const nextFollow = !(currentRel?.following || currentRel?.requested);
+      setReactionFollowBusy((prev) => ({ ...prev, [account.id]: true }));
+      try {
+        const updated = await client.followAccount(account.id, nextFollow);
+        setReactionRels((prev) => ({ ...prev, [account.id]: updated }));
+        announce(
+          updated.following
+            ? `Following @${account.acct}`
+            : updated.requested
+              ? `Requested to follow @${account.acct}`
+              : `Unfollowed @${account.acct}`,
+        );
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not update follow status');
+      } finally {
+        setReactionFollowBusy((prev) => ({ ...prev, [account.id]: false }));
+      }
+    },
+    [client, reactionFollowBusy, reactionRels, announce],
+  );
 
   // When opened via Reply from a timeline, prefill mentions and scroll to the bottom reply box
   useEffect(() => {
@@ -745,7 +969,9 @@ export const ContextualInspector: React.FC = () => {
         ? 'Profile Preview'
         : inspector.kind === 'history'
           ? 'Edit History'
-          : 'Collection';
+          : inspector.kind === 'reactions'
+            ? 'Reactions'
+            : 'Collection';
 
   const activeReplyTarget = replyTarget ?? threadStatus;
   const replyVisibility: Visibility =
@@ -909,6 +1135,8 @@ export const ContextualInspector: React.FC = () => {
             <ProfileHeaderSkeleton compact label="Loading profile" />
           ) : inspector.kind === 'collection' ? (
             <CardSkeleton count={3} variant="card" lines={2} label="Loading collection" />
+          ) : inspector.kind === 'reactions' ? (
+            <CardSkeleton count={4} variant="card" lines={1} label="Loading reactions" />
           ) : (
             <StatusSkeleton count={3} compact label="Loading thread" />
           )
@@ -1260,6 +1488,7 @@ export const ContextualInspector: React.FC = () => {
                     isOp={threadStatus.account.id === opAccountId}
                     hideTimelineReplyCue
                     onReply={handleReplyToInThread}
+                    onStatusChange={(updated) => setThreadStatus(updated.reblog ?? updated)}
                     replyingTo={
                       threadCtx.ancestors.length > 0
                         ? {
@@ -1275,6 +1504,30 @@ export const ContextualInspector: React.FC = () => {
                         : null
                     }
                   />
+                  <div className="thread-reactions-bar" aria-label="Post reactions">
+                    <button
+                      type="button"
+                      className="thread-reaction-stat-btn"
+                      onClick={() =>
+                        openInspector({ kind: 'reactions', statusId: threadStatus.id, tab: 'reblogs' })
+                      }
+                    >
+                      <Repeat2 size={14} aria-hidden="true" />
+                      <strong>{threadStatus.reblogs_count}</strong>
+                      <span>{threadStatus.reblogs_count === 1 ? 'Boost' : 'Boosts'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="thread-reaction-stat-btn"
+                      onClick={() =>
+                        openInspector({ kind: 'reactions', statusId: threadStatus.id, tab: 'favourites' })
+                      }
+                    >
+                      <Star size={14} aria-hidden="true" />
+                      <strong>{threadStatus.favourites_count}</strong>
+                      <span>{threadStatus.favourites_count === 1 ? 'Favourite' : 'Favourites'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Branching Descendant Replies */}
@@ -1546,7 +1799,155 @@ export const ContextualInspector: React.FC = () => {
               </div>
             ))}
           </div>
-        ) : inspector.kind === 'collection' && collectionDetail ? (() => {
+        ) : inspector.kind === 'reactions' ? (() => {
+          const currentTabState = reactionTabs[activeReactionsTab];
+          const reblogsCount = reactionsStatus?.reblogs_count ?? null;
+          const favouritesCount = reactionsStatus?.favourites_count ?? null;
+          const activeExpectedCount = activeReactionsTab === 'reblogs' ? reblogsCount : favouritesCount;
+
+          return (
+            <div className="reactions-inspector">
+              <div className="tabs-bar" role="tablist" aria-label="Post reactions">
+                <button
+                  type="button"
+                  role="tab"
+                  id="reactions-tab-reblogs"
+                  aria-selected={activeReactionsTab === 'reblogs'}
+                  aria-controls="reactions-panel-reblogs"
+                  className="tab-btn"
+                  onClick={() =>
+                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'reblogs' })
+                  }
+                >
+                  <span>Boosted by</span>
+                  {reblogsCount !== null && <span className="reactions-tab-count">{reblogsCount}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="reactions-tab-favourites"
+                  aria-selected={activeReactionsTab === 'favourites'}
+                  aria-controls="reactions-panel-favourites"
+                  className="tab-btn"
+                  onClick={() =>
+                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'favourites' })
+                  }
+                >
+                  <span>Favourited by</span>
+                  {favouritesCount !== null && <span className="reactions-tab-count">{favouritesCount}</span>}
+                </button>
+              </div>
+
+              <div
+                role="tabpanel"
+                id={activeReactionsTab === 'reblogs' ? 'reactions-panel-reblogs' : 'reactions-panel-favourites'}
+                aria-labelledby={
+                  activeReactionsTab === 'reblogs' ? 'reactions-tab-reblogs' : 'reactions-tab-favourites'
+                }
+                className="reactions-panel"
+              >
+                {currentTabState.loading ? (
+                  <CardSkeleton
+                    count={3}
+                    variant="card"
+                    lines={1}
+                    label={activeReactionsTab === 'reblogs' ? 'Loading boosters' : 'Loading favouriters'}
+                  />
+                ) : currentTabState.error ? (
+                  <ViewErrorState
+                    message={currentTabState.error}
+                    onRetry={() => void loadReactionsTab(inspector.statusId, activeReactionsTab)}
+                  />
+                ) : currentTabState.items.length === 0 ? (
+                  <div className="reactions-empty">
+                    {activeExpectedCount && activeExpectedCount > 0
+                      ? activeReactionsTab === 'reblogs'
+                        ? 'No local boosters found. Reactions from remote servers may not be visible here.'
+                        : 'No local favouriters found. Reactions from remote servers may not be visible here.'
+                      : activeReactionsTab === 'reblogs'
+                        ? 'No boosts yet.'
+                        : 'No favourites yet.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="reactions-list">
+                      {currentTabState.items.map((acc) => {
+                        const rel = reactionRels[acc.id];
+                        const isSelf = currentAccount?.id === acc.id;
+                        const showFollow = Boolean(client?.isAuthenticated && !isSelf);
+                        const isFollowing = Boolean(rel?.following);
+                        const isRequested = Boolean(rel?.requested);
+                        const isBusy = Boolean(reactionFollowBusy[acc.id]);
+
+                        return (
+                          <div key={acc.id} className="reaction-account-row">
+                            <button
+                              type="button"
+                              className="reaction-account-trigger"
+                              onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
+                            >
+                              <img
+                                src={acc.avatar_static || acc.avatar}
+                                alt=""
+                                className="avatar avatar-sm"
+                              />
+                              <div className="reaction-account-meta">
+                                <div className="reaction-account-name">
+                                  <AccountName
+                                    name={acc.display_name || acc.username}
+                                    emojis={acc.emojis}
+                                  />
+                                </div>
+                                <div className="reaction-account-acct">@{acc.acct}</div>
+                              </div>
+                            </button>
+                            {showFollow && (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isFollowing || isRequested ? '' : 'btn-primary'}`}
+                                disabled={isBusy}
+                                aria-pressed={isFollowing || isRequested}
+                                aria-label={
+                                  isFollowing
+                                    ? `Unfollow @${acc.acct}`
+                                    : isRequested
+                                      ? `Cancel follow request for @${acc.acct}`
+                                      : `Follow @${acc.acct}`
+                                }
+                                onClick={() => void handleToggleReactionFollow(acc)}
+                              >
+                                {isFollowing ? (
+                                  <UserCheck size={13} aria-hidden="true" />
+                                ) : (
+                                  <UserPlus size={13} aria-hidden="true" />
+                                )}
+                                <span>
+                                  {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {currentTabState.nextMaxId && (
+                      <div className="reactions-load-more">
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={currentTabState.loadingMore}
+                          onClick={() => void handleLoadMoreReactions(activeReactionsTab)}
+                        >
+                          {currentTabState.loadingMore ? 'Loading…' : 'Load more'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })() : inspector.kind === 'collection' && collectionDetail ? (() => {
           const col = collectionDetail.collection;
           const ownerId = col.account_id ?? col.account?.id;
           const isOwner = Boolean(client?.isAuthenticated && currentAccount?.id && ownerId === currentAccount.id);

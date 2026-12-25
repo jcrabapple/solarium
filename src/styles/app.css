@@ -1583,6 +1583,117 @@ button {
   border-bottom: 1px solid var(--border-strong);
 }
 
+.thread-reactions-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.thread-reaction-stat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.thread-reaction-stat-btn strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.thread-reaction-stat-btn:hover,
+.thread-reaction-stat-btn:focus-visible {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.reactions-inspector {
+  display: flex;
+  flex-direction: column;
+}
+
+.reactions-tab-count {
+  margin-left: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tab-btn[aria-selected='true'] .reactions-tab-count {
+  color: var(--accent-text);
+}
+
+.reactions-panel {
+  padding: 12px 14px 16px;
+}
+
+.reactions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reaction-account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.reaction-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.reaction-account-meta {
+  min-width: 0;
+}
+
+.reaction-account-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reaction-account-acct {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reactions-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.reactions-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .thread-inline-reply {
   padding: 12px 14px 14px;
   border-top: 1px solid var(--border-strong);
