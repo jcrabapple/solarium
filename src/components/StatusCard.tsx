@@ -184,14 +184,17 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     onStatusChange?.(status.reblog ? { ...status, reblog: unwrapped } : unwrapped);
   };
 
-  const ensureLocalStatus = async (): Promise<Status | null> => {
-    if (!remoteOrigin || !onResolveRemote) return localStatus;
-    const resolved = await onResolveRemote(localStatus);
+  const ensureLocalStatus = async (
+    sourceStatus: Status = localStatus,
+    skipLocalSync = false,
+  ): Promise<Status | null> => {
+    if (!remoteOrigin || !onResolveRemote) return sourceStatus;
+    const resolved = await onResolveRemote(sourceStatus);
     if (!resolved) {
       announce(`Could not import post from ${remoteOrigin} — try opening the original link`);
       return null;
     }
-    setLocalStatus(resolved);
+    if (!skipLocalSync) setLocalStatus(resolved);
     return resolved;
   };
 
@@ -240,14 +243,26 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const handleFav = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!client?.isAuthenticated || busyAction) return;
+    const prevStatus = localStatus;
+    const nextFav = !prevStatus.favourited;
+    const optimisticStatus: Status = {
+      ...prevStatus,
+      favourited: nextFav,
+      favourites_count: Math.max(0, prevStatus.favourites_count + (nextFav ? 1 : -1)),
+    };
     setBusyAction('fav');
+    syncUpdate(optimisticStatus);
     try {
-      const target = await ensureLocalStatus();
-      if (!target) return;
-      const next = await client.favouriteStatus(target.id, !target.favourited);
+      const target = await ensureLocalStatus(prevStatus, true);
+      if (!target) {
+        syncUpdate(prevStatus);
+        return;
+      }
+      const next = await client.favouriteStatus(target.id, nextFav);
       syncUpdate(next);
       announce(next.favourited ? 'Favourited post' : 'Removed favourite', false);
     } catch (err) {
+      syncUpdate(prevStatus);
       announce(err instanceof Error ? err.message : 'Failed to update favourite');
     } finally {
       setBusyAction(null);
@@ -265,19 +280,31 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       });
       if (!confirmed) return;
     }
+    const prevStatus = localStatus;
+    const nextBoost = !prevStatus.reblogged;
+    const optimisticStatus: Status = {
+      ...prevStatus,
+      reblogged: nextBoost,
+      reblogs_count: Math.max(0, prevStatus.reblogs_count + (nextBoost ? 1 : -1)),
+    };
     setBusyAction('boost');
+    syncUpdate(optimisticStatus);
     try {
-      const target = await ensureLocalStatus();
-      if (!target) return;
+      const target = await ensureLocalStatus(prevStatus, true);
+      if (!target) {
+        syncUpdate(prevStatus);
+        return;
+      }
       const next = await client.reblogStatus(
         target.id,
-        !target.reblogged,
-        !target.reblogged ? (visibilityOverride ?? prefs.defaultBoostVisibility) : undefined,
+        nextBoost,
+        nextBoost ? (visibilityOverride ?? prefs.defaultBoostVisibility) : undefined,
       );
       const actualNext = next.reblog ?? next;
       syncUpdate(actualNext);
       announce(actualNext.reblogged ? 'Boosted post' : 'Unboosted post', false);
     } catch (err) {
+      syncUpdate(prevStatus);
       announce(err instanceof Error ? err.message : 'Failed to update boost');
     } finally {
       setBusyAction(null);
@@ -292,14 +319,21 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const handleBookmark = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!client?.isAuthenticated || busyAction) return;
+    const prevStatus = localStatus;
+    const nextBookmarked = !prevStatus.bookmarked;
     setBusyAction('bookmark');
+    syncUpdate({ ...prevStatus, bookmarked: nextBookmarked });
     try {
-      const target = await ensureLocalStatus();
-      if (!target) return;
-      const next = await client.bookmarkStatus(target.id, !target.bookmarked);
+      const target = await ensureLocalStatus(prevStatus, true);
+      if (!target) {
+        syncUpdate(prevStatus);
+        return;
+      }
+      const next = await client.bookmarkStatus(target.id, nextBookmarked);
       syncUpdate(next);
       announce(next.bookmarked ? 'Saved to bookmarks' : 'Removed bookmark');
     } catch (err) {
+      syncUpdate(prevStatus);
       announce(err instanceof Error ? err.message : 'Failed to update bookmark');
     } finally {
       setBusyAction(null);
@@ -990,6 +1024,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 count={localStatus.reblogs_count}
                 className={localStatus.reblogged ? 'is-boosted' : undefined}
                 disabled={!canBoost}
+                pending={busyAction === 'boost'}
                 pressed={Boolean(localStatus.reblogged)}
                 icon={<Repeat2 size={19} aria-hidden="true" />}
                 onClick={handleBoost}
@@ -1000,6 +1035,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 count={localStatus.favourites_count}
                 className={localStatus.favourited ? 'is-faved' : undefined}
                 disabled={!canInteract}
+                pending={busyAction === 'fav'}
                 pressed={Boolean(localStatus.favourited)}
                 icon={<Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
                 onClick={handleFav}
@@ -1022,9 +1058,16 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
               <button
                 type="button"
-                className={`action-btn ${localStatus.bookmarked ? 'is-bookmarked' : ''}`}
-                disabled={!canInteract}
+                className={[
+                  'action-btn',
+                  localStatus.bookmarked ? 'is-bookmarked' : '',
+                  busyAction === 'bookmark' ? 'is-pending' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                disabled={!canInteract || busyAction === 'bookmark'}
                 aria-pressed={Boolean(localStatus.bookmarked)}
+                aria-busy={busyAction === 'bookmark' || undefined}
                 aria-label={localStatus.bookmarked ? 'Remove bookmark' : 'Bookmark post'}
                 onClick={handleBookmark}
               >

@@ -51,8 +51,9 @@ export const ProfilePrimaryActions: React.FC<ProfilePrimaryActionsProps> = ({
     <div style={{ display: 'flex', gap: compact ? 6 : 8, flexShrink: 0 }}>
       <button
         type="button"
-        className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'}`}
+        className={`btn btn-sm ${isFollowingOrRequested ? '' : 'btn-primary'} ${busy ? 'is-pending' : ''}`.trim()}
         disabled={busy}
+        aria-busy={busy || undefined}
         title={
           rel.following
             ? `Unfollow @${account.acct}`

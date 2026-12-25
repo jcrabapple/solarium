@@ -5,6 +5,7 @@ import { useApp } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { StatusCard } from './StatusCard';
 import { CollectionsView } from './CollectionsView';
+import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 type ExploreTab = 'posts' | 'tags' | 'links' | 'collections';
@@ -165,9 +166,11 @@ export const ExploreView: React.FC = () => {
         {tab === 'collections' ? (
           <CollectionsView embedded />
         ) : loading || retryingSection === tab ? (
-          <div className="empty-state" role="status">
-            Loading Explore…
-          </div>
+          tab === 'posts' ? (
+            <StatusSkeleton count={3} showMedia label="Loading trending posts" />
+          ) : (
+            <CardSkeleton count={5} variant="card" lines={2} label="Loading Explore" />
+          )
         ) : tab === 'posts' ? (
           postsError ? (
             <ViewErrorState message={postsError} onRetry={() => void retrySection('posts')} />

@@ -21,6 +21,7 @@ import {
 } from '../utils/drafts';
 import { formatFullDate, formatRelativeTime } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { CardSkeleton } from './Skeleton';
 
 function describeDraftContext(draft: DraftRecord): {
   label: string;
@@ -210,9 +211,7 @@ export const DraftsModal: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading drafts…
-          </div>
+          <CardSkeleton count={3} variant="card" lines={2} label="Loading drafts" />
         ) : items.length === 0 ? (
           <div className="empty-state" style={{ padding: '28px 12px' }}>
             No saved drafts for this account. Unfinished posts and replies are auto-saved here locally.

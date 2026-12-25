@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FolderHeart, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useApp } from '../state/AppContext';
+import { CardSkeleton } from './Skeleton';
 
 interface CollectionsViewProps {
   embedded?: boolean;
@@ -231,9 +232,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
       )}
 
       {loading ? (
-        <div className="empty-state" role="status">
-          Loading collections…
-        </div>
+        <CardSkeleton count={3} variant="card" lines={3} label="Loading collections" />
       ) : items.length === 0 ? (
         <div className="empty-state">
           No collections yet. Create one to curate and share favorite accounts.

@@ -23,6 +23,7 @@ import type {
   NotificationRequest,
   NotificationType,
 } from '../api/types';
+import { CardSkeleton } from './Skeleton';
 import { useApp } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
@@ -271,9 +272,7 @@ export const NotificationsView: React.FC = () => {
 
       <div id={`notif-panel-${tab}`} role="tabpanel" aria-labelledby={`notif-tab-${tab}`}>
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading notifications…
-          </div>
+          <CardSkeleton count={5} variant="row" showAvatar lines={2} label="Loading notifications" />
         ) : notifState.error ? (
           <ViewErrorState
             message={notifState.error}

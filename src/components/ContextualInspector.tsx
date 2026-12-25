@@ -61,6 +61,7 @@ import {
 } from '../utils/thread';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { MediaGrid } from './MediaGrid';
 import { MentionTextarea } from './MentionTextarea';
 import { PollCard } from './PollCard';
@@ -881,9 +882,13 @@ export const ContextualInspector: React.FC = () => {
 
       <div ref={inspectorBodyRef} className="inspector-body">
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading…
-          </div>
+          inspector.kind === 'profile' ? (
+            <ProfileHeaderSkeleton compact label="Loading profile" />
+          ) : inspector.kind === 'collection' ? (
+            <CardSkeleton count={3} variant="card" lines={2} label="Loading collection" />
+          ) : (
+            <StatusSkeleton count={3} compact label="Loading thread" />
+          )
         ) : inspectorState.error ? (
           <ViewErrorState
             message={inspectorState.error}

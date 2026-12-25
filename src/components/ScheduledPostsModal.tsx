@@ -4,6 +4,7 @@ import type { ScheduledStatus } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { CardSkeleton } from './Skeleton';
 
 function toLocalDateTimeValue(iso: string): string {
   const d = new Date(iso);
@@ -130,9 +131,7 @@ export const ScheduledPostsModal: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="empty-state" role="status">
-            Loading scheduled posts…
-          </div>
+          <CardSkeleton count={3} variant="card" lines={2} label="Loading scheduled posts" />
         ) : items.length === 0 ? (
           <div className="empty-state" style={{ padding: '28px 12px' }}>
             No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.

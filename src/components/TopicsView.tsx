@@ -16,6 +16,7 @@ import { buildTimelineEntriesFromPages } from '../utils/timeline';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
+import { StatusSkeleton } from './Skeleton';
 
 function topicsDefaultKey(sessionId: string): string {
   return `solarium:topics-default:${sessionId}`;
@@ -486,9 +487,7 @@ export const TopicsView: React.FC = () => {
       )}
 
       {loading ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          Loading topics…
-        </div>
+        <StatusSkeleton count={3} label="Loading topics" />
       ) : followedTags.length === 0 ? (
         <div className="empty-state">
           <p style={{ margin: 0, fontWeight: 700, color: 'var(--text-primary)' }}>

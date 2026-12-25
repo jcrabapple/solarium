@@ -11,6 +11,7 @@ import {
   saveRecentSearch,
 } from '../utils/recentSearches';
 import { AccountName } from './RichText';
+import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -533,9 +534,17 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
             )}
           </div>
         ) : loading ? (
-          <div className="empty-state" role="status" aria-live="polite">
-            Searching for “{trimmedQuery}”…
-          </div>
+          tab === 'posts' ? (
+            <StatusSkeleton count={3} label={`Searching posts for ${trimmedQuery}`} />
+          ) : (
+            <CardSkeleton
+              count={4}
+              variant="row"
+              showAvatar={tab !== 'hashtags'}
+              lines={2}
+              label={`Searching for ${trimmedQuery}`}
+            />
+          )
         ) : searchError ? (
           renderEmptyState(tab)
         ) : tab === 'all' ? (
