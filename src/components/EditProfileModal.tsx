@@ -3,6 +3,7 @@ import { Plus, Save, Trash2, Upload, UserCog, X } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { FileUploadButton } from './FileUploadButton';
 
 interface ProfileFieldDraft {
   name: string;
@@ -234,16 +235,16 @@ export const EditProfileModal: React.FC = () => {
             <div className="profile-note-box" style={{ marginTop: 0 }}>
               <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Avatar</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <FileUploadButton
+                  className="btn btn-sm"
+                  accept="image/*"
+                  disabled={saving}
+                  ariaLabel={avatarFile ? `Choose avatar image (${avatarFile.name})` : 'Choose avatar image'}
+                  onFilesSelected={(files) => setAvatarFile(files[0] ?? null)}
+                >
                   <Upload size={13} aria-hidden="true" />
                   {avatarFile ? avatarFile.name.slice(0, 14) : 'Choose image'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => setAvatarFile(e.target.files?.[0] ?? null)}
-                  />
-                </label>
+                </FileUploadButton>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -267,16 +268,18 @@ export const EditProfileModal: React.FC = () => {
             <div className="profile-note-box" style={{ marginTop: 0 }}>
               <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Header banner</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <FileUploadButton
+                  className="btn btn-sm"
+                  accept="image/*"
+                  disabled={saving}
+                  ariaLabel={
+                    headerFile ? `Choose header banner image (${headerFile.name})` : 'Choose header banner image'
+                  }
+                  onFilesSelected={(files) => setHeaderFile(files[0] ?? null)}
+                >
                   <Upload size={13} aria-hidden="true" />
                   {headerFile ? headerFile.name.slice(0, 14) : 'Choose image'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => setHeaderFile(e.target.files?.[0] ?? null)}
-                  />
-                </label>
+                </FileUploadButton>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"

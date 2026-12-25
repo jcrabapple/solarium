@@ -172,7 +172,10 @@ describe('Solarium Quick-Win Features', () => {
 
     // Toggle focal point picker
     await user.click(within(dialog).getByRole('button', { name: /Set focal point for attachment 1/i }));
-    expect(within(dialog).getByRole('application', { name: /Focal point picker for attachment 1/i })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('application')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('group', { name: /Focal point controls for attachment 1/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('slider', { name: /Horizontal focal point/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('slider', { name: /Vertical focal point/i })).toBeInTheDocument();
 
     // Clicking Publish without ALT text triggers the ALT-text reminder gate
     await user.click(within(dialog).getByRole('button', { name: /^Publish$/i }));
