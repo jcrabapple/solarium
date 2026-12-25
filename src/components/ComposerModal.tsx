@@ -1534,7 +1534,7 @@ export const ComposerModal: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || uploading || anySegmentInvalid) return;
     if (missingAlt && !altConfirmOpen) {

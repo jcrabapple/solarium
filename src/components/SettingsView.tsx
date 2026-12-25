@@ -129,7 +129,7 @@ export const SettingsView: React.FC = () => {
     setHideCollections(Boolean(currentAccount?.source?.hide_collections));
   }, [currentAccount, serverPreferences]);
 
-  const handleSaveServerPrefs = async (e: React.FormEvent) => {
+  const handleSaveServerPrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated) return;
     setSaving(true);

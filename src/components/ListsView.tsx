@@ -62,7 +62,7 @@ export const ListsView: React.FC = () => {
     [collections, q],
   );
 
-  const handleCreateList = async (e: React.FormEvent) => {
+  const handleCreateList = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !title.trim()) return;
     setSaving(true);
@@ -117,7 +117,7 @@ export const ListsView: React.FC = () => {
     setEditExclusive(Boolean(list.exclusive));
   };
 
-  const handleSaveEditList = async (e: React.FormEvent, listId: string) => {
+  const handleSaveEditList = async (e: React.SubmitEvent<HTMLFormElement>, listId: string) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !editTitle.trim()) return;
     setSaving(true);
