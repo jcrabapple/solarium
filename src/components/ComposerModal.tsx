@@ -4,9 +4,11 @@ import {
   BarChart2,
   CalendarClock,
   Crosshair,
+  EyeOff,
   FileText,
   Film,
   Image as ImageIcon,
+  Loader2,
   Mail,
   Quote,
   RotateCcw,
@@ -40,6 +42,13 @@ import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
 
 type DraftMedia = DraftMediaItem;
+
+interface PendingMediaUpload {
+  tempId: string;
+  file: File;
+  filename: string;
+  status: 'queued' | 'uploading';
+}
 
 export function pointerToMastodonFocus(
   clientX: number,
@@ -157,7 +166,8 @@ export const ComposerModal: React.FC = () => {
   const [scheduledAt, setScheduledAt] = useState('');
   const [loadingSource, setLoadingSource] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState<PendingMediaUpload[]>([]);
+  const uploading = pendingUploads.length > 0;
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiQuery, setEmojiQuery] = useState('');
@@ -177,6 +187,7 @@ export const ComposerModal: React.FC = () => {
   const initialTextRef = useRef('');
   const initialSpoilerRef = useRef('');
   const initialMediaCountRef = useRef(0);
+  const initialSensitiveMediaRef = useRef(defaultSensitive);
   const initialScheduleOpenRef = useRef(false);
   const initialScheduledAtRef = useRef('');
   const mentionPrefixRef = useRef('');
@@ -185,6 +196,25 @@ export const ComposerModal: React.FC = () => {
   const draftDebounceRef = useRef<number | null>(null);
   const composerReadyRef = useRef(false);
   const hasSavedDraftRef = useRef(false);
+  const uploadQueueRef = useRef<PendingMediaUpload[]>([]);
+  const activeUploadRef = useRef<PendingMediaUpload | null>(null);
+  const isProcessingQueueRef = useRef(false);
+  const uploadSessionIdRef = useRef(0);
+  const uploadSeqRef = useRef(0);
+  const mediaCountRef = useRef(0);
+
+  useEffect(() => {
+    mediaCountRef.current = media.length;
+  }, [media.length]);
+
+  useEffect(() => {
+    return () => {
+      uploadSessionIdRef.current += 1;
+      uploadQueueRef.current = [];
+      activeUploadRef.current = null;
+      isProcessingQueueRef.current = false;
+    };
+  }, []);
 
   useDialogFocusTrap(composer.open, cardRef, textareaRef);
 
@@ -303,12 +333,13 @@ export const ComposerModal: React.FC = () => {
     const textChanged = text.trim() !== initialTextRef.current.trim();
     const spoilerChanged = spoilerText.trim() !== initialSpoilerRef.current.trim();
     const mediaAdded = media.length !== initialMediaCountRef.current;
+    const sensitiveChanged = sensitiveMedia !== initialSensitiveMediaRef.current;
     const pollFilled = showPoll && pollOptions.some((o) => o.trim().length > 0);
     const currentScheduled = scheduleOpen ? scheduledAt.trim() : '';
     const initialScheduled = initialScheduleOpenRef.current ? initialScheduledAtRef.current.trim() : '';
     const scheduleChanged = currentScheduled !== initialScheduled;
-    return textChanged || spoilerChanged || mediaAdded || pollFilled || scheduleChanged;
-  }, [text, spoilerText, media.length, showPoll, pollOptions, scheduleOpen, scheduledAt]);
+    return textChanged || spoilerChanged || mediaAdded || sensitiveChanged || pollFilled || scheduleChanged;
+  }, [text, spoilerText, media.length, sensitiveMedia, showPoll, pollOptions, scheduleOpen, scheduledAt]);
 
   const handleSaveAndClose = useCallback(async () => {
     if (submitting) return;
@@ -413,6 +444,12 @@ export const ComposerModal: React.FC = () => {
   }, [composer.open]);
 
   useEffect(() => {
+    uploadSessionIdRef.current += 1;
+    uploadQueueRef.current = [];
+    activeUploadRef.current = null;
+    isProcessingQueueRef.current = false;
+    setPendingUploads([]);
+
     if (!composer.open) {
       dragDepthRef.current = 0;
       setIsDragActive(false);
@@ -471,6 +508,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = fallbackText;
       initialSpoilerRef.current = target.spoiler_text ?? '';
       initialMediaCountRef.current = initMedia.length;
+      initialSensitiveMediaRef.current = Boolean(target.sensitive);
+      mediaCountRef.current = initMedia.length;
       initialScheduleOpenRef.current = false;
       initialScheduledAtRef.current = '';
 
@@ -543,6 +582,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = restored.text;
       initialSpoilerRef.current = restored.spoilerText;
       initialMediaCountRef.current = restored.media.length;
+      initialSensitiveMediaRef.current = restored.sensitiveMedia;
+      mediaCountRef.current = restored.media.length;
       initialScheduleOpenRef.current = Boolean(restored.scheduleOpen);
       initialScheduledAtRef.current = restored.scheduledAt;
       composerReadyRef.current = true;
@@ -615,6 +656,8 @@ export const ComposerModal: React.FC = () => {
       initialTextRef.current = composer.fromTransfer ? mentionPrefix : startText;
       initialSpoilerRef.current = startSpoiler;
       initialMediaCountRef.current = 0;
+      initialSensitiveMediaRef.current = defaultSensitive;
+      mediaCountRef.current = 0;
       initialScheduleOpenRef.current = false;
       initialScheduledAtRef.current = '';
       composerReadyRef.current = true;
@@ -764,10 +807,56 @@ export const ComposerModal: React.FC = () => {
   const missingAltMedia = media.filter((m) => !m.description.trim());
   const missingAlt = prefs.requireAltReminder && missingAltMedia.length > 0;
 
-  const handleUploadFiles = async (files: FileList | File[] | null) => {
+  const processUploadQueue = async (sessionId: number) => {
+    if (!client || isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
+    try {
+      while (uploadQueueRef.current.length > 0) {
+        if (uploadSessionIdRef.current !== sessionId) return;
+        const item = uploadQueueRef.current.shift()!;
+        activeUploadRef.current = item;
+        setPendingUploads((prev) =>
+          prev.map((entry) =>
+            entry.tempId === item.tempId ? { ...entry, status: 'uploading' } : entry,
+          ),
+        );
+        try {
+          const uploaded: MediaAttachment = await client.uploadMedia(item.file);
+          if (uploadSessionIdRef.current !== sessionId) return;
+          const committed: DraftMedia = {
+            id: uploaded.id,
+            type: uploaded.type,
+            previewUrl: uploaded.preview_url || uploaded.url || null,
+            description: uploaded.description ?? '',
+            focus: uploaded.meta?.focus ?? null,
+            uploadedAt: Date.now(),
+          };
+          mediaCountRef.current += 1;
+          activeUploadRef.current = null;
+          setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
+          setMedia((prev) => [...prev, committed]);
+        } catch (err) {
+          if (uploadSessionIdRef.current !== sessionId) return;
+          activeUploadRef.current = null;
+          setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
+          const detail = err instanceof Error && err.message ? err.message : 'Media upload failed';
+          announce(`Failed to upload ${item.filename}: ${detail}`);
+        }
+      }
+    } finally {
+      if (uploadSessionIdRef.current === sessionId) {
+        activeUploadRef.current = null;
+        isProcessingQueueRef.current = false;
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleUploadFiles = (files: FileList | File[] | null) => {
     if (!files || !client) return;
     const fileList = Array.from(files);
-    if (fileList.length === 0 || uploading) return;
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fileList.length === 0) return;
     const supportedFiles = fileList.filter(isSupportedMediaFile);
     if (supportedFiles.length === 0) {
       announce('Only image, video, and audio files can be attached.');
@@ -777,36 +866,29 @@ export const ComposerModal: React.FC = () => {
       announce('Remove the poll before attaching media.');
       return;
     }
-    const remainingSlots = capabilities.maxMediaAttachments - media.length;
+    const occupiedSlots =
+      mediaCountRef.current + (activeUploadRef.current ? 1 : 0) + uploadQueueRef.current.length;
+    const remainingSlots = capabilities.maxMediaAttachments - occupiedSlots;
     if (remainingSlots <= 0) {
       announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
       return;
     }
     const filesToUpload = supportedFiles.slice(0, remainingSlots);
-    setUploading(true);
-    try {
-      const next: DraftMedia[] = [];
-      for (const file of filesToUpload) {
-        const uploaded: MediaAttachment = await client.uploadMedia(file);
-        next.push({
-          id: uploaded.id,
-          type: uploaded.type,
-          previewUrl: uploaded.preview_url || uploaded.url || null,
-          description: uploaded.description ?? '',
-          focus: uploaded.meta?.focus ?? null,
-          uploadedAt: Date.now(),
-        });
-      }
-      setMedia((prev) => [...prev, ...next]);
-      if (supportedFiles.length > remainingSlots) {
-        announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
-      }
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Media upload failed');
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+    if (supportedFiles.length > remainingSlots) {
+      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
     }
+    const newItems: PendingMediaUpload[] = filesToUpload.map((file) => {
+      uploadSeqRef.current += 1;
+      return {
+        tempId: `pending-${uploadSessionIdRef.current}-${uploadSeqRef.current}`,
+        file,
+        filename: file.name.trim() || 'media file',
+        status: 'queued',
+      };
+    });
+    uploadQueueRef.current.push(...newItems);
+    setPendingUploads((prev) => [...prev, ...newItems]);
+    void processUploadQueue(uploadSessionIdRef.current);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
@@ -852,7 +934,7 @@ export const ComposerModal: React.FC = () => {
   };
 
   const publishNow = async () => {
-    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    if (!client?.isAuthenticated || uploading || (!text.trim() && media.length === 0) || remaining < 0) return;
     setSubmitting(true);
     setAltConfirmOpen(false);
     try {
@@ -860,7 +942,7 @@ export const ComposerModal: React.FC = () => {
         await client.editStatus(composer.editStatus.id, {
           status: text.trim(),
           spoiler_text: showCW && spoilerText.trim() ? spoilerText.trim() : '',
-          sensitive: showCW && Boolean(spoilerText.trim()),
+          sensitive: sensitiveMedia || (showCW && Boolean(spoilerText.trim())),
           media_ids: media.map((m) => m.id),
           media_attributes: media.map((m) => ({
             id: m.id,
@@ -977,7 +1059,7 @@ export const ComposerModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!client?.isAuthenticated || (!text.trim() && media.length === 0) || remaining < 0) return;
+    if (!client?.isAuthenticated || uploading || (!text.trim() && media.length === 0) || remaining < 0) return;
     if (missingAlt && !altConfirmOpen) {
       setAltConfirmOpen(true);
       return;
@@ -1269,7 +1351,7 @@ export const ComposerModal: React.FC = () => {
             </div>
           )}
 
-          {media.length > 0 && (
+          {(media.length > 0 || pendingUploads.length > 0) && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {media.map((m, i) => {
                 const pos = focusToCssPercent(m.focus);
@@ -1367,6 +1449,7 @@ export const ComposerModal: React.FC = () => {
                         onClick={() => {
                           setAltConfirmOpen(false);
                           if (activeFocusId === m.id) setActiveFocusId(null);
+                          mediaCountRef.current = Math.max(0, mediaCountRef.current - 1);
                           setMedia((prev) => prev.filter((item) => item.id !== m.id));
                           setExpiredMediaIds((prev) => {
                             if (!prev.has(m.id)) return prev;
@@ -1440,6 +1523,87 @@ export const ComposerModal: React.FC = () => {
                 );
               })}
 
+              {pendingUploads.map((item) => (
+                <div
+                  key={item.tempId}
+                  role="status"
+                  aria-label={`${item.status === 'uploading' ? 'Uploading' : 'Queued'} ${item.filename}`}
+                  data-upload-status={item.status}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: 8,
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px dashed var(--border-subtle)',
+                    background: 'var(--bg-surface-elevated)',
+                  }}
+                >
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      width: 58,
+                      height: 58,
+                      borderRadius: 6,
+                      background: 'var(--bg-surface)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--accent-text)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Loader2
+                      size={20}
+                      className={item.status === 'uploading' ? 'spin-icon' : undefined}
+                      style={item.status === 'queued' ? { opacity: 0.55 } : undefined}
+                    />
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {item.filename}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {item.status === 'uploading' ? 'Uploading…' : 'Queued for upload…'}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-pressed={sensitiveMedia}
+                  style={
+                    sensitiveMedia
+                      ? {
+                          color: 'var(--accent-text)',
+                          borderColor: 'var(--accent)',
+                          background: 'var(--accent-soft)',
+                        }
+                      : undefined
+                  }
+                  onClick={() => setSensitiveMedia((v) => !v)}
+                >
+                  <EyeOff size={14} aria-hidden="true" />
+                  Mark media sensitive
+                </button>
+                {sensitiveMedia && (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Media will be hidden behind a warning
+                  </span>
+                )}
+              </div>
+
               {missingAlt && !altConfirmOpen && (
                 <div style={{ fontSize: '0.8rem', color: 'var(--fav-color)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <AlertTriangle size={14} aria-hidden="true" />
@@ -1477,7 +1641,7 @@ export const ComposerModal: React.FC = () => {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={submitting}
+                      disabled={submitting || uploading}
                       onClick={() => void publishNow()}
                     >
                       Publish anyway
@@ -1605,7 +1769,7 @@ export const ComposerModal: React.FC = () => {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={uploading || showPoll || media.length >= capabilities.maxMediaAttachments}
+              disabled={showPoll || media.length + pendingUploads.length >= capabilities.maxMediaAttachments}
               onClick={() => fileInputRef.current?.click()}
             >
               <ImageIcon size={14} aria-hidden="true" />
@@ -1615,7 +1779,7 @@ export const ComposerModal: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={media.length > 0}
+                disabled={media.length > 0 || uploading}
                 aria-pressed={showPoll}
                 onClick={() => setShowPoll((v) => !v)}
               >
@@ -1776,7 +1940,7 @@ export const ComposerModal: React.FC = () => {
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={submitting || loadingSource || remaining < 0 || (!text.trim() && media.length === 0)}
+                disabled={submitting || uploading || loadingSource || remaining < 0 || (!text.trim() && media.length === 0)}
               >
                 {isEditing ? (
                   <Save size={15} aria-hidden="true" />
