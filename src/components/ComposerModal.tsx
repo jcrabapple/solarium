@@ -4,10 +4,12 @@ import {
   BarChart2,
   CalendarClock,
   Crosshair,
+  EyeOff,
   FileText,
   Film,
   Image as ImageIcon,
   Layers,
+  Loader2,
   Mail,
   Plus,
   Quote,
@@ -44,6 +46,15 @@ import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
 
 type DraftMedia = DraftMediaItem;
+
+interface PendingMediaUpload {
+  tempId: string;
+  segmentId: string;
+  file: File;
+  filename: string;
+  status: 'queued' | 'uploading';
+  slotIndex: number;
+}
 
 export const MEDIA_UPLOAD_CONCURRENCY = 4;
 
@@ -173,6 +184,7 @@ function serializeSegmentsForDirtyCheck(segments: ThreadSegment[]): string {
       text: seg.text.trim(),
       spoilerText: seg.spoilerText.trim(),
       mediaIds: seg.media.map((m) => m.id),
+      sensitiveMedia: seg.sensitiveMedia,
       pollFilled: seg.showPoll && seg.pollOptions.some((o) => o.trim().length > 0),
     })),
   );
@@ -311,8 +323,8 @@ export const ComposerModal: React.FC = () => {
   const [loadingSource, setLoadingSource] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [publishProgress, setPublishProgress] = useState<{ current: number; total: number } | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadingSegmentId, setUploadingSegmentId] = useState<string | null>(null);
+  const [pendingUploads, setPendingUploads] = useState<PendingMediaUpload[]>([]);
+  const uploading = pendingUploads.length > 0;
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiQuery, setEmojiQuery] = useState('');
@@ -331,7 +343,33 @@ export const ComposerModal: React.FC = () => {
   const draggingFocusRef = useRef(false);
   const dragDepthRef = useRef(0);
   const uploadAbortRef = useRef<AbortController | null>(null);
-  const uploadBatchIdRef = useRef(0);
+  const uploadSessionIdRef = useRef(0);
+  const uploadSeqRef = useRef(0);
+  const uploadQueueRef = useRef<PendingMediaUpload[]>([]);
+  const activeUploadsRef = useRef<Set<PendingMediaUpload>>(new Set());
+  const uploadSlotByMediaIdRef = useRef<Map<string, number>>(new Map());
+  const segmentsMediaCountRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const next = new Map<string, number>();
+    for (const seg of segments) {
+      next.set(seg.id, seg.media.length);
+    }
+    segmentsMediaCountRef.current = next;
+  }, [segments]);
+
+  useEffect(() => {
+    return () => {
+      uploadSessionIdRef.current += 1;
+      uploadQueueRef.current = [];
+      activeUploadsRef.current.clear();
+      uploadSlotByMediaIdRef.current.clear();
+      if (uploadAbortRef.current) {
+        uploadAbortRef.current.abort();
+        uploadAbortRef.current = null;
+      }
+    };
+  }, []);
 
   const initialSegmentsSnapshotRef = useRef('');
   const initialScheduleOpenRef = useRef(false);
@@ -584,7 +622,10 @@ export const ComposerModal: React.FC = () => {
 
   useEffect(() => {
     const abortActiveUploads = () => {
-      uploadBatchIdRef.current += 1;
+      uploadSessionIdRef.current += 1;
+      uploadQueueRef.current = [];
+      activeUploadsRef.current.clear();
+      uploadSlotByMediaIdRef.current.clear();
       if (uploadAbortRef.current) {
         uploadAbortRef.current.abort();
         uploadAbortRef.current = null;
@@ -593,8 +634,7 @@ export const ComposerModal: React.FC = () => {
 
     if (!composer.open) {
       abortActiveUploads();
-      setUploading(false);
-      setUploadingSegmentId(null);
+      setPendingUploads([]);
       uploadTargetSegmentIdRef.current = null;
       dragDepthRef.current = 0;
       setIsDragActive(false);
@@ -606,8 +646,9 @@ export const ComposerModal: React.FC = () => {
       return;
     }
     let cancelled = false;
-    setUploading(false);
-    setUploadingSegmentId(null);
+    abortActiveUploads();
+    setPendingUploads([]);
+    segmentsMediaCountRef.current.clear();
     uploadTargetSegmentIdRef.current = null;
     composerReadyRef.current = false;
     if (draftDebounceRef.current) {
@@ -1041,10 +1082,100 @@ export const ComposerModal: React.FC = () => {
     }, 10);
   };
 
-  const handleUploadFiles = async (files: FileList | File[] | null, explicitSegmentId?: string) => {
+  const runUploadItem = async (
+    sessionId: number,
+    controller: AbortController,
+    item: PendingMediaUpload,
+  ) => {
+    if (!client) return;
+    const isStale = () => controller.signal.aborted || uploadSessionIdRef.current !== sessionId;
+    try {
+      const uploaded: MediaAttachment = await client.uploadMedia(item.file, undefined, {
+        signal: controller.signal,
+      });
+      if (isStale()) return;
+      const draftItem: DraftMedia = {
+        id: uploaded.id,
+        type: uploaded.type,
+        previewUrl: uploaded.preview_url || uploaded.url || null,
+        description: uploaded.description ?? '',
+        focus: uploaded.meta?.focus ?? null,
+        uploadedAt: Date.now(),
+      };
+      uploadSlotByMediaIdRef.current.set(draftItem.id, item.slotIndex);
+      activeUploadsRef.current.delete(item);
+      segmentsMediaCountRef.current.set(
+        item.segmentId,
+        (segmentsMediaCountRef.current.get(item.segmentId) ?? 0) + 1,
+      );
+      setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
+      setSegments((prev) => {
+        const hasTarget = prev.some((seg) => seg.id === item.segmentId);
+        const resolvedId = hasTarget ? item.segmentId : prev[0]?.id;
+        return prev.map((seg) =>
+          seg.id === resolvedId
+            ? {
+                ...seg,
+                media: insertOrderedBatchMedia(
+                  seg.media,
+                  draftItem,
+                  item.slotIndex,
+                  uploadSlotByMediaIdRef.current,
+                ),
+              }
+            : seg,
+        );
+      });
+    } catch (err) {
+      if (isStale() || isAbortError(err)) return;
+      activeUploadsRef.current.delete(item);
+      setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
+      const detail = err instanceof Error && err.message ? err.message : 'Media upload failed';
+      announce(`Failed to upload ${item.filename}: ${detail}`);
+    } finally {
+      activeUploadsRef.current.delete(item);
+      if (uploadSessionIdRef.current === sessionId && !controller.signal.aborted) {
+        if (uploadQueueRef.current.length > 0) {
+          pumpUploadQueue(sessionId);
+        } else if (activeUploadsRef.current.size === 0) {
+          if (uploadAbortRef.current === controller) {
+            uploadAbortRef.current = null;
+          }
+          uploadTargetSegmentIdRef.current = null;
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+      }
+    }
+  };
+
+  const pumpUploadQueue = (sessionId: number) => {
+    if (!client) return;
+    while (
+      activeUploadsRef.current.size < MEDIA_UPLOAD_CONCURRENCY &&
+      uploadQueueRef.current.length > 0
+    ) {
+      if (uploadSessionIdRef.current !== sessionId) return;
+      const item = uploadQueueRef.current.shift()!;
+      if (!uploadAbortRef.current || uploadAbortRef.current.signal.aborted) {
+        uploadAbortRef.current = new AbortController();
+      }
+      const controller = uploadAbortRef.current;
+      item.status = 'uploading';
+      activeUploadsRef.current.add(item);
+      setPendingUploads((prev) =>
+        prev.map((entry) =>
+          entry.tempId === item.tempId ? { ...entry, status: 'uploading' } : entry,
+        ),
+      );
+      void runUploadItem(sessionId, controller, item);
+    }
+  };
+
+  const handleUploadFiles = (files: FileList | File[] | null, explicitSegmentId?: string) => {
     if (!files || !client) return;
     const fileList = Array.from(files);
-    if (fileList.length === 0 || uploading) return;
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fileList.length === 0) return;
     const supportedFiles = fileList.filter(isSupportedMediaFile);
     if (supportedFiles.length === 0) {
       announce('Only image, video, and audio files can be attached.');
@@ -1058,100 +1189,39 @@ export const ComposerModal: React.FC = () => {
       announce('Remove the poll before attaching media.');
       return;
     }
-    const remainingSlots = capabilities.maxMediaAttachments - targetSeg.media.length;
+    const committedCount = segmentsMediaCountRef.current.get(targetSeg.id) ?? targetSeg.media.length;
+    const activeForSeg = Array.from(activeUploadsRef.current).filter(
+      (entry) => entry.segmentId === targetSeg.id,
+    ).length;
+    const queuedForSeg = uploadQueueRef.current.filter(
+      (entry) => entry.segmentId === targetSeg.id,
+    ).length;
+    const occupiedSlots = committedCount + activeForSeg + queuedForSeg;
+    const remainingSlots = capabilities.maxMediaAttachments - occupiedSlots;
     if (remainingSlots <= 0) {
       announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
       return;
     }
     const filesToUpload = supportedFiles.slice(0, remainingSlots);
-    const wasTruncated = supportedFiles.length > remainingSlots;
-    const controller = new AbortController();
-    uploadAbortRef.current = controller;
-    const batchId = ++uploadBatchIdRef.current;
-    const isStale = () => controller.signal.aborted || uploadBatchIdRef.current !== batchId;
-
-    setUploading(true);
-    setUploadingSegmentId(targetSeg.id);
-    const batchSlotByMediaId = new Map<string, number>();
-    const failures: Array<{ index: number; fileName: string; message: string }> = [];
-    let nextIndex = 0;
-
-    const runWorker = async () => {
-      while (true) {
-        if (isStale()) return;
-        const index = nextIndex;
-        nextIndex += 1;
-        if (index >= filesToUpload.length) return;
-        const file = filesToUpload[index];
-        try {
-          const uploaded: MediaAttachment = await client.uploadMedia(file, undefined, {
-            signal: controller.signal,
-          });
-          if (isStale()) return;
-          const draftItem: DraftMedia = {
-            id: uploaded.id,
-            type: uploaded.type,
-            previewUrl: uploaded.preview_url || uploaded.url || null,
-            description: uploaded.description ?? '',
-            focus: uploaded.meta?.focus ?? null,
-            uploadedAt: Date.now(),
-          };
-          batchSlotByMediaId.set(draftItem.id, index);
-          setSegments((prev) => {
-            const hasTarget = prev.some((seg) => seg.id === targetSeg.id);
-            const resolvedId = hasTarget ? targetSeg.id : prev[0]?.id;
-            return prev.map((seg) =>
-              seg.id === resolvedId
-                ? {
-                    ...seg,
-                    media: insertOrderedBatchMedia(seg.media, draftItem, index, batchSlotByMediaId),
-                  }
-                : seg,
-            );
-          });
-        } catch (err) {
-          if (isStale() || isAbortError(err)) return;
-          failures.push({
-            index,
-            fileName: file.name || `file ${index + 1}`,
-            message: err instanceof Error ? err.message : 'Media upload failed',
-          });
-        }
-      }
-    };
-
-    try {
-      const workerCount = Math.min(MEDIA_UPLOAD_CONCURRENCY, filesToUpload.length);
-      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-      if (isStale()) return;
-
-      const limitNotice = wasTruncated
-        ? `You can attach up to ${capabilities.maxMediaAttachments} media files per post.`
-        : '';
-
-      if (failures.length > 0) {
-        failures.sort((a, b) => a.index - b.index);
-        const failureNotice =
-          failures.length === 1
-            ? filesToUpload.length === 1
-              ? failures[0].message
-              : `Failed to upload ${failures[0].fileName}: ${failures[0].message}`
-            : `${failures.length} of ${filesToUpload.length} media files failed to upload (${failures.map((f) => f.fileName).join(', ')}).`;
-        announce(limitNotice ? `${failureNotice} ${limitNotice}` : failureNotice);
-      } else if (limitNotice) {
-        announce(limitNotice);
-      }
-    } finally {
-      if (uploadBatchIdRef.current === batchId) {
-        if (uploadAbortRef.current === controller) {
-          uploadAbortRef.current = null;
-        }
-        setUploading(false);
-        setUploadingSegmentId(null);
-        uploadTargetSegmentIdRef.current = null;
-        if (fileInputRef.current) fileInputRef.current.value = '';
-      }
+    if (supportedFiles.length > remainingSlots) {
+      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
     }
+    const sessionId = uploadSessionIdRef.current;
+    const newItems: PendingMediaUpload[] = filesToUpload.map((file) => {
+      uploadSeqRef.current += 1;
+      const slotIndex = uploadSeqRef.current;
+      return {
+        tempId: `pending-${sessionId}-${slotIndex}`,
+        segmentId: targetSeg.id,
+        file,
+        filename: file.name.trim() || 'media file',
+        status: 'queued',
+        slotIndex,
+      };
+    });
+    uploadQueueRef.current.push(...newItems);
+    setPendingUploads((prev) => [...prev, ...newItems]);
+    pumpUploadQueue(sessionId);
   };
 
   const getSegmentIdFromEventTarget = (target: EventTarget | null): string | undefined => {
@@ -1227,7 +1297,7 @@ export const ComposerModal: React.FC = () => {
         await client.editStatus(composer.editStatus.id, {
           status: seg.text.trim(),
           spoiler_text: seg.showCW && seg.spoilerText.trim() ? seg.spoilerText.trim() : '',
-          sensitive: seg.showCW && Boolean(seg.spoilerText.trim()),
+          sensitive: seg.sensitiveMedia || (seg.showCW && Boolean(seg.spoilerText.trim())),
           media_ids: seg.media.map((m) => m.id),
           media_attributes: seg.media.map((m) => ({
             id: m.id,
@@ -1496,7 +1566,8 @@ export const ComposerModal: React.FC = () => {
     : undefined;
 
   const renderSegmentMedia = (seg: ThreadSegment, segIndex: number) => {
-    if (seg.media.length === 0) return null;
+    const segPending = pendingUploads.filter((item) => item.segmentId === seg.id);
+    if (seg.media.length === 0 && segPending.length === 0) return null;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {seg.media.map((m, i) => {
@@ -1608,6 +1679,10 @@ export const ComposerModal: React.FC = () => {
                   onClick={() => {
                     setAltConfirmOpen(false);
                     if (activeFocusId === m.id) setActiveFocusId(null);
+                    segmentsMediaCountRef.current.set(
+                      seg.id,
+                      Math.max(0, (segmentsMediaCountRef.current.get(seg.id) ?? seg.media.length) - 1),
+                    );
                     updateSegment(seg.id, (current) => ({
                       ...current,
                       media: current.media.filter((item) => item.id !== m.id),
@@ -1686,6 +1761,92 @@ export const ComposerModal: React.FC = () => {
             </div>
           );
         })}
+
+        {segPending.map((item) => (
+          <div
+            key={item.tempId}
+            role="status"
+            aria-label={`${item.status === 'uploading' ? 'Uploading' : 'Queued'} ${item.filename}`}
+            data-upload-status={item.status}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: 8,
+              borderRadius: 'var(--radius-sm)',
+              border: '1px dashed var(--border-subtle)',
+              background: 'var(--bg-surface-elevated)',
+            }}
+          >
+            <div
+              aria-hidden="true"
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 6,
+                background: 'var(--bg-surface)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--accent-text)',
+                flexShrink: 0,
+              }}
+            >
+              <Loader2
+                size={20}
+                className={item.status === 'uploading' ? 'spin-icon' : undefined}
+                style={item.status === 'queued' ? { opacity: 0.55 } : undefined}
+              />
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {item.filename}
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                {item.status === 'uploading' ? 'Uploading…' : 'Queued for upload…'}
+              </div>
+            </div>
+          </div>
+        ))}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-pressed={seg.sensitiveMedia}
+            style={
+              seg.sensitiveMedia
+                ? {
+                    color: 'var(--accent-text)',
+                    borderColor: 'var(--accent)',
+                    background: 'var(--accent-soft)',
+                  }
+                : undefined
+            }
+            onClick={() =>
+              updateSegment(seg.id, (current) => ({
+                ...current,
+                sensitiveMedia: !current.sensitiveMedia,
+              }))
+            }
+          >
+            <EyeOff size={14} aria-hidden="true" />
+            Mark media sensitive
+          </button>
+          {seg.sensitiveMedia && (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Media will be hidden behind a warning
+            </span>
+          )}
+        </div>
       </div>
     );
   };
@@ -2111,7 +2272,8 @@ export const ComposerModal: React.FC = () => {
               {segments.map((seg, segIndex) => {
                 const segRemaining = segmentRemainings[segIndex];
                 const isFocused = resolveActiveSegmentId() === seg.id;
-                const isSegUploading = uploading && uploadingSegmentId === seg.id;
+                const segPendingCount = pendingUploads.filter((item) => item.segmentId === seg.id).length;
+                const isSegUploading = segPendingCount > 0;
                 const bodyId = segIndex === 0 ? 'composer-body' : `composer-body-${segIndex + 1}`;
                 const cwId = segIndex === 0 ? 'cw-input' : `cw-input-${segIndex + 1}`;
 
@@ -2234,7 +2396,7 @@ export const ComposerModal: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          disabled={uploading || seg.showPoll || seg.media.length >= capabilities.maxMediaAttachments}
+                          disabled={seg.showPoll || seg.media.length + segPendingCount >= capabilities.maxMediaAttachments}
                           onClick={() => {
                             setFocusedSegmentId(seg.id);
                             uploadTargetSegmentIdRef.current = seg.id;
@@ -2328,7 +2490,7 @@ export const ComposerModal: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={submitting}
+                  disabled={submitting || uploading}
                   onClick={() => void publishNow()}
                 >
                   Publish anyway
@@ -2384,7 +2546,12 @@ export const ComposerModal: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={uploading || firstSegment.showPoll || firstSegment.media.length >= capabilities.maxMediaAttachments}
+                  disabled={
+                    firstSegment.showPoll ||
+                    firstSegment.media.length +
+                      pendingUploads.filter((item) => item.segmentId === firstSegment.id).length >=
+                      capabilities.maxMediaAttachments
+                  }
                   onClick={() => {
                     uploadTargetSegmentIdRef.current = firstSegment.id;
                     fileInputRef.current?.click();
