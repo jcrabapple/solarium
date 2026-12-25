@@ -40,6 +40,7 @@ import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
+import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
@@ -49,9 +50,7 @@ const ContextualInspector = lazy(() =>
 const InspectorLoadingFallback: React.FC = () => (
   <section className="inspector-panel" aria-label="Loading inspector">
     <div className="inspector-body">
-      <div className="empty-state" role="status" aria-live="polite">
-        Loading…
-      </div>
+      <StatusSkeleton count={2} compact label="Loading inspector" />
     </div>
   </section>
 );
@@ -849,9 +848,7 @@ export const RightRail: React.FC = () => {
               {trendingOpen && (
                 <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {trendingLoading && tags.length === 0 && links.length === 0 ? (
-                    <div className="empty-state" role="status" style={{ padding: '10px 8px', fontSize: '0.8rem' }}>
-                      Loading trending…
-                    </div>
+                    <CardSkeleton count={4} variant="compact" lines={1} label="Loading trending" />
                   ) : tags.length === 0 && links.length === 0 ? (
                     <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       No trending topics right now.

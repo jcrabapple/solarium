@@ -12,6 +12,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
+import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
 import { formatDocumentTitle, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
@@ -67,21 +68,21 @@ const ShortcutsModal = lazy(() =>
 );
 
 const ViewLoadingFallback: React.FC = () => (
-  <div className="empty-state" role="status" aria-live="polite">
-    Loading…
-  </div>
+  <StatusSkeleton count={3} label="Loading view" />
 );
 
 const AuthLoadingFallback: React.FC = () => (
-  <main className="auth-page" role="status" aria-live="polite">
-    <div className="empty-state">Loading…</div>
+  <main className="auth-page">
+    <div className="auth-card">
+      <CardSkeleton count={2} variant="card" lines={3} label="Loading sign-in" />
+    </div>
   </main>
 );
 
 const ModalLoadingFallback: React.FC = () => (
-  <div className="modal-backdrop" role="status" aria-live="polite">
-    <div className="modal-card" style={{ maxWidth: 320, textAlign: 'center' }}>
-      <div className="empty-state">Loading…</div>
+  <div className="modal-backdrop">
+    <div className="modal-card" style={{ maxWidth: 440 }}>
+      <CardSkeleton count={2} variant="card" lines={3} label="Loading dialog" />
     </div>
   </div>
 );

@@ -5,6 +5,7 @@ import { useApp } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 export const MessagesView: React.FC = () => {
@@ -153,10 +154,7 @@ export const MessagesView: React.FC = () => {
       </header>
 
       {loading ? (
-        <div className="empty-state messages-loading" role="status">
-          <RefreshCw size={18} className="spin-icon" aria-hidden="true" />
-          <span>Loading private messages…</span>
-        </div>
+        <CardSkeleton count={4} variant="row" showAvatar lines={2} label="Loading private messages" />
       ) : messagesState.error && conversations.length === 0 ? (
         <ViewErrorState
           message={messagesState.error}
