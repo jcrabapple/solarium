@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { isAbortError } from '../api/client';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import {
   createComposerDraftId,
   deleteDraft,
@@ -233,11 +233,10 @@ export const ComposerModal: React.FC = () => {
     currentAccount,
     serverPreferences,
     customEmojis,
-    ensureCustomEmojis,
     prefs,
-    composer,
-    draftCount,
-    confirmDialog,
+  } = useAppCore();
+  const {
+    ensureCustomEmojis,
     closeComposer,
     setScheduledModalOpen,
     setDraftsModalOpen,
@@ -245,7 +244,8 @@ export const ComposerModal: React.FC = () => {
     notifyReplyCreated,
     announce,
     confirm,
-  } = useApp();
+  } = useAppActions();
+  const { composer, draftCount, confirmDialog } = useAppOverlays();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);

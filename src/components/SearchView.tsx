@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Hash, Search, Trash2, Users, X } from 'lucide-react';
+import { isAbortError } from '../api/client';
 import type { Account, Status, Tag } from '../api/types';
-import { useApp, type SearchTab } from '../state/AppContext';
+import { useAppActions, useAppCore, type SearchTab } from '../state/AppContext';
 import { formatCompactNumber, htmlToPlainText } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
@@ -56,7 +57,8 @@ function dedupeTags(existing: Tag[], incoming: Tag[]): Tag[] {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' }) => {
-  const { client, activeSession, navigate, announce } = useApp();
+  const { client, activeSession } = useAppCore();
+  const { navigate, announce } = useAppActions();
   const sessionKey = activeSession?.id ?? null;
   const trimmedQuery = query.trim();
 
@@ -115,6 +117,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     const reqId = ++activeRequestRef.current;
 
     saveRecentSearch(sessionKey, trimmedQuery);
@@ -133,9 +136,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
     const limit = tab === 'all' ? ALL_PREVIEW_LIMIT : SEARCH_PAGE_LIMIT;
 
     void client
-      .search(trimmedQuery, { type: searchType, limit, offset: 0 })
+      .search(trimmedQuery, { type: searchType, limit, offset: 0, signal: controller.signal })
       .then((res) => {
-        if (cancelled || activeRequestRef.current !== reqId) return;
+        if (cancelled || controller.signal.aborted || activeRequestRef.current !== reqId) return;
         const nextPosts = dedupeById([], res.statuses ?? []);
         const nextAccounts = dedupeById([], res.accounts ?? []);
         const nextTags = dedupeTags([], res.hashtags ?? []);
@@ -153,7 +156,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
         setHasMoreHashtags(tab === 'hashtags' && (res.hashtags?.length ?? 0) >= limit);
       })
       .catch((err) => {
-        if (cancelled || activeRequestRef.current !== reqId) return;
+        if (cancelled || controller.signal.aborted || isAbortError(err) || activeRequestRef.current !== reqId) {
+          return;
+        }
         setPosts([]);
         setAccounts([]);
         setHashtags([]);
@@ -167,13 +172,14 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
         );
       })
       .finally(() => {
-        if (!cancelled && activeRequestRef.current === reqId) {
+        if (!cancelled && !controller.signal.aborted && activeRequestRef.current === reqId) {
           setLoading(false);
         }
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [client, trimmedQuery, tab, sessionKey, searchRetryTick]);
 

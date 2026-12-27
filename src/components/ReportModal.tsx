@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Flag, X } from 'lucide-react';
 import type { InstanceRule, ReportCategory } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
 
 export const ReportModal: React.FC = () => {
-  const { client, reportTarget, confirmDialog, closeReportModal, announce } = useApp();
+  const { client } = useAppCore();
+  const { closeReportModal, announce } = useAppActions();
+  const { reportTarget, confirmDialog } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
 

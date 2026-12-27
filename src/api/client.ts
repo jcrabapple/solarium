@@ -45,12 +45,28 @@ import type {
   WebPushSubscription,
 } from './types';
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+export const DEFAULT_REMOTE_CONTEXT_TIMEOUT_MS = 8_000;
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+type InternalRequestInit = RequestInit & { timeoutMs?: number };
+
 export function createAbortError(): Error {
   if (typeof DOMException !== 'undefined') {
     return new DOMException('The operation was aborted.', 'AbortError');
   }
   const err = new Error('The operation was aborted.');
   err.name = 'AbortError';
+  return err;
+}
+
+function createTimeoutError(timeoutMs: number): Error {
+  const err = new Error(`Request timed out after ${timeoutMs}ms`);
+  err.name = 'TimeoutError';
   return err;
 }
 
@@ -100,11 +116,11 @@ export interface IMastodonClient {
 
   getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] },
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions,
   ): Promise<Status[]>;
   getTimelinePage(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] },
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions,
   ): Promise<PaginatedResult<Status>>;
 
   getTag(name: string): Promise<Tag | null>;
@@ -123,7 +139,11 @@ export interface IMastodonClient {
     id: string,
     opts?: { max_id?: string; limit?: number },
   ): Promise<PaginatedResult<Account>>;
-  fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext>;
+  fetchRemoteContext(
+    host: string,
+    remoteStatusId: string,
+    opts?: RequestOptions,
+  ): Promise<StatusContext>;
   resolveStatus(urlOrUri: string): Promise<Status | null>;
   resolveAccount(acctOrUrl: string): Promise<Account | null>;
   getStatusHistory(id: string): Promise<StatusEdit[]>;
@@ -143,7 +163,7 @@ export interface IMastodonClient {
   uploadMedia(
     file: File,
     description?: string,
-    opts?: { signal?: AbortSignal },
+    opts?: RequestOptions,
   ): Promise<MediaAttachment>;
   updateMedia(
     id: string,
@@ -155,7 +175,10 @@ export interface IMastodonClient {
   getAccount(id: string): Promise<Account>;
   getFollowing(id: string, limit?: number): Promise<Account[]>;
   getFollowers(id: string, limit?: number): Promise<Account[]>;
-  searchAccounts(q: string, opts?: { following?: boolean; limit?: number }): Promise<Account[]>;
+  searchAccounts(
+    q: string,
+    opts?: { following?: boolean; limit?: number } & RequestOptions,
+  ): Promise<Account[]>;
   getAccountStatuses(
     id: string,
     opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean; max_id?: string },
@@ -270,10 +293,10 @@ export interface IMastodonClient {
 
   search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
   ): Promise<SearchResult>;
-  getTrendingTags(): Promise<Tag[]>;
-  getTrendingLinks(): Promise<TrendLink[]>;
+  getTrendingTags(opts?: RequestOptions): Promise<Tag[]>;
+  getTrendingLinks(opts?: RequestOptions): Promise<TrendLink[]>;
   getTrendingStatuses(): Promise<Status[]>;
 
   connectStream?(
@@ -282,10 +305,152 @@ export interface IMastodonClient {
   ): () => void;
 }
 
+const FORBIDDEN_HOST_CHARS_RE = /[\u0000-\u001F\u007F\s@\\?#]/;
+const EXPLICIT_HTTP_SCHEME_RE = /^https?:\/\/[^/]/i;
+const RFC1123_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DEFAULT_INVALID_HOST_MESSAGE =
+  'Please enter a valid Mastodon server domain (e.g. mastodon.social).';
+
+function isValidRfc1123Hostname(hostname: string): boolean {
+  if (!hostname || hostname.length > 253 || !hostname.includes('.')) {
+    return false;
+  }
+  const labels = hostname.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!RFC1123_LABEL_RE.test(label)) {
+      return false;
+    }
+  }
+  // Reject all-numeric TLDs (e.g., IPv4 literals like 127.0.0.1)
+  if (/^\d+$/.test(labels[labels.length - 1])) {
+    return false;
+  }
+  return true;
+}
+
 export function normalizeInstanceHost(input: string): string {
-  const trimmed = input.trim().toLowerCase();
-  const stripped = trimmed.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  return stripped;
+  if (typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  if (!trimmed || FORBIDDEN_HOST_CHARS_RE.test(trimmed)) {
+    return '';
+  }
+
+  let candidate: string;
+  if (EXPLICIT_HTTP_SCHEME_RE.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return '';
+    }
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.port !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
+      return '';
+    }
+    candidate = parsed.hostname;
+  } else {
+    if (trimmed.startsWith('/') || trimmed.includes(':')) {
+      return '';
+    }
+    candidate = trimmed;
+  }
+
+  if (!candidate || FORBIDDEN_HOST_CHARS_RE.test(candidate)) {
+    return '';
+  }
+
+  let url: URL;
+  try {
+    url = new URL(`https://${candidate}`);
+  } catch {
+    return '';
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.port !== ''
+  ) {
+    return '';
+  }
+
+  const host = url.hostname.toLowerCase();
+  if (FORBIDDEN_HOST_CHARS_RE.test(host) || !isValidRfc1123Hostname(host)) {
+    return '';
+  }
+
+  return host;
+}
+
+export function assertValidInstanceHost(
+  input: string,
+  message = DEFAULT_INVALID_HOST_MESSAGE,
+): string {
+  const host = normalizeInstanceHost(input);
+  if (!host) {
+    throw new Error(message);
+  }
+  return host;
+}
+
+function buildInstanceUrl(host: string, path: string): URL {
+  const validHost = assertValidInstanceHost(host);
+  const origin = `https://${validHost}`;
+  const url = new URL(path, origin);
+  if (url.origin !== origin) {
+    throw new Error(DEFAULT_INVALID_HOST_MESSAGE);
+  }
+  return url;
+}
+
+export function validateStreamingBaseUrl(
+  rawUrl: string | null | undefined,
+  instance: string,
+): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const normalizedInstance = normalizeInstanceHost(instance);
+  if (!normalizedInstance) return null;
+
+  let instanceHost: string;
+  try {
+    instanceHost = new URL(`wss://${normalizedInstance}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!instanceHost) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'wss:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.search || parsed.hash) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  if (host !== instanceHost && !host.endsWith(`.${instanceHost}`)) {
+    return null;
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.protocol}//${parsed.host}${normalizedPath}`;
 }
 
 const OAUTH_SCOPES = 'read write follow push';
@@ -325,13 +490,11 @@ export async function beginMastodonOAuth(
   rawInstance: string,
   options?: { prompt?: 'login' | 'create' },
 ): Promise<string> {
-  const instance = normalizeInstanceHost(rawInstance);
-  if (!instance || !instance.includes('.')) {
-    throw new Error('Please enter a valid Mastodon server domain (e.g. mastodon.social).');
-  }
+  const instance = assertValidInstanceHost(rawInstance);
 
   const redirectUri = `${window.location.origin}/`;
-  const appRes = await fetch(`https://${instance}/api/v1/apps`, {
+  const appUrl = buildInstanceUrl(instance, '/api/v1/apps');
+  const appRes = await fetch(appUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -374,7 +537,9 @@ export async function beginMastodonOAuth(
     params.set('prompt', options.prompt);
   }
 
-  return `https://${instance}/oauth/authorize?${params.toString()}`;
+  const authorizeUrl = buildInstanceUrl(instance, '/oauth/authorize');
+  authorizeUrl.search = params.toString();
+  return authorizeUrl.toString();
 }
 
 export async function completeMastodonOAuth(
@@ -393,7 +558,12 @@ export async function completeMastodonOAuth(
   sessionStorage.removeItem(OAUTH_STORAGE_KEY);
   sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
 
-  const tokenRes = await fetch(`https://${pending.instance}/oauth/token`, {
+  const instance = assertValidInstanceHost(
+    pending.instance,
+    'OAuth session contains an invalid server domain. Please retry signing in.',
+  );
+  const tokenUrl = buildInstanceUrl(instance, '/oauth/token');
+  const tokenRes = await fetch(tokenUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -408,12 +578,12 @@ export async function completeMastodonOAuth(
   });
 
   if (!tokenRes.ok) {
-    throw new Error(`Token exchange failed on ${pending.instance} (HTTP ${tokenRes.status}).`);
+    throw new Error(`Token exchange failed on ${instance} (HTTP ${tokenRes.status}).`);
   }
 
   const data = (await tokenRes.json()) as { access_token: string };
   return {
-    instance: pending.instance,
+    instance,
     accessToken: data.access_token,
     clientId: pending.clientId,
     clientSecret: pending.clientSecret,
@@ -429,7 +599,8 @@ export async function revokeMastodonOAuthToken(
   const host = normalizeInstanceHost(instance);
   if (!host || !clientId || !clientSecret || !token) return;
   try {
-    await fetch(`https://${host}/oauth/revoke`, {
+    const revokeUrl = buildInstanceUrl(host, '/oauth/revoke');
+    await fetch(revokeUrl.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -503,92 +674,187 @@ function convertV1NotificationsToGrouped(notifs: Notification[]): GroupedNotific
   };
 }
 
+const STREAM_RECONNECT_BASE_MS = 1000;
+const STREAM_RECONNECT_MAX_MS = 30_000;
+const STREAM_USER_HIDDEN_GRACE_MS = 15_000;
+const STREAM_TERMINAL_AUTH_CLOSE_CODES = new Set([1008, 4001, 4003, 4401, 4403]);
+
 export class RestMastodonClient implements IMastodonClient {
   readonly instance: string;
   readonly mode: 'oauth' | 'public';
   private readonly token: string | null;
   private streamingBaseUrl: string | null = null;
+  private streamingHostResolved = false;
+  private instanceInFlight: Promise<InstanceV2> | null = null;
   private selfAccountId: string | null = null;
 
-  constructor(instance: string, accessToken: string | null) {
-    this.instance = normalizeInstanceHost(instance);
+  constructor(
+    instance: string,
+    accessToken: string | null,
+    options?: { streamingBaseUrl?: string | null },
+  ) {
+    this.instance = assertValidInstanceHost(instance);
     this.token = accessToken;
     this.mode = accessToken ? 'oauth' : 'public';
+    const seededStreamingUrl = validateStreamingBaseUrl(
+      options?.streamingBaseUrl,
+      this.instance,
+    );
+    this.streamingBaseUrl = seededStreamingUrl;
+    this.streamingHostResolved = Boolean(seededStreamingUrl);
   }
 
   get isAuthenticated(): boolean {
     return Boolean(this.token);
   }
 
+  private async runWithSignalAndTimeout<T>(
+    callerSignal: AbortSignal | undefined,
+    timeoutMs: number,
+    task: (signal?: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (callerSignal?.aborted) {
+      throw createAbortError();
+    }
+
+    const useTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+    if (!useTimeout || typeof AbortController === 'undefined') {
+      return task(callerSignal);
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onCallerAbort = () => {
+      controller.abort();
+    };
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+
+    const timer = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      return await task(controller.signal);
+    } catch (err) {
+      if (timedOut && !callerSignal?.aborted) {
+        throw createTimeoutError(timeoutMs);
+      }
+      if (callerSignal?.aborted) {
+        throw isAbortError(err) ? err : createAbortError();
+      }
+      throw err;
+    } finally {
+      globalThis.clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
   private async requestWithMeta<T>(
     path: string,
-    init?: RequestInit,
+    init?: InternalRequestInit,
   ): Promise<{ data: T; status: number; link: string | null }> {
-    const headers = new Headers(init?.headers);
+    const { timeoutMs, signal: rawSignal, ...fetchInit } = init ?? {};
+    const callerSignal = rawSignal ?? undefined;
+    const effectiveTimeoutMs = timeoutMs === undefined ? DEFAULT_REQUEST_TIMEOUT_MS : timeoutMs;
+
+    const headers = new Headers(fetchInit.headers);
     if (this.token) {
       headers.set('Authorization', `Bearer ${this.token}`);
     }
-    if (!(init?.body instanceof FormData) && init?.body && !headers.has('Content-Type')) {
+    if (!(fetchInit.body instanceof FormData) && fetchInit.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 
-    const res = await fetch(`https://${this.instance}${path}`, {
-      ...init,
-      headers,
-    });
+    const requestUrl = buildInstanceUrl(this.instance, path);
+    return this.runWithSignalAndTimeout(callerSignal, effectiveTimeoutMs, async (signal) => {
+      const res = await fetch(requestUrl.toString(), {
+        ...fetchInit,
+        headers,
+        ...(signal ? { signal } : {}),
+      });
 
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      if (res.status === 429) {
-        const reset = res.headers.get('X-RateLimit-Reset') || res.headers.get('Retry-After');
-        detail = reset
-          ? `Rate limited by ${this.instance} (HTTP 429). Please wait before retrying.`
-          : `Rate limited by ${this.instance} (HTTP 429).`;
-      } else {
-        try {
-          const err = (await res.json()) as { error?: string; error_description?: string };
-          if (err.error) detail = err.error;
-        } catch {
-          // ignore parse failure
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        if (res.status === 429) {
+          const reset = res.headers.get('X-RateLimit-Reset') || res.headers.get('Retry-After');
+          detail = reset
+            ? `Rate limited by ${this.instance} (HTTP 429). Please wait before retrying.`
+            : `Rate limited by ${this.instance} (HTTP 429).`;
+        } else {
+          try {
+            const err = (await res.json()) as { error?: string; error_description?: string };
+            if (err.error) detail = err.error;
+          } catch {
+            // ignore parse failure
+          }
         }
+        const error = new Error(detail) as Error & { status?: number };
+        error.status = res.status;
+        throw error;
       }
-      const error = new Error(detail) as Error & { status?: number };
-      error.status = res.status;
-      throw error;
-    }
 
-    const link = res.headers.get('Link');
-    if (res.status === 204) return { data: undefined as T, status: res.status, link };
-    const text = await res.text();
-    if (!text) return { data: undefined as T, status: res.status, link };
-    return { data: JSON.parse(text) as T, status: res.status, link };
+      const link = res.headers.get('Link');
+      if (res.status === 204) return { data: undefined as T, status: res.status, link };
+      const text = await res.text();
+      if (!text) return { data: undefined as T, status: res.status, link };
+      return { data: JSON.parse(text) as T, status: res.status, link };
+    });
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+  private async request<T>(path: string, init?: InternalRequestInit): Promise<T> {
     const { data } = await this.requestWithMeta<T>(path, init);
     return data;
   }
 
-  async getInstance(): Promise<InstanceV2> {
-    try {
-      const v2 = await this.request<InstanceV2>('/api/v2/instance');
-      this.streamingBaseUrl = v2.configuration?.urls?.streaming ?? null;
-      return v2;
-    } catch {
-      const v1 = await this.request<{
-        uri: string;
-        title: string;
-        version: string;
-        short_description?: string;
-        description?: string;
-      }>('/api/v1/instance');
-      return {
-        domain: v1.uri || this.instance,
-        title: v1.title || this.instance,
-        version: v1.version || '4.0.0',
-        description: v1.short_description || v1.description || '',
-      };
+  getInstance(): Promise<InstanceV2> {
+    if (this.instanceInFlight) {
+      return this.instanceInFlight;
     }
+    let req!: Promise<InstanceV2>;
+    req = (async () => {
+      try {
+        const v2 = await this.request<InstanceV2>('/api/v2/instance');
+        this.streamingBaseUrl = validateStreamingBaseUrl(
+          v2.configuration?.urls?.streaming,
+          this.instance,
+        );
+        this.streamingHostResolved = true;
+        return v2;
+      } catch {
+        try {
+          const v1 = await this.request<{
+            uri: string;
+            title: string;
+            version: string;
+            short_description?: string;
+            description?: string;
+            urls?: { streaming_api?: string };
+          }>('/api/v1/instance');
+          this.streamingBaseUrl = validateStreamingBaseUrl(
+            v1.urls?.streaming_api,
+            this.instance,
+          );
+          this.streamingHostResolved = true;
+          return {
+            domain: v1.uri || this.instance,
+            title: v1.title || this.instance,
+            version: v1.version || '4.0.0',
+            description: v1.short_description || v1.description || '',
+          };
+        } catch (err) {
+          this.streamingHostResolved = true;
+          throw err;
+        }
+      } finally {
+        if (this.instanceInFlight === req) {
+          this.instanceInFlight = null;
+        }
+      }
+    })();
+    this.instanceInFlight = req;
+    return req;
   }
 
   async verifyCredentials(allowNonfunctional = true): Promise<CredentialAccount> {
@@ -695,10 +961,13 @@ export class RestMastodonClient implements IMastodonClient {
 
   async getTimelinePage(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
+    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions = {},
   ): Promise<PaginatedResult<Status>> {
     const path = this.buildTimelinePath(kind, opts);
-    const { data, link } = await this.requestWithMeta<Status[]>(path);
+    const { data, link } = await this.requestWithMeta<Status[]>(path, {
+      signal: opts.signal,
+      timeoutMs: opts.timeoutMs,
+    });
     const linkNext = parseNextMaxId(link);
     const isLinkOnlyPagination = kind === 'bookmarks' || kind === 'favourites';
     const nextMaxId = linkNext ?? (isLinkOnlyPagination ? null : (data[data.length - 1]?.id ?? null));
@@ -707,7 +976,7 @@ export class RestMastodonClient implements IMastodonClient {
 
   async getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } = {},
+    opts: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions = {},
   ): Promise<Status[]> {
     const { items } = await this.getTimelinePage(kind, opts);
     return items;
@@ -747,18 +1016,32 @@ export class RestMastodonClient implements IMastodonClient {
     return { items: data, nextMaxId: parseNextMaxId(link) };
   }
 
-  async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
-    const cleanHost = normalizeInstanceHost(host);
-    const url = `https://${cleanHost}/api/v1/statuses/${encodeURIComponent(remoteStatusId)}/context`;
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      throw new Error(`Remote server ${cleanHost} returned HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as Partial<StatusContext>;
-    return {
-      ancestors: Array.isArray(data.ancestors) ? data.ancestors : [],
-      descendants: Array.isArray(data.descendants) ? data.descendants : [],
-    };
+  async fetchRemoteContext(
+    host: string,
+    remoteStatusId: string,
+    opts?: RequestOptions,
+  ): Promise<StatusContext> {
+    const cleanHost = assertValidInstanceHost(host, 'Invalid remote Mastodon server domain.');
+    const url = buildInstanceUrl(
+      cleanHost,
+      `/api/v1/statuses/${encodeURIComponent(remoteStatusId)}/context`,
+    );
+    const effectiveTimeoutMs =
+      opts?.timeoutMs === undefined ? DEFAULT_REMOTE_CONTEXT_TIMEOUT_MS : opts.timeoutMs;
+    return this.runWithSignalAndTimeout(opts?.signal, effectiveTimeoutMs, async (signal) => {
+      const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        throw new Error(`Remote server ${cleanHost} returned HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Partial<StatusContext>;
+      return {
+        ancestors: Array.isArray(data.ancestors) ? data.ancestors : [],
+        descendants: Array.isArray(data.descendants) ? data.descendants : [],
+      };
+    });
   }
 
   async resolveStatus(urlOrUri: string): Promise<Status | null> {
@@ -893,7 +1176,7 @@ export class RestMastodonClient implements IMastodonClient {
   async uploadMedia(
     file: File,
     description?: string,
-    opts?: { signal?: AbortSignal },
+    opts?: RequestOptions,
   ): Promise<MediaAttachment> {
     const signal = opts?.signal;
     if (signal?.aborted) {
@@ -906,6 +1189,7 @@ export class RestMastodonClient implements IMastodonClient {
       method: 'POST',
       body: form,
       signal,
+      timeoutMs: opts?.timeoutMs ?? 0,
     });
     // Mastodon returns 202 Accepted (url: null) while transcoding video/GIFV/large images
     if (status === 202 || !data.url) {
@@ -984,8 +1268,11 @@ export class RestMastodonClient implements IMastodonClient {
 
   async searchAccounts(
     q: string,
-    opts?: { following?: boolean; limit?: number },
+    opts?: { following?: boolean; limit?: number } & RequestOptions,
   ): Promise<Account[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const trimmed = q.trim().replace(/^@/, '');
     if (!trimmed) return [];
     const query = buildQuery({
@@ -994,8 +1281,14 @@ export class RestMastodonClient implements IMastodonClient {
       limit: opts?.limit ?? 8,
     });
     try {
-      return await this.request<Account[]>(`/api/v1/accounts/search${query}`);
-    } catch {
+      return await this.request<Account[]>(`/api/v1/accounts/search${query}`, {
+        signal: opts?.signal,
+        timeoutMs: opts?.timeoutMs,
+      });
+    } catch (err) {
+      if (opts?.signal?.aborted || isAbortError(err)) {
+        throw err;
+      }
       return [];
     }
   }
@@ -1619,7 +1912,7 @@ export class RestMastodonClient implements IMastodonClient {
 
   search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
   ): Promise<SearchResult> {
     const query = buildQuery({
       q,
@@ -1628,15 +1921,24 @@ export class RestMastodonClient implements IMastodonClient {
       offset: opts?.offset && opts.offset > 0 ? opts.offset : undefined,
       resolve: this.isAuthenticated ? true : undefined,
     });
-    return this.request<SearchResult>(`/api/v2/search${query}`);
+    return this.request<SearchResult>(`/api/v2/search${query}`, {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
   }
 
-  getTrendingTags(): Promise<Tag[]> {
-    return this.request<Tag[]>('/api/v1/trends/tags?limit=8');
+  getTrendingTags(opts?: RequestOptions): Promise<Tag[]> {
+    return this.request<Tag[]>('/api/v1/trends/tags?limit=8', {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
   }
 
-  getTrendingLinks(): Promise<TrendLink[]> {
-    return this.request<TrendLink[]>('/api/v1/trends/links?limit=6');
+  getTrendingLinks(opts?: RequestOptions): Promise<TrendLink[]> {
+    return this.request<TrendLink[]>('/api/v1/trends/links?limit=6', {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
   }
 
   getTrendingStatuses(): Promise<Status[]> {
@@ -1647,16 +1949,95 @@ export class RestMastodonClient implements IMastodonClient {
     stream: 'user' | 'public' | 'public:local',
     onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void {
-    const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
-    const qs = new URLSearchParams({ stream });
-    if (this.token) qs.set('access_token', this.token);
-    let closed = false;
-    let ws: WebSocket | null = null;
+    let disposed = false;
+    let terminated = false;
+    let pausedForVisibility = false;
+    let isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let retryAttempt = 0;
+    let connecting = false;
+    let activeWs: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let visibilityTimer: ReturnType<typeof setTimeout> | null = null;
 
-    try {
-      ws = new WebSocket(`${base}/api/v1/streaming?${qs.toString()}`);
-      ws.onmessage = (ev) => {
-        if (closed) return;
+    const hiddenGraceMs = stream === 'user' ? STREAM_USER_HIDDEN_GRACE_MS : 0;
+
+    const isDocumentHidden = () => typeof document !== 'undefined' && document.hidden === true;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const clearVisibilityTimer = () => {
+      if (visibilityTimer !== null) {
+        clearTimeout(visibilityTimer);
+        visibilityTimer = null;
+      }
+    };
+
+    const detachAndCloseSocket = (socket: WebSocket | null) => {
+      if (!socket) return;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      try {
+        socket.close();
+      } catch {
+        // ignore close errors
+      }
+    };
+
+    const computeReconnectDelay = (attempt: number) => {
+      const base = Math.min(STREAM_RECONNECT_MAX_MS, STREAM_RECONNECT_BASE_MS * 2 ** attempt);
+      const jitter = Math.round(base * 0.2 * Math.random());
+      return Math.min(STREAM_RECONNECT_MAX_MS, base + jitter);
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || reconnectTimer !== null) {
+        return;
+      }
+      const delay = computeReconnectDelay(retryAttempt);
+      retryAttempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
+    const openSocketNow = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || activeWs) {
+        return;
+      }
+      if (typeof WebSocket === 'undefined') {
+        return;
+      }
+      const base =
+        validateStreamingBaseUrl(this.streamingBaseUrl, this.instance) ?? `wss://${this.instance}`;
+      const qs = new URLSearchParams({ stream });
+      const url = `${base}/api/v1/streaming?${qs.toString()}`;
+
+      let socket: WebSocket;
+      try {
+        socket = this.token ? new WebSocket(url, [this.token]) : new WebSocket(url);
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+
+      activeWs = socket;
+
+      socket.onopen = () => {
+        if (disposed || socket !== activeWs) return;
+        retryAttempt = 0;
+        clearReconnectTimer();
+      };
+
+      socket.onmessage = (ev) => {
+        if (disposed || pausedForVisibility || socket !== activeWs) return;
         try {
           const msg = JSON.parse(String(ev.data)) as { event: string; payload?: string };
           if (
@@ -1676,13 +2057,141 @@ export class RestMastodonClient implements IMastodonClient {
           // ignore malformed event
         }
       };
-    } catch {
-      // streaming optional
+
+      socket.onerror = () => {
+        if (disposed || socket !== activeWs) return;
+        if (socket.readyState !== 2 && socket.readyState !== 3) {
+          try {
+            socket.close();
+          } catch {
+            // ignore close errors
+          }
+        }
+      };
+
+      socket.onclose = (ev) => {
+        if (socket !== activeWs) return;
+        activeWs = null;
+        if (disposed || pausedForVisibility) return;
+        if (typeof ev?.code === 'number' && STREAM_TERMINAL_AUTH_CLOSE_CODES.has(ev.code)) {
+          terminated = true;
+          clearReconnectTimer();
+          return;
+        }
+        if (isOffline) return;
+        scheduleReconnect();
+      };
+    };
+
+    const connect = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || activeWs || connecting) {
+        return;
+      }
+      if (!this.streamingHostResolved) {
+        connecting = true;
+        void this.getInstance()
+          .catch(() => null)
+          .finally(() => {
+            connecting = false;
+            if (!disposed && !terminated && !pausedForVisibility && !isOffline && !activeWs) {
+              openSocketNow();
+            }
+          });
+        return;
+      }
+      openSocketNow();
+    };
+
+    const pauseForVisibility = () => {
+      if (disposed || pausedForVisibility) return;
+      pausedForVisibility = true;
+      clearVisibilityTimer();
+      clearReconnectTimer();
+      const socket = activeWs;
+      activeWs = null;
+      detachAndCloseSocket(socket);
+    };
+
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      if (isDocumentHidden()) {
+        if (pausedForVisibility) return;
+        if (hiddenGraceMs <= 0) {
+          pauseForVisibility();
+        } else if (visibilityTimer === null) {
+          visibilityTimer = setTimeout(() => {
+            visibilityTimer = null;
+            if (!disposed && isDocumentHidden()) {
+              pauseForVisibility();
+            }
+          }, hiddenGraceMs);
+        }
+      } else {
+        clearVisibilityTimer();
+        if (pausedForVisibility) {
+          pausedForVisibility = false;
+          if (!terminated && !isOffline) {
+            retryAttempt = 0;
+            clearReconnectTimer();
+            connect();
+          }
+        }
+      }
+    };
+
+    const handleOffline = () => {
+      isOffline = true;
+      clearReconnectTimer();
+    };
+
+    const handleOnline = () => {
+      isOffline = false;
+      if (disposed || terminated || pausedForVisibility) return;
+      clearReconnectTimer();
+      retryAttempt = 0;
+      if (!activeWs) {
+        connect();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('offline', handleOffline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    if (isDocumentHidden()) {
+      if (hiddenGraceMs <= 0) {
+        pausedForVisibility = true;
+      } else {
+        connect();
+        visibilityTimer = setTimeout(() => {
+          visibilityTimer = null;
+          if (!disposed && isDocumentHidden()) {
+            pauseForVisibility();
+          }
+        }, hiddenGraceMs);
+      }
+    } else {
+      connect();
     }
 
     return () => {
-      closed = true;
-      ws?.close();
+      disposed = true;
+      clearReconnectTimer();
+      clearVisibilityTimer();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      const socket = activeWs;
+      activeWs = null;
+      detachAndCloseSocket(socket);
     };
   }
 }

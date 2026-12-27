@@ -1,4 +1,4 @@
-import { createAbortError, type IMastodonClient } from './client';
+import { createAbortError, type IMastodonClient, type RequestOptions } from './client';
 import type {
   Account,
   Collection,
@@ -1145,8 +1145,11 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getTimeline(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts?: TimelineQueryOptions & { listId?: string; tag?: string },
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions,
   ): Promise<Status[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     let items = [...this.data.statuses];
     if (kind === 'bookmarks') {
       items = items.filter((s) => (s.reblog ?? s).bookmarked);
@@ -1173,8 +1176,11 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getTimelinePage(
     kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag',
-    opts?: TimelineQueryOptions & { listId?: string; tag?: string },
+    opts?: TimelineQueryOptions & { listId?: string; tag?: string; anyTags?: string[] } & RequestOptions,
   ): Promise<PaginatedResult<Status>> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const items = await this.getTimeline(kind, opts);
     return { items, nextMaxId: null };
   }
@@ -1347,7 +1353,14 @@ export class DemoMastodonClient implements IMastodonClient {
     ]);
   }
 
-  async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
+  async fetchRemoteContext(
+    host: string,
+    remoteStatusId: string,
+    opts?: RequestOptions,
+  ): Promise<StatusContext> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     if (host.toLowerCase() === 'typo.social' && remoteStatusId === '101') {
       const existingReply1 = this.data.allById.get('st-1-reply-1');
       const remotes = Array.from(this.demoRemoteStatuses().values());
@@ -1767,7 +1780,13 @@ export class DemoMastodonClient implements IMastodonClient {
       .map((a) => structuredClone(a));
   }
 
-  async searchAccounts(q: string, opts?: { following?: boolean; limit?: number }): Promise<Account[]> {
+  async searchAccounts(
+    q: string,
+    opts?: { following?: boolean; limit?: number } & RequestOptions,
+  ): Promise<Account[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const needle = q.trim().replace(/^@/, '').toLowerCase();
     if (!needle) return [];
     let list = Object.values(ACCOUNTS).filter((a) => a.id !== 'me');
@@ -2439,8 +2458,11 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number },
+    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
   ): Promise<SearchResult> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const needle = q.trim().toLowerCase().replace(/^#/, '');
     if (!needle) return { accounts: [], statuses: [], hashtags: [] };
 
@@ -2496,7 +2518,10 @@ export class DemoMastodonClient implements IMastodonClient {
     return { accounts, statuses, hashtags };
   }
 
-  async getTrendingTags(): Promise<Tag[]> {
+  async getTrendingTags(opts?: RequestOptions): Promise<Tag[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     return [
       { name: 'Mastodon5', url: '#tag-mastodon5', history: [{ day: 'today', uses: '1842', accounts: '920' }] },
       { name: 'Accessibility', url: '#tag-accessibility', history: [{ day: 'today', uses: '940', accounts: '510' }] },
@@ -2506,7 +2531,10 @@ export class DemoMastodonClient implements IMastodonClient {
     ];
   }
 
-  async getTrendingLinks(): Promise<TrendLink[]> {
+  async getTrendingLinks(opts?: RequestOptions): Promise<TrendLink[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     return [
       {
         url: 'https://docs.joinmastodon.org/api/guidelines/',
