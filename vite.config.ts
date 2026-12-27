@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 function resolveCommitSha(): string {
-  const envRef = process.env.COMMIT_REF || process.env.GITHUB_SHA || '';
+  const envRef = process.env.CF_PAGES_COMMIT_SHA || process.env.COMMIT_REF || process.env.GITHUB_SHA || '';
   if (envRef.trim()) {
     return envRef.trim().slice(0, 7);
   }
