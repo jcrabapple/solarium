@@ -37,7 +37,7 @@ import type {
   StatusEdit,
   Visibility,
 } from '../api/types';
-import { useApp, type ReactionsTab } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays, type ReactionsTab } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import { useProfileRelationship } from '../state/useProfileRelationship';
@@ -114,26 +114,20 @@ function buildReplyMentionPrefix(target: Status, currentAccount: CredentialAccou
 }
 
 export const ContextualInspector: React.FC = () => {
+  const { activeSession, client, capabilities, currentAccount, prefs, timelineVersion } = useAppCore();
   const {
-    activeSession,
-    client,
-    capabilities,
-    currentAccount,
-    prefs,
-    inspector,
-    inspectorHistory,
     backInspector,
     closeInspector,
     openInspector,
     openComposer,
     refreshCollections,
-    timelineVersion,
     notifyReplyCreated,
     subscribeReplyCreated,
     navigate,
     announce,
     confirm,
-  } = useApp();
+  } = useAppActions();
+  const { inspector, inspectorHistory } = useAppOverlays();
 
   const [threadRefreshing, setThreadRefreshing] = useState(false);
   const [threadStatus, setThreadStatus] = useState<Status | null>(null);
@@ -1003,6 +997,58 @@ export const ContextualInspector: React.FC = () => {
   // Original thread starter account ID (first ancestor, or focused status if it's the root)
   const opAccountId = threadCtx.ancestors[0]?.account.id ?? threadStatus?.account.id ?? null;
 
+  const handleFocusedStatusChange = useCallback((updated: Status) => {
+    setThreadStatus(updated.reblog ?? updated);
+  }, []);
+
+  const replyingToById = useMemo(() => {
+    const map = new Map<
+      string,
+      { label: string; emojis?: Status['account']['emojis']; isOp?: boolean; onJump?: () => void }
+    >();
+
+    for (let idx = 1; idx < threadCtx.ancestors.length; idx += 1) {
+      const ancestor = threadCtx.ancestors[idx];
+      const prevParent = threadCtx.ancestors[idx - 1];
+      map.set(ancestor.id, {
+        label: prevParent.account.display_name || `@${prevParent.account.username}`,
+        emojis: prevParent.account.emojis,
+        isOp: prevParent.account.id === opAccountId,
+        onJump: () => jumpToPost(prevParent.id),
+      });
+    }
+
+    if (threadStatus && threadCtx.ancestors.length > 0) {
+      const lastAncestor = threadCtx.ancestors[threadCtx.ancestors.length - 1];
+      map.set(threadStatus.id, {
+        label: lastAncestor.account.display_name || `@${lastAncestor.account.username}`,
+        emojis: lastAncestor.account.emojis,
+        isOp: lastAncestor.account.id === opAccountId,
+        onJump: () => jumpToPost(lastAncestor.id),
+      });
+    }
+
+    const visit = (nodes: ThreadNode[]) => {
+      for (const node of nodes) {
+        const parent = node.parent;
+        if (parent) {
+          const parentAcc = parent.account;
+          const parentName = parentAcc.display_name || `@${parentAcc.username}`;
+          map.set(node.status.id, {
+            label: parentName,
+            emojis: parentAcc.emojis,
+            isOp: Boolean(opAccountId && parentAcc.id === opAccountId),
+            onJump: () => jumpToPost(parent.id),
+          });
+        }
+        if (node.children.length > 0) visit(node.children);
+      }
+    };
+    visit(descendantTree);
+
+    return map;
+  }, [threadCtx.ancestors, threadStatus, descendantTree, opAccountId, jumpToPost]);
+
   if (!inspector) return null;
 
   const heading =
@@ -1058,9 +1104,6 @@ export const ContextualInspector: React.FC = () => {
     nodes.map((node) => {
       const isCollapsed = collapsedIds.has(node.status.id);
       const isOp = Boolean(opAccountId && node.status.account.id === opAccountId);
-      const parentAcc = node.parent?.account;
-      const parentIsOp = Boolean(opAccountId && parentAcc?.id === opAccountId);
-      const parentName = parentAcc ? parentAcc.display_name || `@${parentAcc.username}` : null;
       const nextVisualDepth = node.isSelfContinuation ? visualDepth : Math.min(visualDepth + 1, maxVisualDepth);
       const colorLevel = ((visualDepth - 1) % 4) + 1;
 
@@ -1079,16 +1122,7 @@ export const ContextualInspector: React.FC = () => {
             remoteOrigin={remoteStatusOrigins.get(node.status.id) ?? null}
             onResolveRemote={handleResolveRemoteStatus}
             onReply={handleReplyToInThread}
-            replyingTo={
-              node.parent && parentName
-                ? {
-                    label: parentName,
-                    emojis: parentAcc?.emojis,
-                    isOp: parentIsOp,
-                    onJump: () => jumpToPost(node.parent!.id),
-                  }
-                : null
-            }
+            replyingTo={replyingToById.get(node.status.id) ?? null}
           />
 
           {node.children.length > 0 && (
@@ -1478,36 +1512,24 @@ export const ContextualInspector: React.FC = () => {
                 {/* Ancestor chain leading into the focused post */}
                 {threadCtx.ancestors.length > 0 && (
                   <div ref={ancestorsRef} className="thread-ancestors" aria-label="Parent posts">
-                    {threadCtx.ancestors.map((a, idx) => {
-                      const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
-                      return (
-                        <div
-                          key={a.id}
-                          ref={(el) => registerNodeRef(a.id, el)}
-                          className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
-                        >
-                          <StatusCard
-                            status={a}
-                            compact
-                            isOp={a.account.id === opAccountId}
-                            hideTimelineReplyCue
-                            remoteOrigin={remoteStatusOrigins.get(a.id) ?? null}
-                            onResolveRemote={handleResolveRemoteStatus}
-                            onReply={handleReplyToInThread}
-                            replyingTo={
-                              prevParent
-                                ? {
-                                    label: prevParent.account.display_name || `@${prevParent.account.username}`,
-                                    emojis: prevParent.account.emojis,
-                                    isOp: prevParent.account.id === opAccountId,
-                                    onJump: () => jumpToPost(prevParent.id),
-                                  }
-                                : null
-                            }
-                          />
-                        </div>
-                      );
-                    })}
+                    {threadCtx.ancestors.map((a) => (
+                      <div
+                        key={a.id}
+                        ref={(el) => registerNodeRef(a.id, el)}
+                        className={`thread-ancestor-item ${flashedId === a.id ? 'is-parent-flash' : ''}`}
+                      >
+                        <StatusCard
+                          status={a}
+                          compact
+                          isOp={a.account.id === opAccountId}
+                          hideTimelineReplyCue
+                          remoteOrigin={remoteStatusOrigins.get(a.id) ?? null}
+                          onResolveRemote={handleResolveRemoteStatus}
+                          onReply={handleReplyToInThread}
+                          replyingTo={replyingToById.get(a.id) ?? null}
+                        />
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -1522,21 +1544,8 @@ export const ContextualInspector: React.FC = () => {
                     isOp={threadStatus.account.id === opAccountId}
                     hideTimelineReplyCue
                     onReply={handleReplyToInThread}
-                    onStatusChange={(updated) => setThreadStatus(updated.reblog ?? updated)}
-                    replyingTo={
-                      threadCtx.ancestors.length > 0
-                        ? {
-                            label:
-                              threadCtx.ancestors[threadCtx.ancestors.length - 1].account.display_name ||
-                              `@${threadCtx.ancestors[threadCtx.ancestors.length - 1].account.username}`,
-                            emojis: threadCtx.ancestors[threadCtx.ancestors.length - 1].account.emojis,
-                            isOp:
-                              threadCtx.ancestors[threadCtx.ancestors.length - 1].account.id === opAccountId,
-                            onJump: () =>
-                              jumpToPost(threadCtx.ancestors[threadCtx.ancestors.length - 1].id),
-                          }
-                        : null
-                    }
+                    onStatusChange={handleFocusedStatusChange}
+                    replyingTo={replyingToById.get(threadStatus.id) ?? null}
                   />
                   <div className="thread-reactions-bar" aria-label="Post reactions">
                     <button

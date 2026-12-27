@@ -1639,6 +1639,11 @@ export function useAppOverlays(): AppOverlaysContextValue {
   return ctx;
 }
 
+/**
+ * @deprecated For production components, subscribe to the narrowest split hook instead
+ * (`useAppCore`, `useAppActions`, `useAppFeedback`, `useAppUnread`, or `useAppOverlays`)
+ * so unrelated feedback, unread, or overlay updates do not trigger subtree re-renders.
+ */
 export function useApp(): AppContextValue {
   const core = useContext(AppCoreContext);
   const actions = useContext(AppActionsContext);

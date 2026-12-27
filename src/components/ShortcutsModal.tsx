@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X } from 'lucide-react';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
@@ -17,7 +17,9 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
 ];
 
 export const ShortcutsModal: React.FC = () => {
-  const { shortcutsOpen, setShortcutsOpen, prefs, updatePrefs } = useApp();
+  const { prefs } = useAppCore();
+  const { setShortcutsOpen, updatePrefs } = useAppActions();
+  const { shortcutsOpen } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
 
   useDialogFocusTrap(shortcutsOpen, cardRef);

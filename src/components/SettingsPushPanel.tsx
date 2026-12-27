@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, BellRing, CheckCircle2, RotateCcw, Send, ShieldAlert } from 'lucide-react';
 import type { PushAlertType, PushPolicy, WebPushSubscription } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import {
   DEFAULT_PUSH_ALERTS,
   getBrowserNotificationPermission,
@@ -15,7 +15,8 @@ import {
 } from '../utils/push';
 
 export const SettingsPushPanel: React.FC = () => {
-  const { client, capabilities, currentAccount, announce } = useApp();
+  const { client, capabilities, currentAccount } = useAppCore();
+  const { announce } = useAppActions();
 
   const [subscription, setSubscription] = useState<WebPushSubscription | null>(null);
   const [alerts, setAlerts] = useState<Record<PushAlertType, boolean>>({ ...DEFAULT_PUSH_ALERTS });

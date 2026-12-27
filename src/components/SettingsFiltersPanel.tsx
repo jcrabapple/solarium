@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { FilterAction, FilterContext, FilterV2 } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
 
 const ALL_CONTEXTS: Array<[FilterContext, string]> = [
@@ -23,7 +23,8 @@ const EXPIRATION_OPTIONS: Array<[string, string]> = [
 ];
 
 export const SettingsFiltersPanel: React.FC = () => {
-  const { client, bumpTimeline, announce, confirm } = useApp();
+  const { client } = useAppCore();
+  const { bumpTimeline, announce, confirm } = useAppActions();
   const [filters, setFilters] = useState<FilterV2[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);

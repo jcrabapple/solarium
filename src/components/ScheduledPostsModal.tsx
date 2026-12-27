@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock, Trash2, X } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { CardSkeleton } from './Skeleton';
@@ -14,7 +14,9 @@ function toLocalDateTimeValue(iso: string): string {
 }
 
 export const ScheduledPostsModal: React.FC = () => {
-  const { client, scheduledModalOpen, confirmDialog, setScheduledModalOpen, announce, confirm } = useApp();
+  const { client } = useAppCore();
+  const { setScheduledModalOpen, announce, confirm } = useAppActions();
+  const { scheduledModalOpen, confirmDialog } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [items, setItems] = useState<ScheduledStatus[]>([]);
