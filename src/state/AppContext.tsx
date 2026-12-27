@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  assertValidInstanceHost,
   beginMastodonOAuth,
   completeMastodonOAuth,
   normalizeInstanceHost,
@@ -566,7 +567,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionMode === 'demo') {
       return demoClient;
     }
-    return new RestMastodonClient(sessionInstance, sessionToken);
+    const validInstance = normalizeInstanceHost(sessionInstance);
+    if (!validInstance) return null;
+    return new RestMastodonClient(validInstance, sessionToken);
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
@@ -1066,10 +1069,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const startPublicSession = useCallback(
     async (rawInstance: string) => {
-      const instance = normalizeInstanceHost(rawInstance);
-      if (!instance || !instance.includes('.')) {
-        throw new Error('Enter a valid Mastodon server domain, e.g. mastodon.social');
-      }
+      const instance = assertValidInstanceHost(
+        rawInstance,
+        'Enter a valid Mastodon server domain, e.g. mastodon.social',
+      );
       const tempClient = new RestMastodonClient(instance, null);
       const info = await tempClient.getInstance();
       const id = `public:${instance}`;
