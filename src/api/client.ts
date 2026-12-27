@@ -414,6 +414,45 @@ function buildInstanceUrl(host: string, path: string): URL {
   return url;
 }
 
+export function validateStreamingBaseUrl(
+  rawUrl: string | null | undefined,
+  instance: string,
+): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const normalizedInstance = normalizeInstanceHost(instance);
+  if (!normalizedInstance) return null;
+
+  let instanceHost: string;
+  try {
+    instanceHost = new URL(`wss://${normalizedInstance}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!instanceHost) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'wss:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.search || parsed.hash) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  if (host !== instanceHost && !host.endsWith(`.${instanceHost}`)) {
+    return null;
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.protocol}//${parsed.host}${normalizedPath}`;
+}
+
 const OAUTH_SCOPES = 'read write follow push';
 const OAUTH_STORAGE_KEY = 'solarium:oauth:pending';
 const LEGACY_OAUTH_STORAGE_KEY = 'solis:oauth:pending';
@@ -657,7 +696,10 @@ export class RestMastodonClient implements IMastodonClient {
     this.instance = assertValidInstanceHost(instance);
     this.token = accessToken;
     this.mode = accessToken ? 'oauth' : 'public';
-    const seededStreamingUrl = options?.streamingBaseUrl?.trim() || null;
+    const seededStreamingUrl = validateStreamingBaseUrl(
+      options?.streamingBaseUrl,
+      this.instance,
+    );
     this.streamingBaseUrl = seededStreamingUrl;
     this.streamingHostResolved = Boolean(seededStreamingUrl);
   }
@@ -774,7 +816,10 @@ export class RestMastodonClient implements IMastodonClient {
     req = (async () => {
       try {
         const v2 = await this.request<InstanceV2>('/api/v2/instance');
-        this.streamingBaseUrl = v2.configuration?.urls?.streaming?.trim() || null;
+        this.streamingBaseUrl = validateStreamingBaseUrl(
+          v2.configuration?.urls?.streaming,
+          this.instance,
+        );
         this.streamingHostResolved = true;
         return v2;
       } catch {
@@ -787,7 +832,10 @@ export class RestMastodonClient implements IMastodonClient {
             description?: string;
             urls?: { streaming_api?: string };
           }>('/api/v1/instance');
-          this.streamingBaseUrl = v1.urls?.streaming_api?.trim() || null;
+          this.streamingBaseUrl = validateStreamingBaseUrl(
+            v1.urls?.streaming_api,
+            this.instance,
+          );
           this.streamingHostResolved = true;
           return {
             domain: v1.uri || this.instance,
@@ -1967,13 +2015,14 @@ export class RestMastodonClient implements IMastodonClient {
       if (typeof WebSocket === 'undefined') {
         return;
       }
-      const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
+      const base =
+        validateStreamingBaseUrl(this.streamingBaseUrl, this.instance) ?? `wss://${this.instance}`;
       const qs = new URLSearchParams({ stream });
-      if (this.token) qs.set('access_token', this.token);
+      const url = `${base}/api/v1/streaming?${qs.toString()}`;
 
       let socket: WebSocket;
       try {
-        socket = new WebSocket(`${base}/api/v1/streaming?${qs.toString()}`);
+        socket = this.token ? new WebSocket(url, [this.token]) : new WebSocket(url);
       } catch {
         scheduleReconnect();
         return;

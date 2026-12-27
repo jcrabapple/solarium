@@ -14,6 +14,7 @@ class MockWebSocket {
   static readonly CLOSED = 3;
 
   readonly url: string;
+  readonly protocols?: string | string[];
   readyState = MockWebSocket.CONNECTING;
   closeCalls = 0;
   onopen: ((ev: Event) => void) | null = null;
@@ -21,8 +22,9 @@ class MockWebSocket {
   onerror: ((ev: Event) => void) | null = null;
   onclose: ((ev: CloseEvent) => void) | null = null;
 
-  constructor(url: string) {
+  constructor(url: string, protocols?: string | string[]) {
     this.url = url;
+    this.protocols = protocols;
     MockWebSocket.instances.push(this);
   }
 
@@ -206,8 +208,9 @@ describe('Managed WebSocket stream controller & visibility pause', () => {
     });
 
     expect(MockWebSocket.instances[0].url).toBe(
-      'wss://streaming.example.social/api/v1/streaming?stream=user&access_token=tok-123',
+      'wss://streaming.example.social/api/v1/streaming?stream=user',
     );
+    expect(MockWebSocket.instances[0].protocols).toEqual(['tok-123']);
     expect(MockWebSocket.instances.some((ws) => ws.url.startsWith('wss://example.social/'))).toBe(
       false,
     );
