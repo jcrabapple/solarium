@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Hash, Search, Trash2, Users, X } from 'lucide-react';
 import { isAbortError } from '../api/client';
 import type { Account, Status, Tag } from '../api/types';
-import { useApp, type SearchTab } from '../state/AppContext';
+import { useAppActions, useAppCore, type SearchTab } from '../state/AppContext';
 import { formatCompactNumber, htmlToPlainText } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
@@ -57,7 +57,8 @@ function dedupeTags(existing: Tag[], incoming: Tag[]): Tag[] {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' }) => {
-  const { client, activeSession, navigate, announce } = useApp();
+  const { client, activeSession } = useAppCore();
+  const { navigate, announce } = useAppActions();
   const sessionKey = activeSession?.id ?? null;
   const trimmedQuery = query.trim();
 

@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, ShieldBan, VolumeX } from 'lucide-react';
 import type { Account, MutedAccount } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { formatFullDate } from '../utils/html';
 import { AccountName } from './RichText';
 
 export const SettingsModerationPanel: React.FC = () => {
-  const { client, openInspector, bumpTimeline, announce } = useApp();
+  const { client } = useAppCore();
+  const { openInspector, bumpTimeline, announce } = useAppActions();
 
   const [blocks, setBlocks] = useState<Account[]>([]);
   const [blocksNext, setBlocksNext] = useState<string | null>(null);

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppOverlays } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 export const MediaLightbox: React.FC = () => {
-  const { lightbox, closeLightbox } = useApp();
+  const { lightbox } = useAppOverlays();
+  const { closeLightbox } = useAppActions();
   const [idx, setIdx] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const touchStartXRef = useRef<number | null>(null);

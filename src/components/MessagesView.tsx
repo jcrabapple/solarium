@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCheck, Mail, MessageCircle, PenSquare, RefreshCw, Trash2 } from 'lucide-react';
 import type { Conversation } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
@@ -9,15 +9,14 @@ import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 export const MessagesView: React.FC = () => {
+  const { client, timelineVersion } = useAppCore();
   const {
-    client,
     openInspector,
     openComposer,
     setUnreadMessagesCount,
-    timelineVersion,
     announce,
     confirm,
-  } = useApp();
+  } = useAppActions();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [nextMaxId, setNextMaxId] = useState<string | null>(null);
