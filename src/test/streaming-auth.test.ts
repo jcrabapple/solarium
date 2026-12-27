@@ -176,7 +176,7 @@ describe('Streaming URL validation and WebSocket subprotocol auth', () => {
     ).toBe('wss://streaming.example.invalid:4000/sub');
     expect(
       validateStreamingBaseUrl('wss://streaming.example.invalid', 'example.invalid:8443'),
-    ).toBe('wss://streaming.example.invalid');
+    ).toBeNull();
     expect(validateStreamingBaseUrl('', 'example.invalid')).toBeNull();
     expect(validateStreamingBaseUrl(null, 'example.invalid')).toBeNull();
   });

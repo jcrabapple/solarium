@@ -282,10 +282,113 @@ export interface IMastodonClient {
   ): () => void;
 }
 
+const FORBIDDEN_HOST_CHARS_RE = /[\u0000-\u001F\u007F\s@\\?#]/;
+const EXPLICIT_HTTP_SCHEME_RE = /^https?:\/\/[^/]/i;
+const RFC1123_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DEFAULT_INVALID_HOST_MESSAGE =
+  'Please enter a valid Mastodon server domain (e.g. mastodon.social).';
+
+function isValidRfc1123Hostname(hostname: string): boolean {
+  if (!hostname || hostname.length > 253 || !hostname.includes('.')) {
+    return false;
+  }
+  const labels = hostname.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!RFC1123_LABEL_RE.test(label)) {
+      return false;
+    }
+  }
+  // Reject all-numeric TLDs (e.g., IPv4 literals like 127.0.0.1)
+  if (/^\d+$/.test(labels[labels.length - 1])) {
+    return false;
+  }
+  return true;
+}
+
 export function normalizeInstanceHost(input: string): string {
-  const trimmed = input.trim().toLowerCase();
-  const stripped = trimmed.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  return stripped;
+  if (typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  if (!trimmed || FORBIDDEN_HOST_CHARS_RE.test(trimmed)) {
+    return '';
+  }
+
+  let candidate: string;
+  if (EXPLICIT_HTTP_SCHEME_RE.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return '';
+    }
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.port !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
+      return '';
+    }
+    candidate = parsed.hostname;
+  } else {
+    if (trimmed.startsWith('/') || trimmed.includes(':')) {
+      return '';
+    }
+    candidate = trimmed;
+  }
+
+  if (!candidate || FORBIDDEN_HOST_CHARS_RE.test(candidate)) {
+    return '';
+  }
+
+  let url: URL;
+  try {
+    url = new URL(`https://${candidate}`);
+  } catch {
+    return '';
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.port !== ''
+  ) {
+    return '';
+  }
+
+  const host = url.hostname.toLowerCase();
+  if (FORBIDDEN_HOST_CHARS_RE.test(host) || !isValidRfc1123Hostname(host)) {
+    return '';
+  }
+
+  return host;
+}
+
+export function assertValidInstanceHost(
+  input: string,
+  message = DEFAULT_INVALID_HOST_MESSAGE,
+): string {
+  const host = normalizeInstanceHost(input);
+  if (!host) {
+    throw new Error(message);
+  }
+  return host;
+}
+
+function buildInstanceUrl(host: string, path: string): URL {
+  const validHost = assertValidInstanceHost(host);
+  const origin = `https://${validHost}`;
+  const url = new URL(path, origin);
+  if (url.origin !== origin) {
+    throw new Error(DEFAULT_INVALID_HOST_MESSAGE);
+  }
+  return url;
 }
 
 export function validateStreamingBaseUrl(
@@ -364,13 +467,11 @@ export async function beginMastodonOAuth(
   rawInstance: string,
   options?: { prompt?: 'login' | 'create' },
 ): Promise<string> {
-  const instance = normalizeInstanceHost(rawInstance);
-  if (!instance || !instance.includes('.')) {
-    throw new Error('Please enter a valid Mastodon server domain (e.g. mastodon.social).');
-  }
+  const instance = assertValidInstanceHost(rawInstance);
 
   const redirectUri = `${window.location.origin}/`;
-  const appRes = await fetch(`https://${instance}/api/v1/apps`, {
+  const appUrl = buildInstanceUrl(instance, '/api/v1/apps');
+  const appRes = await fetch(appUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -413,7 +514,9 @@ export async function beginMastodonOAuth(
     params.set('prompt', options.prompt);
   }
 
-  return `https://${instance}/oauth/authorize?${params.toString()}`;
+  const authorizeUrl = buildInstanceUrl(instance, '/oauth/authorize');
+  authorizeUrl.search = params.toString();
+  return authorizeUrl.toString();
 }
 
 export async function completeMastodonOAuth(
@@ -432,7 +535,12 @@ export async function completeMastodonOAuth(
   sessionStorage.removeItem(OAUTH_STORAGE_KEY);
   sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
 
-  const tokenRes = await fetch(`https://${pending.instance}/oauth/token`, {
+  const instance = assertValidInstanceHost(
+    pending.instance,
+    'OAuth session contains an invalid server domain. Please retry signing in.',
+  );
+  const tokenUrl = buildInstanceUrl(instance, '/oauth/token');
+  const tokenRes = await fetch(tokenUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -447,12 +555,12 @@ export async function completeMastodonOAuth(
   });
 
   if (!tokenRes.ok) {
-    throw new Error(`Token exchange failed on ${pending.instance} (HTTP ${tokenRes.status}).`);
+    throw new Error(`Token exchange failed on ${instance} (HTTP ${tokenRes.status}).`);
   }
 
   const data = (await tokenRes.json()) as { access_token: string };
   return {
-    instance: pending.instance,
+    instance,
     accessToken: data.access_token,
     clientId: pending.clientId,
     clientSecret: pending.clientSecret,
@@ -468,7 +576,8 @@ export async function revokeMastodonOAuthToken(
   const host = normalizeInstanceHost(instance);
   if (!host || !clientId || !clientSecret || !token) return;
   try {
-    await fetch(`https://${host}/oauth/revoke`, {
+    const revokeUrl = buildInstanceUrl(host, '/oauth/revoke');
+    await fetch(revokeUrl.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -550,7 +659,7 @@ export class RestMastodonClient implements IMastodonClient {
   private selfAccountId: string | null = null;
 
   constructor(instance: string, accessToken: string | null) {
-    this.instance = normalizeInstanceHost(instance);
+    this.instance = assertValidInstanceHost(instance);
     this.token = accessToken;
     this.mode = accessToken ? 'oauth' : 'public';
   }
@@ -571,7 +680,8 @@ export class RestMastodonClient implements IMastodonClient {
       headers.set('Content-Type', 'application/json');
     }
 
-    const res = await fetch(`https://${this.instance}${path}`, {
+    const requestUrl = buildInstanceUrl(this.instance, path);
+    const res = await fetch(requestUrl.toString(), {
       ...init,
       headers,
     });
@@ -790,9 +900,12 @@ export class RestMastodonClient implements IMastodonClient {
   }
 
   async fetchRemoteContext(host: string, remoteStatusId: string): Promise<StatusContext> {
-    const cleanHost = normalizeInstanceHost(host);
-    const url = `https://${cleanHost}/api/v1/statuses/${encodeURIComponent(remoteStatusId)}/context`;
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const cleanHost = assertValidInstanceHost(host, 'Invalid remote Mastodon server domain.');
+    const url = buildInstanceUrl(
+      cleanHost,
+      `/api/v1/statuses/${encodeURIComponent(remoteStatusId)}/context`,
+    );
+    const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
     if (!res.ok) {
       throw new Error(`Remote server ${cleanHost} returned HTTP ${res.status}`);
     }
@@ -1689,14 +1802,17 @@ export class RestMastodonClient implements IMastodonClient {
     stream: 'user' | 'public' | 'public:local',
     onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void {
+    const defaultBase = new URL(`wss://${this.instance}`).toString().replace(/\/$/, '');
     const base =
-      validateStreamingBaseUrl(this.streamingBaseUrl, this.instance) ?? `wss://${this.instance}`;
+      validateStreamingBaseUrl(this.streamingBaseUrl, this.instance) ?? defaultBase;
     const qs = new URLSearchParams({ stream });
-    const url = `${base}/api/v1/streaming?${qs.toString()}`;
     let closed = false;
     let ws: WebSocket | null = null;
 
     try {
+      const streamUrl = new URL(`${base}/api/v1/streaming`);
+      streamUrl.search = qs.toString();
+      const url = streamUrl.toString();
       ws = this.token ? new WebSocket(url, [this.token]) : new WebSocket(url);
       ws.onmessage = (ev) => {
         if (closed) return;

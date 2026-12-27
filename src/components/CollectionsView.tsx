@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FolderHeart, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { CardSkeleton } from './Skeleton';
 
 interface CollectionsViewProps {
@@ -9,8 +9,8 @@ interface CollectionsViewProps {
 }
 
 export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
-  const { client, currentAccount, capabilities, openInspector, refreshCollections, announce, confirm } =
-    useApp();
+  const { client, currentAccount, capabilities } = useAppCore();
+  const { openInspector, refreshCollections, announce, confirm } = useAppActions();
   const [items, setItems] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);

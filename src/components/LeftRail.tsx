@@ -24,9 +24,49 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays, useAppUnread } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
+
+const LeftRailUnreadBadge: React.FC<{ kind: 'notifications' | 'messages' }> = ({ kind }) => {
+  const { unreadNotifCount, unreadMessagesCount } = useAppUnread();
+  const count = kind === 'notifications' ? unreadNotifCount : unreadMessagesCount;
+  if (count <= 0) return null;
+
+  return (
+    <>
+      <span className="sr-only"> ({count} unread)</span>
+      <span className="nav-badge" aria-hidden="true">
+        {count > 99 ? '99+' : count}
+      </span>
+    </>
+  );
+};
+
+const LeftRailDraftsButton: React.FC = () => {
+  const { draftCount } = useAppOverlays();
+  const { setMobileMenuOpen, setDraftsModalOpen } = useAppActions();
+
+  return (
+    <button
+      type="button"
+      className="nav-item-btn left-rail-drafts-btn"
+      aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
+      onClick={() => {
+        setMobileMenuOpen(false);
+        setDraftsModalOpen(true);
+      }}
+    >
+      <FileText size={16} aria-hidden="true" />
+      <span>Drafts</span>
+      {draftCount > 0 && (
+        <span className="nav-badge" aria-hidden="true">
+          {draftCount > 99 ? '99+' : draftCount}
+        </span>
+      )}
+    </button>
+  );
+};
 
 export const LeftRail: React.FC = () => {
   const {
@@ -35,23 +75,21 @@ export const LeftRail: React.FC = () => {
     currentAccount,
     lists,
     collections,
-    unreadNotifCount,
-    unreadMessagesCount,
     prefs,
-    updatePrefs,
     route,
+  } = useAppCore();
+  const {
+    updatePrefs,
     navigate,
     openComposer,
     openInspector,
     switchSession,
     removeSession,
     setAuthModalOpen,
-    mobileMenuOpen,
     setMobileMenuOpen,
     setMobileSearchOpen,
-    draftCount,
-    setDraftsModalOpen,
-  } = useApp();
+  } = useAppActions();
+  const { mobileMenuOpen } = useAppOverlays();
 
   const railRef = useRef<HTMLElement>(null);
   useDialogFocusTrap(mobileMenuOpen, railRef);
@@ -71,14 +109,14 @@ export const LeftRail: React.FC = () => {
             label: 'Notifications',
             icon: Bell,
             route: { view: 'notifications' } as const,
-            badge: unreadNotifCount,
+            badgeKind: 'notifications' as const,
           },
           {
             id: 'messages',
             label: 'Messages',
             icon: Mail,
             route: { view: 'messages' } as const,
-            badge: unreadMessagesCount,
+            badgeKind: 'messages' as const,
           },
         ]
       : []),
@@ -161,13 +199,8 @@ export const LeftRail: React.FC = () => {
                 >
                   <Icon size={18} aria-hidden="true" />
                   <span>{item.label}</span>
-                  {item.badge && item.badge > 0 ? (
-                    <>
-                      <span className="sr-only"> ({item.badge} unread)</span>
-                      <span className="nav-badge" aria-hidden="true">
-                        {item.badge > 99 ? '99+' : item.badge}
-                      </span>
-                    </>
+                  {'badgeKind' in item && item.badgeKind ? (
+                    <LeftRailUnreadBadge kind={item.badgeKind} />
                   ) : null}
                 </button>
               </li>
@@ -190,25 +223,7 @@ export const LeftRail: React.FC = () => {
         <span>New Post</span>
       </button>
 
-      {authed && (
-        <button
-          type="button"
-          className="nav-item-btn left-rail-drafts-btn"
-          aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
-          onClick={() => {
-            setMobileMenuOpen(false);
-            setDraftsModalOpen(true);
-          }}
-        >
-          <FileText size={16} aria-hidden="true" />
-          <span>Drafts</span>
-          {draftCount > 0 && (
-            <span className="nav-badge" aria-hidden="true">
-              {draftCount > 99 ? '99+' : draftCount}
-            </span>
-          )}
-        </button>
-      )}
+      {authed && <LeftRailDraftsButton />}
 
       {/* Phanpy-inspired Timeline Lens Controls (collapsible, collapsed by default) */}
       <section className="rail-section is-collapsible" aria-label="Timeline view controls">
