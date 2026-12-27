@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -88,7 +88,8 @@ describe('Lazy loading, demo session restore, and keyboard shortcuts', () => {
     (document.activeElement as HTMLElement).blur();
 
     // Opening a post loads lazy ContextualInspector and Escape closes it
-    await user.click(screen.getAllByRole('article')[0]);
+    const firstCard = screen.getAllByRole('article')[0];
+    await user.click(within(firstCard).getByRole('button', { name: /^Open thread by/i }));
     expect(await screen.findByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await waitFor(() => {

@@ -76,26 +76,23 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
     }
   };
 
+  const authorLabel = orig.account.display_name || orig.account.username;
+
   return (
-    <article
-      className="boosts-slide"
-      tabIndex={0}
-      onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          openInspector({ kind: 'thread', statusId: orig.id });
-        }
-      }}
-      style={{ cursor: 'pointer' }}
-    >
+    <article className="boosts-slide stretched-card">
+      <button
+        type="button"
+        className="stretched-card-trigger"
+        aria-label={`Open boosted post by ${authorLabel} (@${orig.account.acct})`}
+        onClick={() => openInspector({ kind: 'thread', statusId: orig.id })}
+      />
       {topicTags && topicTags.length > 0 && (
-        <div className="topic-reason-row" style={{ marginBottom: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="topic-reason-row" style={{ marginBottom: 0 }}>
           {topicTags.map((tag) => (
             <button
               key={tag}
               type="button"
-              className="topic-reason-pill"
+              className="topic-reason-pill stretched-card-interactive"
               onClick={() => navigate({ view: 'tag', tag })}
             >
               <Hash size={11} aria-hidden="true" />
@@ -168,7 +165,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
         />
       )}
 
-      <div className="boost-slide-actions" onClick={(e) => e.stopPropagation()}>
+      <div className="boost-slide-actions">
         <StatusActionButton
           label="Reply"
           count={orig.replies_count}
