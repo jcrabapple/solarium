@@ -5,11 +5,11 @@ import type { IMastodonClient } from '../api/client';
 import {
   FediScrobbleClient,
   discoverFediScrobbleProfile,
+  parsePublicHttpsUrl,
   shouldShowPostListeningPill,
   type ListeningTrack,
   type StatusEligibilityInput,
 } from '../utils/fediscrobble';
-import { safeExternalUrl } from '../utils/html';
 
 const sharedClient = new FediScrobbleClient({ windowSeconds: 300, batchDelayMs: 25 });
 
@@ -173,8 +173,11 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
   const label = `${track.artist} — ${track.track}`;
   const titleText = track.album ? `${label} (${track.album})` : label;
   const safeHref =
-    safeExternalUrl(track.url) ?? safeExternalUrl(profile?.profileUrl) ?? '#';
-  const safeCover = showArtwork ? safeExternalUrl(track.cover_url) : null;
+    (track.url ? parsePublicHttpsUrl(track.url)?.href : null) ??
+    (profile?.profileUrl ? parsePublicHttpsUrl(profile.profileUrl)?.href : null) ??
+    '#';
+  const safeCover =
+    showArtwork && track.cover_url ? (parsePublicHttpsUrl(track.cover_url)?.href ?? null) : null;
 
   return (
     <div

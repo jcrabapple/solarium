@@ -204,13 +204,13 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
   pinTrending: false,
-  fediscrobbleEnabled: true,
+  fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: true,
   fediscrobbleOriginalPostsOnly: false,
   fediscrobbleShowOnProfiles: true,
   fediscrobbleShowArtwork: true,
-  fediscrobbleRequireVerified: false,
-  fediscrobbleFollowingOnly: false,
+  fediscrobbleRequireVerified: true,
+  fediscrobbleFollowingOnly: true,
 };
 
 const SESSIONS_KEY = 'solarium:sessions:v1';
