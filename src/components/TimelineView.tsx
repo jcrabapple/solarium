@@ -16,6 +16,8 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
+export const MAX_QUEUED_NEW_STATUSES = 250;
+
 interface TimelineViewProps {
   kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag';
   title: string;
@@ -215,7 +217,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         } else {
           if (queuedIdsRef.current.has(incoming.id)) return;
           queuedIdsRef.current.add(incoming.id);
-          setQueuedNew((prev) => [incoming, ...prev]);
+          while (queuedIdsRef.current.size > MAX_QUEUED_NEW_STATUSES) {
+            const oldestId = queuedIdsRef.current.values().next().value;
+            if (oldestId === undefined) break;
+            queuedIdsRef.current.delete(oldestId);
+          }
+          setQueuedNew((prev) => {
+            const next = [incoming, ...prev];
+            if (next.length <= MAX_QUEUED_NEW_STATUSES) return next;
+            const trimmed = next.slice(0, MAX_QUEUED_NEW_STATUSES);
+            for (let i = MAX_QUEUED_NEW_STATUSES; i < next.length; i += 1) {
+              queuedIdsRef.current.delete(next[i].id);
+            }
+            return trimmed;
+          });
         }
       } else if (ev.type === 'status.update') {
         const edited = ev.payload as Status;
@@ -247,11 +262,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     if (kind === 'home') {
       return subscribeUserStream(handleEvent);
     }
-    if (!client?.connectStream || !prefs.streamingEnabled) return;
+    if (!client?.connectStream || !prefs.streamingEnabled || !capabilitiesReady) return;
     if (kind !== 'local' && kind !== 'federated') return;
     const stream = kind === 'local' ? 'public:local' : 'public';
     return client.connectStream(stream, handleEvent);
-  }, [client, kind, subscribeUserStream, prefs.streamingEnabled, prefs.newPostsBehavior]);
+  }, [client, kind, subscribeUserStream, prefs.streamingEnabled, prefs.newPostsBehavior, capabilitiesReady]);
 
   // Increment reply counts in-place without reloading the timeline or losing scroll position
   useEffect(() => {

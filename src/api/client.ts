@@ -503,17 +503,31 @@ function convertV1NotificationsToGrouped(notifs: Notification[]): GroupedNotific
   };
 }
 
+const STREAM_RECONNECT_BASE_MS = 1000;
+const STREAM_RECONNECT_MAX_MS = 30_000;
+const STREAM_USER_HIDDEN_GRACE_MS = 15_000;
+const STREAM_TERMINAL_AUTH_CLOSE_CODES = new Set([1008, 4001, 4003, 4401, 4403]);
+
 export class RestMastodonClient implements IMastodonClient {
   readonly instance: string;
   readonly mode: 'oauth' | 'public';
   private readonly token: string | null;
   private streamingBaseUrl: string | null = null;
+  private streamingHostResolved = false;
+  private instanceInFlight: Promise<InstanceV2> | null = null;
   private selfAccountId: string | null = null;
 
-  constructor(instance: string, accessToken: string | null) {
+  constructor(
+    instance: string,
+    accessToken: string | null,
+    options?: { streamingBaseUrl?: string | null },
+  ) {
     this.instance = normalizeInstanceHost(instance);
     this.token = accessToken;
     this.mode = accessToken ? 'oauth' : 'public';
+    const seededStreamingUrl = options?.streamingBaseUrl?.trim() || null;
+    this.streamingBaseUrl = seededStreamingUrl;
+    this.streamingHostResolved = Boolean(seededStreamingUrl);
   }
 
   get isAuthenticated(): boolean {
@@ -569,26 +583,47 @@ export class RestMastodonClient implements IMastodonClient {
     return data;
   }
 
-  async getInstance(): Promise<InstanceV2> {
-    try {
-      const v2 = await this.request<InstanceV2>('/api/v2/instance');
-      this.streamingBaseUrl = v2.configuration?.urls?.streaming ?? null;
-      return v2;
-    } catch {
-      const v1 = await this.request<{
-        uri: string;
-        title: string;
-        version: string;
-        short_description?: string;
-        description?: string;
-      }>('/api/v1/instance');
-      return {
-        domain: v1.uri || this.instance,
-        title: v1.title || this.instance,
-        version: v1.version || '4.0.0',
-        description: v1.short_description || v1.description || '',
-      };
+  getInstance(): Promise<InstanceV2> {
+    if (this.instanceInFlight) {
+      return this.instanceInFlight;
     }
+    let req!: Promise<InstanceV2>;
+    req = (async () => {
+      try {
+        const v2 = await this.request<InstanceV2>('/api/v2/instance');
+        this.streamingBaseUrl = v2.configuration?.urls?.streaming?.trim() || null;
+        this.streamingHostResolved = true;
+        return v2;
+      } catch {
+        try {
+          const v1 = await this.request<{
+            uri: string;
+            title: string;
+            version: string;
+            short_description?: string;
+            description?: string;
+            urls?: { streaming_api?: string };
+          }>('/api/v1/instance');
+          this.streamingBaseUrl = v1.urls?.streaming_api?.trim() || null;
+          this.streamingHostResolved = true;
+          return {
+            domain: v1.uri || this.instance,
+            title: v1.title || this.instance,
+            version: v1.version || '4.0.0',
+            description: v1.short_description || v1.description || '',
+          };
+        } catch (err) {
+          this.streamingHostResolved = true;
+          throw err;
+        }
+      } finally {
+        if (this.instanceInFlight === req) {
+          this.instanceInFlight = null;
+        }
+      }
+    })();
+    this.instanceInFlight = req;
+    return req;
   }
 
   async verifyCredentials(allowNonfunctional = true): Promise<CredentialAccount> {
@@ -1647,16 +1682,94 @@ export class RestMastodonClient implements IMastodonClient {
     stream: 'user' | 'public' | 'public:local',
     onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void {
-    const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
-    const qs = new URLSearchParams({ stream });
-    if (this.token) qs.set('access_token', this.token);
-    let closed = false;
-    let ws: WebSocket | null = null;
+    let disposed = false;
+    let terminated = false;
+    let pausedForVisibility = false;
+    let isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let retryAttempt = 0;
+    let connecting = false;
+    let activeWs: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let visibilityTimer: ReturnType<typeof setTimeout> | null = null;
 
-    try {
-      ws = new WebSocket(`${base}/api/v1/streaming?${qs.toString()}`);
-      ws.onmessage = (ev) => {
-        if (closed) return;
+    const hiddenGraceMs = stream === 'user' ? STREAM_USER_HIDDEN_GRACE_MS : 0;
+
+    const isDocumentHidden = () => typeof document !== 'undefined' && document.hidden === true;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const clearVisibilityTimer = () => {
+      if (visibilityTimer !== null) {
+        clearTimeout(visibilityTimer);
+        visibilityTimer = null;
+      }
+    };
+
+    const detachAndCloseSocket = (socket: WebSocket | null) => {
+      if (!socket) return;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      try {
+        socket.close();
+      } catch {
+        // ignore close errors
+      }
+    };
+
+    const computeReconnectDelay = (attempt: number) => {
+      const base = Math.min(STREAM_RECONNECT_MAX_MS, STREAM_RECONNECT_BASE_MS * 2 ** attempt);
+      const jitter = Math.round(base * 0.2 * Math.random());
+      return Math.min(STREAM_RECONNECT_MAX_MS, base + jitter);
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || reconnectTimer !== null) {
+        return;
+      }
+      const delay = computeReconnectDelay(retryAttempt);
+      retryAttempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
+    const openSocketNow = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || activeWs) {
+        return;
+      }
+      if (typeof WebSocket === 'undefined') {
+        return;
+      }
+      const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
+      const qs = new URLSearchParams({ stream });
+      if (this.token) qs.set('access_token', this.token);
+
+      let socket: WebSocket;
+      try {
+        socket = new WebSocket(`${base}/api/v1/streaming?${qs.toString()}`);
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+
+      activeWs = socket;
+
+      socket.onopen = () => {
+        if (disposed || socket !== activeWs) return;
+        retryAttempt = 0;
+        clearReconnectTimer();
+      };
+
+      socket.onmessage = (ev) => {
+        if (disposed || pausedForVisibility || socket !== activeWs) return;
         try {
           const msg = JSON.parse(String(ev.data)) as { event: string; payload?: string };
           if (
@@ -1676,13 +1789,141 @@ export class RestMastodonClient implements IMastodonClient {
           // ignore malformed event
         }
       };
-    } catch {
-      // streaming optional
+
+      socket.onerror = () => {
+        if (disposed || socket !== activeWs) return;
+        if (socket.readyState !== 2 && socket.readyState !== 3) {
+          try {
+            socket.close();
+          } catch {
+            // ignore close errors
+          }
+        }
+      };
+
+      socket.onclose = (ev) => {
+        if (socket !== activeWs) return;
+        activeWs = null;
+        if (disposed || pausedForVisibility) return;
+        if (typeof ev?.code === 'number' && STREAM_TERMINAL_AUTH_CLOSE_CODES.has(ev.code)) {
+          terminated = true;
+          clearReconnectTimer();
+          return;
+        }
+        if (isOffline) return;
+        scheduleReconnect();
+      };
+    };
+
+    const connect = () => {
+      if (disposed || terminated || pausedForVisibility || isOffline || activeWs || connecting) {
+        return;
+      }
+      if (!this.streamingHostResolved) {
+        connecting = true;
+        void this.getInstance()
+          .catch(() => null)
+          .finally(() => {
+            connecting = false;
+            if (!disposed && !terminated && !pausedForVisibility && !isOffline && !activeWs) {
+              openSocketNow();
+            }
+          });
+        return;
+      }
+      openSocketNow();
+    };
+
+    const pauseForVisibility = () => {
+      if (disposed || pausedForVisibility) return;
+      pausedForVisibility = true;
+      clearVisibilityTimer();
+      clearReconnectTimer();
+      const socket = activeWs;
+      activeWs = null;
+      detachAndCloseSocket(socket);
+    };
+
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      if (isDocumentHidden()) {
+        if (pausedForVisibility) return;
+        if (hiddenGraceMs <= 0) {
+          pauseForVisibility();
+        } else if (visibilityTimer === null) {
+          visibilityTimer = setTimeout(() => {
+            visibilityTimer = null;
+            if (!disposed && isDocumentHidden()) {
+              pauseForVisibility();
+            }
+          }, hiddenGraceMs);
+        }
+      } else {
+        clearVisibilityTimer();
+        if (pausedForVisibility) {
+          pausedForVisibility = false;
+          if (!terminated && !isOffline) {
+            retryAttempt = 0;
+            clearReconnectTimer();
+            connect();
+          }
+        }
+      }
+    };
+
+    const handleOffline = () => {
+      isOffline = true;
+      clearReconnectTimer();
+    };
+
+    const handleOnline = () => {
+      isOffline = false;
+      if (disposed || terminated || pausedForVisibility) return;
+      clearReconnectTimer();
+      retryAttempt = 0;
+      if (!activeWs) {
+        connect();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('offline', handleOffline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    if (isDocumentHidden()) {
+      if (hiddenGraceMs <= 0) {
+        pausedForVisibility = true;
+      } else {
+        connect();
+        visibilityTimer = setTimeout(() => {
+          visibilityTimer = null;
+          if (!disposed && isDocumentHidden()) {
+            pauseForVisibility();
+          }
+        }, hiddenGraceMs);
+      }
+    } else {
+      connect();
     }
 
     return () => {
-      closed = true;
-      ws?.close();
+      disposed = true;
+      clearReconnectTimer();
+      clearVisibilityTimer();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      const socket = activeWs;
+      activeWs = null;
+      detachAndCloseSocket(socket);
     };
   }
 }
