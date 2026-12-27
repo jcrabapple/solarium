@@ -569,7 +569,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const validInstance = normalizeInstanceHost(sessionInstance);
     if (!validInstance) return null;
-    return new RestMastodonClient(validInstance, sessionToken);
+    const cachedStreamingUrl =
+      activeSessionRef.current?.id === sessionKey
+        ? (activeSessionRef.current.instanceInfo?.configuration?.urls?.streaming ?? null)
+        : null;
+    return new RestMastodonClient(validInstance, sessionToken, {
+      streamingBaseUrl: cachedStreamingUrl,
+    });
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
@@ -620,7 +626,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Keep a single authenticated `user` WebSocket stream for live notifications & Home updates
   useEffect(() => {
-    if (!client?.connectStream || !client.isAuthenticated || !prefs.streamingEnabled) return;
+    if (!client?.connectStream || !client.isAuthenticated || !prefs.streamingEnabled || !capabilitiesReady) return;
     return client.connectStream('user', (ev) => {
       if (ev.type === 'notification') {
         if (routeRef.current.view !== 'notifications') {
@@ -633,7 +639,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         listener(ev);
       }
     });
-  }, [client, prefs.streamingEnabled]);
+  }, [client, prefs.streamingEnabled, capabilitiesReady]);
 
   const subscribeUserStream = useCallback((listener: (ev: StreamEvent) => void) => {
     userStreamListenersRef.current.add(listener);
