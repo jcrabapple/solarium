@@ -24,7 +24,7 @@ import type {
   NotificationType,
 } from '../api/types';
 import { CardSkeleton } from './Skeleton';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
@@ -68,7 +68,8 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 }
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs, navigate, openInspector, markNotificationsRead, announce, confirm } = useApp();
+  const { client, capabilities, prefs } = useAppCore();
+  const { navigate, openInspector, markNotificationsRead, announce, confirm } = useAppActions();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [policyRequested, setPolicyRequested] = useState(false);
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);

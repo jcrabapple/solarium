@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Save, Trash2, Upload, UserCog, X } from 'lucide-react';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { FileUploadButton } from './FileUploadButton';
@@ -11,18 +11,9 @@ interface ProfileFieldDraft {
 }
 
 export const EditProfileModal: React.FC = () => {
-  const {
-    client,
-    capabilities,
-    currentAccount,
-    syncCurrentAccount,
-    editProfileOpen,
-    confirmDialog,
-    setEditProfileOpen,
-    bumpTimeline,
-    announce,
-    confirm,
-  } = useApp();
+  const { client, capabilities, currentAccount } = useAppCore();
+  const { syncCurrentAccount, setEditProfileOpen, bumpTimeline, announce, confirm } = useAppActions();
+  const { editProfileOpen, confirmDialog } = useAppOverlays();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);

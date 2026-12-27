@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import {
   deleteDraft,
   deleteDraftsForSession,
@@ -62,16 +62,9 @@ function describeDraftContext(draft: DraftRecord): {
 }
 
 export const DraftsModal: React.FC = () => {
-  const {
-    activeSession,
-    client,
-    draftsModalOpen,
-    confirmDialog,
-    setDraftsModalOpen,
-    openComposer,
-    announce,
-    confirm,
-  } = useApp();
+  const { activeSession, client } = useAppCore();
+  const { setDraftsModalOpen, openComposer, announce, confirm } = useAppActions();
+  const { draftsModalOpen, confirmDialog } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [items, setItems] = useState<DraftRecord[]>([]);

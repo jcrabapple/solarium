@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
 
 export { useProfileRelationship } from '../state/useProfileRelationship';
@@ -44,7 +44,7 @@ export const ProfilePrimaryActions: React.FC<ProfilePrimaryActionsProps> = ({
   onToggleFollow,
   compact = false,
 }) => {
-  const { openComposer } = useApp();
+  const { openComposer } = useAppActions();
   const isFollowingOrRequested = Boolean(rel.following || rel.requested);
 
   return (
@@ -108,7 +108,7 @@ export const ProfileRelationshipToolbar: React.FC<ProfileRelationshipToolbarProp
   busy = false,
   compact = false,
 }) => {
-  const { openReportModal } = useApp();
+  const { openReportModal } = useAppActions();
   const iconSize = compact ? 14 : 15;
 
   return (
@@ -185,7 +185,8 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   compact = false,
   showLabels = false,
 }) => {
-  const { client, lists, navigate, closeInspector, bumpTimeline, announce } = useApp();
+  const { client, lists } = useAppCore();
+  const { navigate, closeInspector, bumpTimeline, announce } = useAppActions();
   const [busy, setBusy] = useState<string | null>(null);
   const [listsOpen, setListsOpen] = useState(false);
   const [memberListIds, setMemberListIds] = useState<Set<string>>(new Set());
@@ -445,7 +446,8 @@ export const ProfilePrivateNote: React.FC<ProfilePrivateNoteProps> = ({
   rel,
   onRelChange,
 }) => {
-  const { client, announce } = useApp();
+  const { client } = useAppCore();
+  const { announce } = useAppActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rel.note ?? '');
   const [saving, setSaving] = useState(false);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
-import type { StreamEventType } from '../api/client';
+import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import {
@@ -39,6 +39,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const [error, setError] = useState<string | null>(null);
   const lastFailedMaxIdRef = useRef<string | undefined>(undefined);
   const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const prevIdentityRef = useRef({ client, kind, listId, tag });
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
@@ -72,6 +73,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const load = useCallback(
     async (maxId?: string) => {
       if (!client) return;
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       const reqId = ++requestSeqRef.current;
       if (maxId) setLoadingMore(true);
       else setLoading(true);
@@ -85,8 +89,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           exclude_reblogs: serverExcludeReblogs ? true : undefined,
           exclude_replies: serverExcludeReplies ? true : undefined,
           only_media: prefs.onlyMedia ? true : undefined,
+          signal: controller.signal,
         });
-        if (requestSeqRef.current !== reqId) return;
+        if (controller.signal.aborted || requestSeqRef.current !== reqId) return;
         setNextMaxId(page.nextMaxId);
         setPages((prev) => {
           if (!maxId) return page.items.length > 0 ? [page.items] : [];
@@ -101,11 +106,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         }
         lastFailedMaxIdRef.current = undefined;
       } catch (err) {
-        if (requestSeqRef.current !== reqId) return;
+        if (controller.signal.aborted || isAbortError(err) || requestSeqRef.current !== reqId) return;
         lastFailedMaxIdRef.current = maxId;
         setError(err instanceof Error ? err.message : 'Unable to load timeline');
       } finally {
-        if (requestSeqRef.current === reqId) {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        if (!controller.signal.aborted && requestSeqRef.current === reqId) {
           setLoading(false);
           setLoadingMore(false);
         }
@@ -132,14 +140,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       lastFailedMaxIdRef.current = undefined;
     }
     if (waitingForCapabilities) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
       if (client) setLoading(true);
       return () => {
         requestSeqRef.current += 1;
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
       };
     }
     void load();
     return () => {
       requestSeqRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
     };
   }, [client, kind, listId, tag, load, timelineVersion, waitingForCapabilities]);
 

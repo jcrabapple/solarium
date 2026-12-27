@@ -22,7 +22,9 @@ import {
 import type { QuoteApprovalPolicy, Visibility } from '../api/types';
 import { FileUploadButton } from './FileUploadButton';
 import {
-  useApp,
+  useAppActions,
+  useAppCore,
+  useAppOverlays,
   type AccentName,
   type DefaultNotifTab,
   type FontScale,
@@ -37,30 +39,52 @@ import { SettingsPushPanel } from './SettingsPushPanel';
 
 type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about';
 
+const SettingsDraftsButton: React.FC = () => {
+  const { draftCount } = useAppOverlays();
+  const { setDraftsModalOpen } = useAppActions();
+
+  return (
+    <button
+      type="button"
+      className="btn btn-sm"
+      aria-label={draftCount > 0 ? `Manage drafts (${draftCount})` : 'Manage drafts'}
+      onClick={() => setDraftsModalOpen(true)}
+    >
+      <FileText size={14} aria-hidden="true" />
+      <span>Manage drafts</span>
+      {draftCount > 0 && (
+        <span className="rail-count-pill is-on" aria-hidden="true">
+          {draftCount}
+        </span>
+      )}
+    </button>
+  );
+};
+
 export const SettingsView: React.FC = () => {
   const {
     client,
     activeSession,
     instanceInfo,
     currentAccount,
-    syncCurrentAccount,
     serverPreferences,
     capabilities,
     route,
     prefs,
-    updatePrefs,
     hasServerPrefOverride,
+  } = useAppCore();
+  const {
+    syncCurrentAccount,
+    updatePrefs,
     setServerPrefOverrideEnabled,
     exportPrefsJson,
     importPrefsJson,
     resetPrefs,
     setEditProfileOpen,
     setScheduledModalOpen,
-    draftCount,
-    setDraftsModalOpen,
     announce,
     confirm,
-  } = useApp();
+  } = useAppActions();
 
   const [tab, setTab] = useState<SettingsTab>(
     route.view === 'settings' && route.tab ? route.tab : 'preferences',
@@ -801,20 +825,7 @@ export const SettingsView: React.FC = () => {
                   <CalendarClock size={14} aria-hidden="true" />
                   Manage scheduled posts
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-label={draftCount > 0 ? `Manage drafts (${draftCount})` : 'Manage drafts'}
-                  onClick={() => setDraftsModalOpen(true)}
-                >
-                  <FileText size={14} aria-hidden="true" />
-                  <span>Manage drafts</span>
-                  {draftCount > 0 && (
-                    <span className="rail-count-pill is-on" aria-hidden="true">
-                      {draftCount}
-                    </span>
-                  )}
-                </button>
+                <SettingsDraftsButton />
               </div>
             </section>
 

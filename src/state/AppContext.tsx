@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  assertValidInstanceHost,
   beginMastodonOAuth,
   completeMastodonOAuth,
   normalizeInstanceHost,
@@ -566,11 +567,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionMode === 'demo') {
       return demoClient;
     }
+    const validInstance = normalizeInstanceHost(sessionInstance);
+    if (!validInstance) return null;
     const cachedStreamingUrl =
       activeSessionRef.current?.id === sessionKey
         ? (activeSessionRef.current.instanceInfo?.configuration?.urls?.streaming ?? null)
         : null;
-    return new RestMastodonClient(sessionInstance, sessionToken, {
+    return new RestMastodonClient(validInstance, sessionToken, {
       streamingBaseUrl: cachedStreamingUrl,
     });
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
@@ -1072,10 +1075,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const startPublicSession = useCallback(
     async (rawInstance: string) => {
-      const instance = normalizeInstanceHost(rawInstance);
-      if (!instance || !instance.includes('.')) {
-        throw new Error('Enter a valid Mastodon server domain, e.g. mastodon.social');
-      }
+      const instance = assertValidInstanceHost(
+        rawInstance,
+        'Enter a valid Mastodon server domain, e.g. mastodon.social',
+      );
       const tempClient = new RestMastodonClient(instance, null);
       const info = await tempClient.getInstance();
       const id = `public:${instance}`;
@@ -1645,6 +1648,11 @@ export function useAppOverlays(): AppOverlaysContextValue {
   return ctx;
 }
 
+/**
+ * @deprecated For production components, subscribe to the narrowest split hook instead
+ * (`useAppCore`, `useAppActions`, `useAppFeedback`, `useAppUnread`, or `useAppOverlays`)
+ * so unrelated feedback, unread, or overlay updates do not trigger subtree re-renders.
+ */
 export function useApp(): AppContextValue {
   const core = useContext(AppCoreContext);
   const actions = useContext(AppActionsContext);

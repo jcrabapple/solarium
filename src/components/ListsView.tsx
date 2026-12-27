@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FolderHeart, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { AccountName } from './RichText';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
@@ -11,17 +11,14 @@ const REPLIES_LABELS: Record<List['replies_policy'], string> = {
 };
 
 export const ListsView: React.FC = () => {
+  const { client, lists, collections, capabilities } = useAppCore();
   const {
-    client,
-    lists,
-    collections,
-    capabilities,
     navigate,
     openInspector,
     refreshLists,
     announce,
     confirm,
-  } = useApp();
+  } = useAppActions();
 
   const [filter, setFilter] = useState('');
   const [creating, setCreating] = useState(false);
