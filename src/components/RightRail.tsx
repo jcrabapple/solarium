@@ -38,6 +38,7 @@ import {
   saveRecentSearch,
 } from '../utils/recentSearches';
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
+import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { AccountName } from './RichText';
@@ -329,7 +330,8 @@ export const RightRail: React.FC = () => {
   const remaining =
     capabilities.maxCharacters - countMastodonCharacters(quickText, capabilities.charactersReservedPerUrl);
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
-  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth <= 1180;
+  const isCompactViewport = useCompactViewport();
+  const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
 
   // Track mobile/tablet visualViewport so the right-rail drawer stays cleanly above the on-screen keyboard
   useEffect(() => {
@@ -368,7 +370,7 @@ export const RightRail: React.FC = () => {
       : undefined;
 
   useDialogFocusTrap(
-    isDrawerOpen && isCompactViewport,
+    isDrawerDialogActive,
     railRef,
     mobileSearchOpen && !inspector ? searchInputRef : undefined,
   );
@@ -407,8 +409,10 @@ export const RightRail: React.FC = () => {
         ref={railRef}
         className={`right-rail ${isDrawerOpen ? 'is-drawer-open' : ''}`}
         style={drawerStyle}
+        role={isDrawerDialogActive ? 'dialog' : undefined}
+        aria-modal={isDrawerDialogActive ? 'true' : undefined}
         aria-label={inspector ? 'Contextual inspector' : 'Companion dashboard'}
-        tabIndex={isDrawerOpen && isCompactViewport ? -1 : undefined}
+        tabIndex={isDrawerDialogActive ? -1 : undefined}
       >
         {inspector ? (
           <Suspense fallback={<InspectorLoadingFallback />}>
