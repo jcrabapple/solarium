@@ -778,6 +778,12 @@ button {
   color: var(--text-primary);
   font-size: 0.92rem;
 }
+.input::placeholder,
+.textarea::placeholder,
+.select::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
 .input:focus,
 .textarea:focus,
 .select:focus {
@@ -1601,8 +1607,8 @@ button {
   align-items: center;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--op-badge-bg);
+  color: var(--op-badge-fg);
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -1645,7 +1651,7 @@ button {
 }
 
 .thread-focus-wrap {
-  background: var(--accent-soft);
+  background: var(--bg-thread-focus);
   box-shadow: inset 3.5px 0 0 var(--accent);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-strong);

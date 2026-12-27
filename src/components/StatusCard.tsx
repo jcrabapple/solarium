@@ -28,7 +28,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
-import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeHostname } from '../utils/html';
+import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeExternalUrl, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
@@ -698,23 +698,26 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                       Edited<span className="sr-only">, view post edit history</span>
                     </button>
                   )}
-                  {localStatus.url ? (
-                    <a
-                      href={localStatus.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="status-time-link stretched-card-interactive"
-                      title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
-                    >
+                  {(() => {
+                    const safeStatusUrl = safeExternalUrl(localStatus.url);
+                    return safeStatusUrl ? (
+                      <a
+                        href={safeStatusUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="status-time-link stretched-card-interactive"
+                        title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
+                      >
+                        <time dateTime={localStatus.created_at}>
+                          {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
+                        </time>
+                      </a>
+                    ) : (
                       <time dateTime={localStatus.created_at}>
                         {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
                       </time>
-                    </a>
-                  ) : (
-                    <time dateTime={localStatus.created_at}>
-                      {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
-                    </time>
-                  )}
+                    );
+                  })()}
 
                   <div className="status-menu-wrap" ref={menuWrapRef}>
                     <button
@@ -747,20 +750,23 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                           <Link2 size={14} aria-hidden="true" />
                           <span>Copy link</span>
                         </button>
-                        {localStatus.url && (
-                          <a
-                            href={localStatus.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            role="menuitem"
-                            className="status-menu-item"
-                            style={{ textDecoration: 'none' }}
-                            onClick={() => setMenuOpen(false)}
-                          >
-                            <ExternalLink size={14} aria-hidden="true" />
-                            <span>Open original</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const safeStatusUrl = safeExternalUrl(localStatus.url);
+                          return safeStatusUrl ? (
+                            <a
+                              href={safeStatusUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              role="menuitem"
+                              className="status-menu-item"
+                              style={{ textDecoration: 'none' }}
+                              onClick={() => setMenuOpen(false)}
+                            >
+                              <ExternalLink size={14} aria-hidden="true" />
+                              <span>Open original</span>
+                            </a>
+                          ) : null;
+                        })()}
                         <button
                           type="button"
                           role="menuitem"
@@ -971,33 +977,49 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
                 <QuoteCard quote={localStatus.quote} />
 
-                {localStatus.card && !localStatus.quote && localStatus.media_attachments.length === 0 && (
-                  <a
-                    href={localStatus.card.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="preview-card"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {localStatus.card.image && (
-                      <img src={localStatus.card.image} alt="" className="preview-card-img" loading="lazy" />
-                    )}
-                    <div className="preview-card-body">
-                      <div className="preview-card-provider">
-                        {localStatus.card.provider_name || safeHostname(localStatus.card.url)}
-                      </div>
-                      <div className="preview-card-title">{localStatus.card.title}</div>
-                      {localStatus.card.description && (
-                        <div className="preview-card-desc">{localStatus.card.description}</div>
+                {localStatus.card && !localStatus.quote && localStatus.media_attachments.length === 0 && (() => {
+                  const card = localStatus.card;
+                  const safeCardUrl = safeExternalUrl(card.url);
+                  const cardContent = (
+                    <>
+                      {card.image && (
+                        <img src={card.image} alt="" className="preview-card-img" loading="lazy" />
                       )}
-                      {localStatus.card.authors && localStatus.card.authors.length > 0 && (
-                        <div className="preview-card-authors">
-                          <span>By {localStatus.card.authors.map((a) => a.name).join(', ')}</span>
+                      <div className="preview-card-body">
+                        <div className="preview-card-provider">
+                          {card.provider_name || safeHostname(card.url)}
                         </div>
-                      )}
+                        <div className="preview-card-title">{card.title}</div>
+                        {card.description && (
+                          <div className="preview-card-desc">{card.description}</div>
+                        )}
+                        {card.authors && card.authors.length > 0 && (
+                          <div className="preview-card-authors">
+                            <span>By {card.authors.map((a) => a.name).join(', ')}</span>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                  return safeCardUrl ? (
+                    <a
+                      href={safeCardUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="preview-card"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {cardContent}
+                    </a>
+                  ) : (
+                    <div
+                      className="preview-card"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {cardContent}
                     </div>
-                  </a>
-                )}
+                  );
+                })()}
 
                 {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnPosts && (
                   <ListeningPill

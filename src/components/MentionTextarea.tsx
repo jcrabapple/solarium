@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isAbortError } from '../api/client';
 import type { Account } from '../api/types';
-import { useApp, type MentionCandidate } from '../state/AppContext';
+import { useAppCore, type MentionCandidate } from '../state/AppContext';
 import { AccountName } from './RichText';
 
 export interface ActiveMention {
@@ -84,7 +85,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   onChange,
   ariaLabel,
 }) => {
-  const { client, mentionDirectory } = useApp();
+  const { client, mentionDirectory } = useAppCore();
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
   const listboxId = useId();
@@ -145,25 +146,35 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     }
 
     latestQueryRef.current = q;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void (async () => {
-        // Run following-prioritized search and general account search in parallel for fast, relevant hits
-        const [followingHits, generalHits] = await Promise.all([
-          client.isAuthenticated ? client.searchAccounts(q, { following: true, limit: 6 }) : Promise.resolve([]),
-          client.searchAccounts(q, { limit: 6 }),
-        ]);
-        if (latestQueryRef.current !== q) return;
-        const merged = new Map<string, Account>();
-        for (const a of [...followingHits, ...generalHits]) {
-          if (!merged.has(a.id)) merged.set(a.id, a);
+        try {
+          // Run following-prioritized search and general account search in parallel for fast, relevant hits
+          const [followingHits, generalHits] = await Promise.all([
+            client.isAuthenticated
+              ? client.searchAccounts(q, { following: true, limit: 6, signal: controller.signal })
+              : Promise.resolve([]),
+            client.searchAccounts(q, { limit: 6, signal: controller.signal }),
+          ]);
+          if (controller.signal.aborted || latestQueryRef.current !== q) return;
+          const merged = new Map<string, Account>();
+          for (const a of [...followingHits, ...generalHits]) {
+            if (!merged.has(a.id)) merged.set(a.id, a);
+          }
+          const result = Array.from(merged.values());
+          searchCacheRef.current.set(q, result);
+          setRemoteMatches(result);
+        } catch (err) {
+          if (controller.signal.aborted || isAbortError(err)) return;
         }
-        const result = Array.from(merged.values());
-        searchCacheRef.current.set(q, result);
-        setRemoteMatches(result);
       })();
     }, 130);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [activeMention?.query, client]);
 
   const suggestions = useMemo(() => {

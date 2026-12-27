@@ -3,7 +3,7 @@ import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
 import type { Status, Tag, TrendLink } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import {
   EXPLORE_SOURCE_EVENT,
@@ -12,6 +12,7 @@ import {
   saveExploreSource,
   SUGGESTED_EXPLORE_SERVERS,
 } from '../utils/exploreSource';
+import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { CollectionsView } from './CollectionsView';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
@@ -28,7 +29,8 @@ const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
 ];
 
 export const ExploreView: React.FC = () => {
-  const { client, activeSession, instanceInfo, capabilities, navigate, announce } = useApp();
+  const { client, activeSession, instanceInfo, capabilities } = useAppCore();
+  const { navigate, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
@@ -53,6 +55,10 @@ export const ExploreView: React.FC = () => {
   const [trendsUnsupported, setTrendsUnsupported] = useState(false);
   const [retryingSection, setRetryingSection] = useState<TrendingSection | null>(null);
   const mountedRef = useRef(true);
+
+  const handleStatusDelete = useCallback((id: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== id));
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -182,7 +188,7 @@ export const ExploreView: React.FC = () => {
         return;
       }
       const normalized = normalizeInstanceHost(rawHost);
-      if (!normalized || !normalized.includes('.')) {
+      if (!normalized) {
         setServerInputError('Enter a valid server domain (e.g. mastodon.social).');
         return;
       }
@@ -437,7 +443,7 @@ export const ExploreView: React.FC = () => {
                   status={s}
                   remoteOrigin={postOrigin}
                   onResolveRemote={postOrigin ? handleResolveRemoteStatus : undefined}
-                  onStatusDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+                  onStatusDelete={handleStatusDelete}
                 />
               );
             })
@@ -476,25 +482,39 @@ export const ExploreView: React.FC = () => {
           <ViewErrorState message={linksError} onRetry={() => void retrySection('links')} />
         ) : links.length ? (
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {links.map((l) => (
-              <a
-                key={l.url}
-                href={l.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="preview-card"
-                style={{ marginTop: 0 }}
-              >
+            {links.map((l, idx) => {
+              const safeLinkUrl = safeExternalUrl(l.url);
+              const cardBody = (
                 <div className="preview-card-body">
                   <div className="preview-card-provider" style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>{l.provider_name}</span>
-                    <ExternalLink size={13} aria-hidden="true" />
+                    {safeLinkUrl && <ExternalLink size={13} aria-hidden="true" />}
                   </div>
                   <div className="preview-card-title">{l.title}</div>
                   <div className="preview-card-desc">{l.description}</div>
                 </div>
-              </a>
-            ))}
+              );
+              return safeLinkUrl ? (
+                <a
+                  key={l.url || idx}
+                  href={safeLinkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="preview-card"
+                  style={{ marginTop: 0 }}
+                >
+                  {cardBody}
+                </a>
+              ) : (
+                <div
+                  key={l.url || idx}
+                  className="preview-card"
+                  style={{ marginTop: 0 }}
+                >
+                  {cardBody}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="empty-state">No trending news available.</div>
