@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Account } from '../api/types';
-import { useApp, type MentionCandidate } from '../state/AppContext';
+import { useAppCore, type MentionCandidate } from '../state/AppContext';
 import { AccountName } from './RichText';
 
 export interface ActiveMention {
@@ -84,7 +84,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   onChange,
   ariaLabel,
 }) => {
-  const { client, mentionDirectory } = useApp();
+  const { client, mentionDirectory } = useAppCore();
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
   const listboxId = useId();

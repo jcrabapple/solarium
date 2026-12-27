@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   FolderHeart,
@@ -6,7 +6,7 @@ import {
   Pin,
 } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { routeToTitle } from '../utils/routing';
@@ -28,15 +28,8 @@ interface ProfileViewProps {
 type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
-  const {
-    client,
-    capabilities,
-    currentAccount,
-    prefs,
-    openInspector,
-    setEditProfileOpen,
-    announce,
-  } = useApp();
+  const { client, capabilities, currentAccount, prefs } = useAppCore();
+  const { openInspector, setEditProfileOpen, announce } = useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -47,6 +40,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [hasMore, setHasMore] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
+
+  const handlePinnedStatusDelete = useCallback((id: string) => {
+    setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
+    setStatuses((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const handleStatusDelete = useCallback((id: string) => {
+    setStatuses((prev) => prev.filter((p) => p.id !== id));
+  }, []);
 
   useEffect(() => {
     if (!account || account.id !== accountId) return;
@@ -369,10 +371,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   </div>
                   <StatusCard
                     status={st}
-                    onStatusDelete={(id) => {
-                      setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
-                      setStatuses((prev) => prev.filter((p) => p.id !== id));
-                    }}
+                    onStatusDelete={handlePinnedStatusDelete}
                   />
                 </div>
               ))}
@@ -382,7 +381,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                 <StatusCard
                   key={st.id}
                   status={st}
-                  onStatusDelete={(id) => setStatuses((prev) => prev.filter((p) => p.id !== id))}
+                  onStatusDelete={handleStatusDelete}
                 />
               ))}
             {loadMoreError && (

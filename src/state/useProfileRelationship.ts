@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import type { Account, Relationship } from '../api/types';
-import { useApp } from './AppContext';
+import { useAppActions, useAppCore } from './AppContext';
 
 export interface UseProfileRelationshipOptions {
   account: Account | null;
@@ -30,7 +30,8 @@ export function useProfileRelationship({
   setRel,
   resetKey,
 }: UseProfileRelationshipOptions): UseProfileRelationshipResult {
-  const { client, prefs, bumpTimeline, announce, confirm } = useApp();
+  const { client, prefs } = useAppCore();
+  const { bumpTimeline, announce, confirm } = useAppActions();
   const [busy, setBusy] = useState(false);
   const pollTimersRef = useRef<number[]>([]);
   const mountedRef = useRef(true);

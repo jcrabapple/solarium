@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { normalizeInstanceHost, RestMastodonClient, type IMastodonClient } from '../api/client';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
-import { useApp, type ThemeMode } from '../state/AppContext';
+import { useAppActions, useAppCore, useAppOverlays, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
@@ -59,15 +59,32 @@ const VISIBILITY_LABELS: Record<Visibility, string> = {
   direct: 'Direct',
 };
 
+const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
+  const { draftCount } = useAppOverlays();
+
+  return (
+    <button
+      type="button"
+      className="btn-ghost"
+      style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}
+      aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
+      onClick={onOpen}
+    >
+      <FileText size={12} aria-hidden="true" />
+      <span>Drafts</span>
+      {draftCount > 0 && (
+        <span className="rail-count-pill is-on" aria-hidden="true">
+          {draftCount}
+        </span>
+      )}
+    </button>
+  );
+};
+
 export const RightRail: React.FC = () => {
+  const { activeSession, client, capabilities, currentAccount, prefs } = useAppCore();
   const {
-    activeSession,
-    client,
-    capabilities,
-    currentAccount,
-    prefs,
     updatePrefs,
-    inspector,
     openInspector,
     closeInspector,
     navigate,
@@ -75,11 +92,10 @@ export const RightRail: React.FC = () => {
     bumpTimeline,
     announce,
     setShortcutsOpen,
-    mobileSearchOpen,
     setMobileSearchOpen,
-    draftCount,
     setDraftsModalOpen,
-  } = useApp();
+  } = useAppActions();
+  const { inspector, mobileSearchOpen } = useAppOverlays();
 
   const activeSessionId = activeSession?.id ?? null;
   const railRef = useRef<HTMLElement>(null);
@@ -597,12 +613,8 @@ export const RightRail: React.FC = () => {
               <div className="rail-section-title">
                 <span>Quick Compose</span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}
-                    aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
-                    onClick={() => {
+                  <RightRailDraftsButton
+                    onOpen={() => {
                       const openDrafts = async () => {
                         await flushQuickDraft();
                         setMobileSearchOpen(false);
@@ -610,15 +622,7 @@ export const RightRail: React.FC = () => {
                       };
                       void openDrafts();
                     }}
-                  >
-                    <FileText size={12} aria-hidden="true" />
-                    <span>Drafts</span>
-                    {draftCount > 0 && (
-                      <span className="rail-count-pill is-on" aria-hidden="true">
-                        {draftCount}
-                      </span>
-                    )}
-                  </button>
+                  />
                   <button
                     type="button"
                     className="btn-ghost"
