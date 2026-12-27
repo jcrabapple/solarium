@@ -206,6 +206,23 @@ export function countMastodonCharacters(text: string, reservedPerUrl = 23): numb
   return Array.from(withNormalizedMentions).length;
 }
 
+/**
+ * Validates that an external URL uses an explicit `http:` or `https:` scheme.
+ * Returns the trimmed URL string if valid, or `null` for non-HTTP schemes,
+ * scheme-relative URLs, control characters, or malformed input.
+ */
+export function safeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function safeHostname(rawUrl: string | null | undefined): string {
   if (!rawUrl) return '';
   try {

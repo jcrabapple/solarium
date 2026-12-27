@@ -19,7 +19,7 @@ export function loadExploreSource(scopeId: string | null | undefined): string | 
     const raw = localStorage.getItem(storageKey(scopeId));
     if (!raw) return null;
     const normalized = normalizeInstanceHost(raw);
-    return normalized && normalized.includes('.') ? normalized : null;
+    return normalized || null;
   } catch {
     return null;
   }
@@ -30,8 +30,8 @@ export function saveExploreSource(
   host: string | null,
 ): string | null {
   if (!scopeId) return null;
-  const normalized = host ? normalizeInstanceHost(host) : null;
-  const valid = normalized && normalized.includes('.') ? normalized : null;
+  const normalized = host ? normalizeInstanceHost(host) : '';
+  const valid = normalized || null;
   try {
     if (valid) {
       localStorage.setItem(storageKey(scopeId), valid);

@@ -201,7 +201,7 @@ describe('Solarium Quick-Win Features', () => {
 
     // Open Elena's remote post (typo.social) in Thread Inspector
     const firstPost = screen.getAllByRole('article')[0];
-    await user.click(firstPost);
+    await user.click(within(firstPost).getByRole('button', { name: /^Open thread by/i }));
     const inspector = await screen.findByRole('region', { name: /Thread Inspector/i });
     expect(await within(inspector).findByText(/Replies \(2\)/i)).toBeInTheDocument();
 

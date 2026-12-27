@@ -195,28 +195,30 @@ export const MessagesView: React.FC = () => {
                 : 'No messages available';
               const participants = conv.accounts;
               const isGroup = participants.length > 1;
+              const participantNames =
+                participants.map((acc) => acc.display_name || acc.username).join(', ') || 'Unknown';
+              const openConversationLabel = conv.unread
+                ? `Open unread conversation with ${participantNames}`
+                : `Open conversation with ${participantNames}`;
               return (
                 <li key={conv.id}>
                   <article
-                    className={`conversation-row ${conv.unread ? 'is-unread' : ''}`}
-                    tabIndex={0}
-                    onClick={() => handleOpenConversation(conv)}
-                    onKeyDown={(e) => {
-                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        handleOpenConversation(conv);
-                      }
-                    }}
+                    className={`conversation-row stretched-card ${conv.unread ? 'is-unread' : ''}`.trim()}
                   >
+                    <button
+                      type="button"
+                      className="stretched-card-trigger"
+                      aria-label={openConversationLabel}
+                      onClick={() => handleOpenConversation(conv)}
+                    />
                     <div className={`conversation-avatars ${isGroup ? 'is-group' : ''}`}>
                       {participants.slice(0, 2).map((acc) => (
                         <button
                           key={acc.id}
                           type="button"
-                          className="conversation-avatar-btn"
+                          className="conversation-avatar-btn stretched-card-interactive"
                           aria-label={`View profile of ${acc.display_name || acc.username}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             openInspector({ kind: 'profile', accountId: acc.id });
                           }}
                         >
@@ -272,7 +274,7 @@ export const MessagesView: React.FC = () => {
                         {previewText}
                       </div>
 
-                      <div className="conversation-actions" onClick={(e) => e.stopPropagation()}>
+                      <div className="conversation-actions">
                         {last && (
                           <button
                             type="button"

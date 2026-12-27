@@ -26,6 +26,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { isAbortError } from '../api/client';
 import type {
   Account,
   CollectionWithAccounts,
@@ -47,6 +48,7 @@ import {
   formatFullDate,
   formatRelativeTime,
   htmlToPlainText,
+  safeExternalUrl,
   safeHostname,
 } from '../utils/html';
 import {
@@ -177,6 +179,7 @@ export const ContextualInspector: React.FC = () => {
   const lastHandledFocusNonceRef = useRef<number | null>(null);
   const lastFocusedThreadKeyRef = useRef<string | null>(null);
   const prefilledReplyTargetIdRef = useRef<string | null>(null);
+  const remoteFetchAbortRef = useRef<AbortController | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
   const inspectorTargetId =
@@ -853,8 +856,17 @@ export const ContextualInspector: React.FC = () => {
     return null;
   }, [client, threadStatus, threadCtx.ancestors]);
 
+  useEffect(() => {
+    return () => {
+      remoteFetchAbortRef.current?.abort();
+      remoteFetchAbortRef.current = null;
+    };
+  }, [client, inspectorKind, inspectorTargetId, timelineVersion]);
+
   const handleRefreshThread = useCallback(async () => {
     if (!client || !inspector || inspector.kind !== 'thread' || threadRefreshing || loading) return;
+    remoteFetchAbortRef.current?.abort();
+    remoteFetchAbortRef.current = null;
     setThreadRefreshing(true);
     try {
       const [st, ctx] = await Promise.all([
@@ -885,9 +897,15 @@ export const ContextualInspector: React.FC = () => {
   const handleFetchRemoteReplies = useCallback(async () => {
     if (!client || !threadStatus || !remoteTarget || remoteFetchState.status === 'loading') return;
     const { ref, anchorStatus } = remoteTarget;
+    remoteFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    remoteFetchAbortRef.current = controller;
     setRemoteFetchState({ status: 'loading', host: ref.host, originalUrl: ref.originalUrl });
     try {
-      const remoteCtx = await client.fetchRemoteContext(ref.host, ref.remoteId);
+      const remoteCtx = await client.fetchRemoteContext(ref.host, ref.remoteId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       const merged = mergeRemoteContext(
         anchorStatus,
         anchorStatus.id === threadStatus.id
@@ -934,7 +952,8 @@ export const ContextualInspector: React.FC = () => {
           ? `Loaded ${addedCount} missing remote ${addedCount === 1 ? 'reply' : 'replies'} from ${ref.host}`
           : `Thread is already up to date with ${ref.host}`,
       );
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) return;
       setRemoteFetchState({
         status: 'error',
         host: ref.host,
@@ -942,6 +961,10 @@ export const ContextualInspector: React.FC = () => {
         message: `Could not reach ${ref.host} directly (the server may require authorized fetch or block browser CORS).`,
       });
       announce(`Could not fetch remote replies from ${ref.host}`);
+    } finally {
+      if (remoteFetchAbortRef.current === controller) {
+        remoteFetchAbortRef.current = null;
+      }
     }
   }, [client, threadStatus, remoteTarget, remoteFetchState.status, threadCtx, announce]);
 
@@ -1297,20 +1320,23 @@ export const ContextualInspector: React.FC = () => {
                 <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
                 <div style={{ flex: 1 }}>
                   <span>{remoteFetchState.message}</span>
-                  {remoteFetchState.originalUrl && (
-                    <>
-                      {' '}
-                      <a
-                        href={remoteFetchState.originalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}
-                      >
-                        Open on {remoteFetchState.host}
-                        <ExternalLink size={11} aria-hidden="true" />
-                      </a>
-                    </>
-                  )}
+                  {(() => {
+                    const safeOriginalUrl = safeExternalUrl(remoteFetchState.originalUrl);
+                    return safeOriginalUrl ? (
+                      <>
+                        {' '}
+                        <a
+                          href={safeOriginalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}
+                        >
+                          Open on {remoteFetchState.host}
+                          <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      </>
+                    ) : null;
+                  })()}
                 </div>
               </div>
             )}
@@ -1451,24 +1477,37 @@ export const ContextualInspector: React.FC = () => {
                               />
                             )}
                             <QuoteCard quote={post.quote} />
-                            {post.card && !post.quote && post.media_attachments.length === 0 && (
-                              <a
-                                href={post.card.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="preview-card"
-                              >
-                                {post.card.image && (
-                                  <img src={post.card.image} alt="" className="preview-card-img" loading="lazy" />
-                                )}
-                                <div className="preview-card-body">
-                                  <div className="preview-card-provider">
-                                    {post.card.provider_name || safeHostname(post.card.url)}
+                            {post.card && !post.quote && post.media_attachments.length === 0 && (() => {
+                              const card = post.card;
+                              const safeCardUrl = safeExternalUrl(card.url);
+                              const cardContent = (
+                                <>
+                                  {card.image && (
+                                    <img src={card.image} alt="" className="preview-card-img" loading="lazy" />
+                                  )}
+                                  <div className="preview-card-body">
+                                    <div className="preview-card-provider">
+                                      {card.provider_name || safeHostname(card.url)}
+                                    </div>
+                                    <div className="preview-card-title">{card.title}</div>
                                   </div>
-                                  <div className="preview-card-title">{post.card.title}</div>
+                                </>
+                              );
+                              return safeCardUrl ? (
+                                <a
+                                  href={safeCardUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="preview-card"
+                                >
+                                  {cardContent}
+                                </a>
+                              ) : (
+                                <div className="preview-card">
+                                  {cardContent}
                                 </div>
-                              </a>
-                            )}
+                              );
+                            })()}
                           </>
                         )}
                       </section>

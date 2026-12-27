@@ -5,6 +5,7 @@ import type { IMastodonClient } from '../api/client';
 import {
   FediScrobbleClient,
   discoverFediScrobbleProfile,
+  parsePublicHttpsUrl,
   shouldShowPostListeningPill,
   type ListeningTrack,
   type StatusEligibilityInput,
@@ -172,11 +173,11 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
   const label = `${track.artist} — ${track.track}`;
   const titleText = track.album ? `${label} (${track.album})` : label;
   const safeHref =
-    track.url && /^https?:\/\//i.test(track.url)
-      ? track.url
-      : (profile?.profileUrl ?? '#');
+    (track.url ? parsePublicHttpsUrl(track.url)?.href : null) ??
+    (profile?.profileUrl ? parsePublicHttpsUrl(profile.profileUrl)?.href : null) ??
+    '#';
   const safeCover =
-    showArtwork && track.cover_url && /^https?:\/\//i.test(track.cover_url) ? track.cover_url : null;
+    showArtwork && track.cover_url ? (parsePublicHttpsUrl(track.cover_url)?.href ?? null) : null;
 
   return (
     <div

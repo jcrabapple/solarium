@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  assertValidInstanceHost,
   beginMastodonOAuth,
   completeMastodonOAuth,
   normalizeInstanceHost,
@@ -203,13 +204,13 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
   pinTrending: false,
-  fediscrobbleEnabled: true,
+  fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: true,
   fediscrobbleOriginalPostsOnly: false,
   fediscrobbleShowOnProfiles: true,
   fediscrobbleShowArtwork: true,
-  fediscrobbleRequireVerified: false,
-  fediscrobbleFollowingOnly: false,
+  fediscrobbleRequireVerified: true,
+  fediscrobbleFollowingOnly: true,
 };
 
 const SESSIONS_KEY = 'solarium:sessions:v1';
@@ -566,7 +567,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (sessionMode === 'demo') {
       return demoClient;
     }
-    return new RestMastodonClient(sessionInstance, sessionToken);
+    const validInstance = normalizeInstanceHost(sessionInstance);
+    if (!validInstance) return null;
+    const cachedStreamingUrl =
+      activeSessionRef.current?.id === sessionKey
+        ? (activeSessionRef.current.instanceInfo?.configuration?.urls?.streaming ?? null)
+        : null;
+    return new RestMastodonClient(validInstance, sessionToken, {
+      streamingBaseUrl: cachedStreamingUrl,
+    });
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
   const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
@@ -617,7 +626,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Keep a single authenticated `user` WebSocket stream for live notifications & Home updates
   useEffect(() => {
-    if (!client?.connectStream || !client.isAuthenticated || !prefs.streamingEnabled) return;
+    if (!client?.connectStream || !client.isAuthenticated || !prefs.streamingEnabled || !capabilitiesReady) return;
     return client.connectStream('user', (ev) => {
       if (ev.type === 'notification') {
         if (routeRef.current.view !== 'notifications') {
@@ -630,7 +639,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         listener(ev);
       }
     });
-  }, [client, prefs.streamingEnabled]);
+  }, [client, prefs.streamingEnabled, capabilitiesReady]);
 
   const subscribeUserStream = useCallback((listener: (ev: StreamEvent) => void) => {
     userStreamListenersRef.current.add(listener);
@@ -1066,10 +1075,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const startPublicSession = useCallback(
     async (rawInstance: string) => {
-      const instance = normalizeInstanceHost(rawInstance);
-      if (!instance || !instance.includes('.')) {
-        throw new Error('Enter a valid Mastodon server domain, e.g. mastodon.social');
-      }
+      const instance = assertValidInstanceHost(
+        rawInstance,
+        'Enter a valid Mastodon server domain, e.g. mastodon.social',
+      );
       const tempClient = new RestMastodonClient(instance, null);
       const info = await tempClient.getInstance();
       const id = `public:${instance}`;

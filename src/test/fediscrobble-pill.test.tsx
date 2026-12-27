@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { ListeningPill } from '../components/ListeningPill';
-import { FediScrobbleClient } from '../utils/fediscrobble';
+import {
+  DEFAULT_FEDISCROBBLE_PREFERENCES,
+  FediScrobbleClient,
+  discoverFediScrobbleProfile,
+  isPublicHttpsUrl,
+  shouldShowPostListeningPill,
+} from '../utils/fediscrobble';
+import { AppProvider, useApp } from '../state/AppContext';
 import type { AccountField } from '../api/types';
 
 const linkedFields: AccountField[] = [
@@ -248,5 +255,187 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
 
     expect(container.firstChild).toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects plaintext HTTP, loopback, private IP, IPv6 local, and .local/.internal URLs with zero fetch calls', async () => {
+    const mockFetch = vi.fn<typeof fetch>(() => Promise.resolve(mockMatchedTrackResponse()));
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const disallowedUrls = [
+      'http://127.0.0.1:18080/users/marker-probe',
+      'http://localhost/users/a',
+      'https://localhost/users/a',
+      'https://192.168.1.1/users/a',
+      'https://10.0.0.5/users/a',
+      'https://172.16.0.1/users/a',
+      'https://169.254.169.254/users/a',
+      'https://[::1]/users/a',
+      'https://[::ffff:127.0.0.1]/users/a',
+      'https://[::ffff:192.168.1.1]/users/a',
+      'https://[fd00::1]/users/a',
+      'https://[fe80::1]/users/a',
+      'https://2130706433/users/a',
+      'https://0177.0.0.1/users/a',
+      'HTTP://fediscrobble.app/users/a',
+      'http://fediscrobble.app/users/a',
+      'https://music.local/users/a',
+      'https://scrobble.internal/users/a',
+    ];
+
+    for (const badUrl of disallowedUrls) {
+      expect(isPublicHttpsUrl(badUrl)).toBe(false);
+
+      const fromField = discoverFediScrobbleProfile([
+        { name: 'Music', value: `<a href="${badUrl}">${badUrl}</a>`, verified_at: '2026-12-08T12:00:00Z' },
+      ]);
+      expect(fromField).toBeNull();
+
+      const fromBio = discoverFediScrobbleProfile([], {
+        note: `<p>FediScrobble: <a href="${badUrl}">${badUrl}</a></p>`,
+      });
+      expect(fromBio).toBeNull();
+
+      const parsed = new URL(badUrl);
+      const nowPlaying = await client.getNowPlaying({ origin: parsed.origin, handle: 'a' });
+      expect(nowPlaying).toBeNull();
+
+      const atResult = await client.getListeningAt({ origin: parsed.origin, handle: 'a' }, '2026-12-08T17:15:00Z');
+      expect(atResult).toBeNull();
+
+      const batchResult = await client.getListeningBatch(
+        { origin: parsed.origin, handle: 'a' },
+        ['2026-12-08T17:15:00Z', '2026-12-08T17:20:00Z'],
+      );
+      expect(batchResult.get('2026-12-08T17:15:00Z')).toBeNull();
+      expect(batchResult.get('2026-12-08T17:20:00Z')).toBeNull();
+    }
+
+    // Legitimate public HTTPS origins remain allowed
+    expect(isPublicHttpsUrl('https://fediscrobble.app/users/jason')).toBe(true);
+    expect(isPublicHttpsUrl('https://scrobble.example.org/users/alice')).toBe(true);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('enforces privacy-safe opt-in defaults in DEFAULT_FEDISCROBBLE_PREFERENCES and AppContext', () => {
+    const mockFetch = vi.fn<typeof fetch>(() => Promise.resolve(mockMatchedTrackResponse()));
+
+    expect(DEFAULT_FEDISCROBBLE_PREFERENCES.enabled).toBe(false);
+    expect(DEFAULT_FEDISCROBBLE_PREFERENCES.requireVerified).toBe(true);
+    expect(DEFAULT_FEDISCROBBLE_PREFERENCES.followingOnly).toBe(true);
+
+    const eligible = shouldShowPostListeningPill(
+      { visibility: 'public', in_reply_to_id: null, quote: null },
+      DEFAULT_FEDISCROBBLE_PREFERENCES,
+    );
+    expect(eligible).toBe(false);
+
+    const loopback = eligible
+      ? discoverFediScrobbleProfile(
+          [{ name: 'Music', value: 'http://127.0.0.1:18080/users/marker-probe' }],
+          { requireVerified: DEFAULT_FEDISCROBBLE_PREFERENCES.requireVerified },
+        )
+      : null;
+    expect(loopback).toBeNull();
+
+    // Even if a caller checks discovery directly with default requireVerified, unverified bio links are rejected
+    const unverifiedBio = discoverFediScrobbleProfile([], {
+      note: '<p>FediScrobble: <a href="https://tracker.example.org/users/marker-bio">tracker</a></p>',
+      requireVerified: DEFAULT_FEDISCROBBLE_PREFERENCES.requireVerified,
+    });
+    expect(unverifiedBio).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // Verify AppContext DEFAULT_PREFS matches hardened defaults for a fresh session
+    localStorage.clear();
+    let capturedPrefs: {
+      fediscrobbleEnabled: boolean;
+      fediscrobbleRequireVerified: boolean;
+      fediscrobbleFollowingOnly: boolean;
+    } | null = null;
+    const PrefsProbe = () => {
+      const { prefs } = useApp();
+      capturedPrefs = {
+        fediscrobbleEnabled: prefs.fediscrobbleEnabled,
+        fediscrobbleRequireVerified: prefs.fediscrobbleRequireVerified,
+        fediscrobbleFollowingOnly: prefs.fediscrobbleFollowingOnly,
+      };
+      return null;
+    };
+    render(
+      <AppProvider>
+        <PrefsProbe />
+      </AppProvider>,
+    );
+    expect(capturedPrefs).toEqual({
+      fediscrobbleEnabled: false,
+      fediscrobbleRequireVerified: true,
+      fediscrobbleFollowingOnly: true,
+    });
+  });
+
+  it('sends credentials: omit and referrerPolicy: no-referrer on FediScrobble requests', async () => {
+    const mockFetch = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            playing: true,
+            track: 'Roygbiv',
+            artist: 'Boards of Canada',
+            cover_url: 'https://images.example.com/cover.jpg',
+            url: 'https://fediscrobble.app/users/jason',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    await client.getNowPlaying({ origin: 'https://fediscrobble.app', handle: 'jason' });
+    await client.getListeningBatch(
+      { origin: 'https://fediscrobble.app', handle: 'jason' },
+      ['2026-12-08T17:15:00Z', '2026-12-08T17:20:00Z'],
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    for (const call of mockFetch.mock.calls) {
+      const init = call[1];
+      expect(init?.credentials).toBe('omit');
+      expect(init?.referrerPolicy).toBe('no-referrer');
+    }
+  });
+
+  it('blocks plaintext HTTP and private-host cover_url and track url in ListeningPill', async () => {
+    const unsafeMediaFetch = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            matched: true,
+            live: false,
+            track: 'Private Cover Track',
+            artist: 'Test Artist',
+            cover_url: 'http://127.0.0.1:18080/pixel.png',
+            url: 'http://192.168.1.1/users/jason',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    const client = new FediScrobbleClient({ fetchImpl: unsafeMediaFetch, batchDelayMs: 1 });
+
+    render(
+      <ListeningPill
+        fields={linkedFields}
+        timestamp="2026-12-08T17:15:00Z"
+        variant="post"
+        showArtwork
+        client={client}
+      />,
+    );
+
+    await waitFor(() => {
+      const link = screen.getByRole('link', { name: /Listening to Test Artist — Private Cover Track/i });
+      expect(link.getAttribute('href')).toBe('https://fediscrobble.app/users/jason');
+    });
+    expect(document.querySelector('img.listening-pill-cover')).toBeNull();
   });
 });

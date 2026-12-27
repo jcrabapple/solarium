@@ -242,8 +242,8 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     const feed = screen.getByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
 
-    // Open the thread by clicking the post card (not the Reply button)
-    await user.click(firstCard);
+    // Open the thread via the post card's primary action button (not the Reply button)
+    await user.click(within(firstCard).getByRole('button', { name: /^Open thread by/i }));
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
