@@ -6,6 +6,7 @@ const TOKENS_CSS = readFileSync(resolve(__dirname, '../styles/tokens.css'), 'utf
 const APP_CSS = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
 
 type RGB = [number, number, number];
+type RGBA = [number, number, number, number];
 
 function parseHexColor(hex: string): RGB {
   const clean = hex.trim().replace(/^#/, '');
@@ -26,6 +27,35 @@ function parseHexColor(hex: string): RGB {
   throw new Error(`Unsupported hex color: ${hex}`);
 }
 
+function parseColor(value: string): RGBA {
+  const trimmed = value.trim();
+  if (trimmed.startsWith('#')) {
+    const [r, g, b] = parseHexColor(trimmed);
+    return [r, g, b, 1];
+  }
+  const rgbaMatch = trimmed.match(
+    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/,
+  );
+  if (rgbaMatch) {
+    return [
+      Number(rgbaMatch[1]),
+      Number(rgbaMatch[2]),
+      Number(rgbaMatch[3]),
+      rgbaMatch[4] === undefined ? 1 : Number(rgbaMatch[4]),
+    ];
+  }
+  throw new Error(`Unsupported color value: ${value}`);
+}
+
+function compositeOver(fg: RGBA, bg: RGB): RGB {
+  const alpha = Math.max(0, Math.min(1, fg[3]));
+  return [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ];
+}
+
 function relativeLuminance([r, g, b]: RGB): number {
   const toLinear = (c: number) => {
     const srgb = c / 255;
@@ -34,12 +64,16 @@ function relativeLuminance([r, g, b]: RGB): number {
   return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
-function contrastRatio(hexA: string, hexB: string): number {
-  const l1 = relativeLuminance(parseHexColor(hexA));
-  const l2 = relativeLuminance(parseHexColor(hexB));
+function contrastRatioRgb(rgbA: RGB, rgbB: RGB): number {
+  const l1 = relativeLuminance(rgbA);
+  const l2 = relativeLuminance(rgbB);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  return contrastRatioRgb(parseHexColor(hexA), parseHexColor(hexB));
 }
 
 function parseCssBlocks(css: string): Array<{ selectors: string[]; vars: Record<string, string> }> {
@@ -106,8 +140,51 @@ function getAccentTokens(accent: string, theme?: string): Record<string, string>
   return result;
 }
 
+function getEffectiveTokens(theme: string, accent: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const themeSelector = `:root[data-theme='${theme}']`;
+  const accentSelector = `:root[data-accent='${accent}']`;
+  const combinedSelector = `:root[data-theme='${theme}'][data-accent='${accent}']`;
+
+  // Apply :root defaults first (specificity 0,1,0)
+  for (const block of TOKEN_BLOCKS) {
+    if (block.selectors.includes(':root')) {
+      Object.assign(result, block.vars);
+    }
+  }
+  // Apply single-attribute selectors in source order (specificity 0,2,0)
+  for (const block of TOKEN_BLOCKS) {
+    if (block.selectors.includes(themeSelector) || block.selectors.includes(accentSelector)) {
+      Object.assign(result, block.vars);
+    }
+  }
+  // Apply combined theme+accent overrides last (specificity 0,3,0)
+  for (const block of TOKEN_BLOCKS) {
+    if (block.selectors.includes(combinedSelector)) {
+      Object.assign(result, block.vars);
+    }
+  }
+  return result;
+}
+
+function resolveTokenValue(tokens: Record<string, string>, tokenName: string, depth = 0): string {
+  if (depth > 8) {
+    throw new Error(`Cyclic CSS custom property reference for ${tokenName}`);
+  }
+  const raw = tokens[tokenName];
+  if (!raw) {
+    throw new Error(`Missing CSS custom property: ${tokenName}`);
+  }
+  const varMatch = raw.trim().match(/^var\(\s*(--[\w-]+)\s*\)$/);
+  if (varMatch) {
+    return resolveTokenValue(tokens, varMatch[1], depth + 1);
+  }
+  return raw.trim();
+}
+
 const THEMES = ['sunroom', 'sunroom-light', 'dark', 'light', 'high-contrast'] as const;
-const ACCENTS = ['terracotta', 'indigo', 'forest', 'plum', 'amber', 'high-contrast'] as const;
+const ACCENT_PALETTES = ['terracotta', 'indigo', 'forest', 'plum', 'amber'] as const;
+const ACCENTS = [...ACCENT_PALETTES, 'high-contrast'] as const;
 
 describe('WCAG 2.2 CSS token contrast compliance', () => {
   describe('non-text control contrast (>= 3.0:1)', () => {
@@ -206,6 +283,60 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
         ).toBeGreaterThanOrEqual(4.5);
       }
     });
+
+    it.each(THEMES)(
+      'theme "%s" composited --bg-thread-focus meets >= 4.5:1 for --text-muted and --accent-text across all 5 accents',
+      (theme) => {
+        for (const accent of ACCENT_PALETTES) {
+          const tokens = getEffectiveTokens(theme, accent);
+          const surfaceRgb = parseHexColor(resolveTokenValue(tokens, '--bg-surface'));
+          const threadFocusRgba = parseColor(resolveTokenValue(tokens, '--bg-thread-focus'));
+          const compositedFocusBg = compositeOver(threadFocusRgba, surfaceRgb);
+
+          const textMutedRgb = parseHexColor(resolveTokenValue(tokens, '--text-muted'));
+          const accentTextRgb = parseHexColor(resolveTokenValue(tokens, '--accent-text'));
+
+          expect(
+            contrastRatioRgb(textMutedRgb, compositedFocusBg),
+            `${theme}/${accent} --text-muted on composited --bg-thread-focus`,
+          ).toBeGreaterThanOrEqual(4.5);
+          expect(
+            contrastRatioRgb(accentTextRgb, compositedFocusBg),
+            `${theme}/${accent} --accent-text on composited --bg-thread-focus`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      },
+    );
+
+    it.each(THEMES)(
+      'theme "%s" composited --op-badge-bg meets >= 4.5:1 for --op-badge-fg on surface, canvas, and focused thread across all 5 accents',
+      (theme) => {
+        for (const accent of ACCENT_PALETTES) {
+          const tokens = getEffectiveTokens(theme, accent);
+          const surfaceRgb = parseHexColor(resolveTokenValue(tokens, '--bg-surface'));
+          const canvasRgb = parseHexColor(resolveTokenValue(tokens, '--bg-canvas'));
+          const threadFocusBg = compositeOver(
+            parseColor(resolveTokenValue(tokens, '--bg-thread-focus')),
+            surfaceRgb,
+          );
+
+          const opBadgeBgRgba = parseColor(resolveTokenValue(tokens, '--op-badge-bg'));
+          const opBadgeFgRgb = parseHexColor(resolveTokenValue(tokens, '--op-badge-fg'));
+
+          for (const [label, baseRgb] of [
+            ['--bg-surface', surfaceRgb],
+            ['--bg-canvas', canvasRgb],
+            ['composited --bg-thread-focus', threadFocusBg],
+          ] as const) {
+            const compositedBadgeBg = compositeOver(opBadgeBgRgba, baseRgb);
+            expect(
+              contrastRatioRgb(opBadgeFgRgb, compositedBadgeBg),
+              `${theme}/${accent} --op-badge-fg on --op-badge-bg over ${label}`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      },
+    );
   });
 
   describe('control stylesheet bindings in app.css', () => {
@@ -214,6 +345,28 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
       expect(match).not.toBeNull();
       expect(match![1]).toContain('border: 1px solid var(--border-control);');
       expect(match![1]).not.toContain('var(--border-subtle)');
+    });
+
+    it('styles ::placeholder for .input, .textarea, and .select with var(--text-muted) and opacity: 1', () => {
+      const match = APP_CSS.match(
+        /\.input::placeholder,\s*\.textarea::placeholder,\s*\.select::placeholder\s*\{([^}]+)\}/,
+      );
+      expect(match).not.toBeNull();
+      expect(match![1]).toContain('color: var(--text-muted);');
+      expect(match![1]).toContain('opacity: 1;');
+    });
+
+    it('binds .thread-focus-wrap and .op-badge to surface-safe tokens instead of --accent-soft', () => {
+      const focusWrapMatch = APP_CSS.match(/\.thread-focus-wrap\s*\{([^}]+)\}/);
+      expect(focusWrapMatch).not.toBeNull();
+      expect(focusWrapMatch![1]).toContain('background: var(--bg-thread-focus);');
+      expect(focusWrapMatch![1]).not.toContain('var(--accent-soft)');
+
+      const opBadgeMatch = APP_CSS.match(/\.op-badge\s*\{([^}]+)\}/);
+      expect(opBadgeMatch).not.toBeNull();
+      expect(opBadgeMatch![1]).toContain('background: var(--op-badge-bg);');
+      expect(opBadgeMatch![1]).toContain('color: var(--op-badge-fg);');
+      expect(opBadgeMatch![1]).not.toContain('var(--accent-soft)');
     });
 
     it('renders .switch-btn as an outlined pill with --border-control, --text-muted unchecked thumb, and --accent-fg checked thumb', () => {
