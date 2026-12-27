@@ -42,7 +42,7 @@ export interface DiscoverOptions {
 }
 
 export interface FediScrobbleUserPreferences {
-	/** Master toggle. When false, zero FediScrobble requests are made. Default: true */
+	/** Master toggle. When false, zero FediScrobble requests are made. Default: false */
 	enabled: boolean;
 	/** Show post-time listening pills on timeline/thread statuses. Default: true */
 	showOnPosts: boolean;
@@ -52,20 +52,20 @@ export interface FediScrobbleUserPreferences {
 	showOnProfiles: boolean;
 	/** Render remote album cover artwork (when false, falls back to a local icon). Default: true */
 	showArtwork: boolean;
-	/** Only trust Mastodon rel="me" verified metadata fields (ignores bios & unverified fields). Default: false */
+	/** Only trust Mastodon rel="me" verified metadata fields (ignores bios & unverified fields). Default: true */
 	requireVerified: boolean;
-	/** Only query FediScrobble servers for the current user and accounts they follow. Default: false */
+	/** Only query FediScrobble servers for the current user and accounts they follow. Default: true */
 	followingOnly: boolean;
 }
 
 export const DEFAULT_FEDISCROBBLE_PREFERENCES: FediScrobbleUserPreferences = {
-	enabled: true,
+	enabled: false,
 	showOnPosts: true,
 	originalPostsOnly: false,
 	showOnProfiles: true,
 	showArtwork: true,
-	requireVerified: false,
-	followingOnly: false
+	requireVerified: true,
+	followingOnly: true
 };
 
 export interface StatusEligibilityInput {
@@ -107,18 +107,179 @@ const PLAIN_URL_RE = /(https?:\/\/[^\s<"']+)/gi;
 const USER_PATH_RE = /^\/(?:users\/|@)([^/?#]+)\/?$/;
 const MAX_CACHE_ENTRIES = 2000;
 
-function sanitizeHttpUrl(rawUrl: unknown, fallback: string): string {
-	if (typeof rawUrl === 'string' && rawUrl.trim()) {
-		try {
-			const parsed = new URL(rawUrl.trim());
-			if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-				return parsed.href;
-			}
-		} catch {
-			// Fall through to safe fallback
-		}
+const IPV4_DOTTED_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+function isNonPublicIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+	if (
+		!Number.isInteger(a) ||
+		!Number.isInteger(b) ||
+		!Number.isInteger(c) ||
+		!Number.isInteger(d) ||
+		a < 0 ||
+		a > 255 ||
+		b < 0 ||
+		b > 255 ||
+		c < 0 ||
+		c > 255 ||
+		d < 0 ||
+		d > 255
+	) {
+		return true;
 	}
-	return fallback;
+	if (a === 0) return true; // 0.0.0.0/8 (this network / unspecified)
+	if (a === 10) return true; // 10.0.0.0/8 (RFC 1918)
+	if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+	if (a === 127) return true; // 127.0.0.0/8 (loopback)
+	if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local / metadata)
+	if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC 1918)
+	if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC 1918)
+	if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 (benchmarking)
+	if (a >= 224) return true; // 224.0.0.0/4 multicast & 240.0.0.0/4 reserved
+	return false;
+}
+
+function parseIpv6Groups(raw: string): number[] | null {
+	const cleaned = raw.split('%')[0]?.toLowerCase() ?? '';
+	if (!cleaned) return null;
+
+	let working = cleaned;
+	const lastColon = working.lastIndexOf(':');
+	if (lastColon !== -1 && working.slice(lastColon + 1).includes('.')) {
+		const ipv4Part = working.slice(lastColon + 1);
+		const m = ipv4Part.match(IPV4_DOTTED_RE);
+		if (!m) return null;
+		const octets = m.slice(1).map((v) => Number(v));
+		if (octets.some((o) => o < 0 || o > 255)) return null;
+		const hi = ((octets[0] << 8) | octets[1]).toString(16);
+		const lo = ((octets[2] << 8) | octets[3]).toString(16);
+		working = `${working.slice(0, lastColon)}:${hi}:${lo}`;
+	}
+
+	const halves = working.split('::');
+	if (halves.length > 2) return null;
+
+	const parseSide = (part: string): number[] | null => {
+		if (!part) return [];
+		const tokens = part.split(':');
+		const out: number[] = [];
+		for (const tok of tokens) {
+			if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+			out.push(Number.parseInt(tok, 16));
+		}
+		return out;
+	};
+
+	const left = parseSide(halves[0] ?? '');
+	if (!left) return null;
+
+	if (halves.length === 1) {
+		return left.length === 8 ? left : null;
+	}
+
+	const right = parseSide(halves[1] ?? '');
+	if (!right) return null;
+	const missing = 8 - (left.length + right.length);
+	if (missing < 1) return null;
+	return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isNonPublicIpv6(rawIpv6: string): boolean {
+	const groups = parseIpv6Groups(rawIpv6);
+	if (!groups) return true;
+
+	const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+	const firstSixZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+	// Unspecified (::) and loopback (::1)
+	if (firstSixZero && g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+	// Deprecated IPv4-compatible (::/96)
+	if (firstSixZero) return true;
+	// IPv4-mapped (::ffff:0:0/96)
+	if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+		return isNonPublicIpv4Octets((g6 >> 8) & 0xff, g6 & 0xff, (g7 >> 8) & 0xff, g7 & 0xff);
+	}
+	// NAT64 well-known / local-use prefixes (64:ff9b::/96 and 64:ff9b:1::/48)
+	if (g0 === 0x0064 && g1 === 0xff9b && (g2 === 0 || g2 === 1)) {
+		return isNonPublicIpv4Octets((g6 >> 8) & 0xff, g6 & 0xff, (g7 >> 8) & 0xff, g7 & 0xff);
+	}
+	// Unique Local Address (fc00::/7)
+	if ((g0 & 0xfe00) === 0xfc00) return true;
+	// Link-local (fe80::/10)
+	if ((g0 & 0xffc0) === 0xfe80) return true;
+	// Deprecated site-local (fec0::/10)
+	if ((g0 & 0xffc0) === 0xfec0) return true;
+	// Multicast (ff00::/8)
+	if ((g0 & 0xff00) === 0xff00) return true;
+	// Discard-Only (100::/64)
+	if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
+	return false;
+}
+
+function isNonPublicHostname(rawHostname: string): boolean {
+	const hostname = rawHostname.trim().toLowerCase().replace(/\.+$/, '');
+	if (!hostname) return true;
+
+	// IPv6 literal (URL.hostname wraps IPv6 in brackets)
+	if (hostname.startsWith('[') && hostname.endsWith(']')) {
+		return isNonPublicIpv6(hostname.slice(1, -1));
+	}
+	if (hostname.includes(':')) {
+		return isNonPublicIpv6(hostname);
+	}
+
+	// IPv4 literal (new URL() normalizes decimal/octal/hex/shorthand forms to dotted-quad)
+	const ipv4Match = hostname.match(IPV4_DOTTED_RE);
+	if (ipv4Match) {
+		return isNonPublicIpv4Octets(
+			Number(ipv4Match[1]),
+			Number(ipv4Match[2]),
+			Number(ipv4Match[3]),
+			Number(ipv4Match[4])
+		);
+	}
+
+	// Local / internal / single-label hostnames
+	if (
+		hostname === 'localhost' ||
+		hostname.endsWith('.localhost') ||
+		hostname === 'localhost.localdomain' ||
+		hostname.endsWith('.localhost.localdomain') ||
+		hostname.endsWith('.local') ||
+		hostname.endsWith('.internal') ||
+		hostname.endsWith('.home.arpa') ||
+		!hostname.includes('.')
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Parse and validate a URL, requiring `https:` and a public (non-loopback, non-private,
+ * non-link-local, non-.local/.internal) host. Returns `null` if invalid or disallowed.
+ */
+export function parsePublicHttpsUrl(rawUrl: unknown): URL | null {
+	if (typeof rawUrl !== 'string') return null;
+	const trimmed = rawUrl.trim();
+	if (!trimmed) return null;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== 'https:') return null;
+		if (parsed.username || parsed.password) return null;
+		if (isNonPublicHostname(parsed.hostname)) return null;
+		return parsed;
+	} catch {
+		return null;
+	}
+}
+
+export function isPublicHttpsUrl(rawUrl: unknown): boolean {
+	return parsePublicHttpsUrl(rawUrl) !== null;
+}
+
+function sanitizeHttpUrl(rawUrl: unknown, fallback: string): string {
+	const parsed = parsePublicHttpsUrl(rawUrl);
+	return parsed ? parsed.href : fallback;
 }
 
 function normalizeHostEntry(entry: string): string {
@@ -230,13 +391,8 @@ export function discoverFediScrobbleProfile(
 			const rawUrl = extractUrlFromFieldValue(field.value || '');
 			if (!rawUrl) continue;
 
-			let parsed: URL;
-			try {
-				parsed = new URL(rawUrl);
-			} catch {
-				continue;
-			}
-			if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+			const parsed = parsePublicHttpsUrl(rawUrl);
+			if (!parsed) continue;
 
 			const pathMatch = parsed.pathname.match(USER_PATH_RE);
 			if (!pathMatch?.[1]) continue;
@@ -263,13 +419,8 @@ export function discoverFediScrobbleProfile(
 	// Fallback: check account.note (bio HTML) when rel="me" verification isn't required
 	if (!options.requireVerified && options.note) {
 		for (const candidate of extractBioLinkCandidates(options.note)) {
-			let parsed: URL;
-			try {
-				parsed = new URL(candidate.url);
-			} catch {
-				continue;
-			}
-			if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+			const parsed = parsePublicHttpsUrl(candidate.url);
+			if (!parsed) continue;
 
 			const pathMatch = parsed.pathname.match(USER_PATH_RE);
 			if (!pathMatch?.[1]) continue;
@@ -356,13 +507,18 @@ export class FediScrobbleClient {
 	}
 
 	private async fetchWithTimeout(input: string, init?: RequestInit): Promise<Response> {
+		const requestInit: RequestInit = {
+			...init,
+			credentials: 'omit',
+			referrerPolicy: 'no-referrer'
+		};
 		if (this.timeoutMs <= 0 || typeof AbortController === 'undefined') {
-			return this.fetchImpl(input, init);
+			return this.fetchImpl(input, requestInit);
 		}
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 		try {
-			return await this.fetchImpl(input, { ...init, signal: controller.signal });
+			return await this.fetchImpl(input, { ...requestInit, signal: controller.signal });
 		} finally {
 			clearTimeout(timer);
 		}
@@ -372,7 +528,9 @@ export class FediScrobbleClient {
 	async getNowPlaying(
 		profile: Pick<DiscoveredFediScrobbleProfile, 'origin' | 'handle'>
 	): Promise<ListeningTrack | null> {
-		const origin = profile.origin.replace(/\/+$/, '');
+		const parsedOrigin = parsePublicHttpsUrl(profile.origin);
+		if (!parsedOrigin) return null;
+		const origin = parsedOrigin.origin;
 		const key = `${origin}::${profile.handle}`;
 		const cached = this.nowPlayingCache.get(key);
 		if (cached && cached.expiresAt > Date.now()) {
@@ -404,7 +562,7 @@ export class FediScrobbleClient {
 							track: data.track,
 							artist: data.artist,
 							album: data.album ?? null,
-							cover_url: data.cover_url ?? null,
+							cover_url: data.cover_url ? (parsePublicHttpsUrl(data.cover_url)?.href ?? null) : null,
 							listened_at: null,
 							delta_seconds: 0,
 							url: sanitizeHttpUrl(data.url, fallbackProfileUrl)
@@ -431,7 +589,11 @@ export class FediScrobbleClient {
 		profile: Pick<DiscoveredFediScrobbleProfile, 'origin' | 'handle'>,
 		timestamp: string | Date
 	): Promise<ListeningTrack | null> {
-		const origin = profile.origin.replace(/\/+$/, '');
+		const parsedOrigin = parsePublicHttpsUrl(profile.origin);
+		if (!parsedOrigin) {
+			return Promise.resolve(null);
+		}
+		const origin = parsedOrigin.origin;
 		const ts = timestamp instanceof Date ? timestamp.toISOString() : timestamp.trim();
 		const cacheKey = `${origin}::${profile.handle}::${ts}`;
 		const cached = this.atCache.get(cacheKey);
@@ -462,8 +624,13 @@ export class FediScrobbleClient {
 		timestamps: readonly (string | Date)[]
 	): Promise<Map<string, ListeningTrack | null>> {
 		const out = new Map<string, ListeningTrack | null>();
-		const origin = profile.origin.replace(/\/+$/, '');
 		const normalized = timestamps.map((t) => (t instanceof Date ? t.toISOString() : t.trim()));
+		const parsedOrigin = parsePublicHttpsUrl(profile.origin);
+		if (!parsedOrigin) {
+			for (const ts of normalized) out.set(ts, null);
+			return out;
+		}
+		const origin = parsedOrigin.origin;
 		const missing: string[] = [];
 
 		for (const ts of normalized) {
@@ -513,7 +680,11 @@ export class FediScrobbleClient {
 					const single = (await res.json()) as ListeningTrack;
 					const val =
 						single.matched && single.track && single.artist
-							? { ...single, url: sanitizeHttpUrl(single.url, profileUrl) }
+							? {
+									...single,
+									cover_url: single.cover_url ? (parsePublicHttpsUrl(single.cover_url)?.href ?? null) : null,
+									url: sanitizeHttpUrl(single.url, profileUrl)
+								}
 							: null;
 					this.cacheAt(origin, profile.handle, chunk[0], val);
 					out.set(chunk[0], val);
@@ -527,7 +698,11 @@ export class FediScrobbleClient {
 						const item = batchBody.results?.[ts] ?? null;
 						const val =
 							item && item.matched && item.track && item.artist
-								? { ...item, url: sanitizeHttpUrl(item.url, baseUrl) }
+								? {
+										...item,
+										cover_url: item.cover_url ? (parsePublicHttpsUrl(item.cover_url)?.href ?? null) : null,
+										url: sanitizeHttpUrl(item.url, baseUrl)
+									}
 								: null;
 						this.cacheAt(origin, profile.handle, ts, val);
 						out.set(ts, val);
