@@ -187,7 +187,7 @@ export const ExploreView: React.FC = () => {
         return;
       }
       const normalized = normalizeInstanceHost(rawHost);
-      if (!normalized || !normalized.includes('.')) {
+      if (!normalized) {
         setServerInputError('Enter a valid server domain (e.g. mastodon.social).');
         return;
       }
