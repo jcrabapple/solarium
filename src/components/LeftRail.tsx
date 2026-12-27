@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
+import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
 
@@ -54,7 +55,9 @@ export const LeftRail: React.FC = () => {
   } = useApp();
 
   const railRef = useRef<HTMLElement>(null);
-  useDialogFocusTrap(mobileMenuOpen, railRef);
+  const isCompactViewport = useCompactViewport();
+  const isDrawerDialogActive = mobileMenuOpen && isCompactViewport;
+  useDialogFocusTrap(isDrawerDialogActive, railRef);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [lensOpen, setLensOpen] = useState(false);
@@ -108,8 +111,10 @@ export const LeftRail: React.FC = () => {
       <aside
         ref={railRef}
         className={`left-rail ${mobileMenuOpen ? 'is-mobile-open' : ''}`}
+        role={isDrawerDialogActive ? 'dialog' : undefined}
+        aria-modal={isDrawerDialogActive ? 'true' : undefined}
         aria-label="Primary navigation and timeline controls"
-        tabIndex={mobileMenuOpen ? -1 : undefined}
+        tabIndex={isDrawerDialogActive ? -1 : undefined}
       >
         <div className="brand-row">
           <button

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef } from 'react';
 import { Bell, Compass, FileText, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import {
   AppProvider,
@@ -17,6 +17,8 @@ import { TimelineView } from './components/TimelineView';
 import { formatDocumentTitle, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
+import { useCompactViewport } from './utils/useCompactViewport';
+import { capturePendingDialogTrigger } from './utils/useDialogFocusTrap';
 
 const AuthScreen = lazy(() =>
   import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen })),
@@ -351,9 +353,110 @@ const FeedbackAnnouncer: React.FC = () => {
   );
 };
 
+function setElementInert(el: HTMLElement | null, inert: boolean): void {
+  if (!el) return;
+  el.inert = inert;
+  if (inert) {
+    el.setAttribute('inert', '');
+  } else {
+    el.removeAttribute('inert');
+  }
+}
+
+interface OverlayInertControllerProps {
+  skipLinkRef: React.RefObject<HTMLAnchorElement | null>;
+  appShellRef: React.RefObject<HTMLDivElement | null>;
+  mainRef: React.RefObject<HTMLElement | null>;
+  mobileNavRef: React.RefObject<HTMLElement | null>;
+  overlayModalsRef: React.RefObject<HTMLDivElement | null>;
+}
+
+const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
+  skipLinkRef,
+  appShellRef,
+  mainRef,
+  mobileNavRef,
+  overlayModalsRef,
+}) => {
+  const {
+    inspector,
+    composer,
+    lightbox,
+    shortcutsOpen,
+    authModalOpen,
+    mobileMenuOpen,
+    mobileSearchOpen,
+    reportTarget,
+    editProfileOpen,
+    scheduledModalOpen,
+    confirmDialog,
+    draftsModalOpen,
+  } = useAppOverlays();
+  const isCompactViewport = useCompactViewport();
+
+  const hasConfirmDialog = Boolean(confirmDialog);
+  const hasOverlayModal =
+    composer.open ||
+    editProfileOpen ||
+    Boolean(reportTarget) ||
+    scheduledModalOpen ||
+    draftsModalOpen ||
+    Boolean(lightbox) ||
+    shortcutsOpen ||
+    authModalOpen;
+  const hasModal = hasOverlayModal || hasConfirmDialog;
+  const leftDrawerActive = !hasModal && mobileMenuOpen && isCompactViewport;
+  const rightDrawerActive = !hasModal && !leftDrawerActive && (Boolean(inspector) || mobileSearchOpen) && isCompactViewport;
+
+  useLayoutEffect(() => {
+    const appShell = appShellRef.current;
+    const leftRail = appShell?.querySelector<HTMLElement>(':scope > .left-rail') ?? null;
+    const rightRail = appShell?.querySelector<HTMLElement>(':scope > .right-rail') ?? null;
+
+    if (hasModal || leftDrawerActive || rightDrawerActive) {
+      capturePendingDialogTrigger(document.activeElement);
+    }
+
+    setElementInert(skipLinkRef.current, hasModal || leftDrawerActive || rightDrawerActive);
+    setElementInert(appShell, hasModal);
+    setElementInert(leftRail, !hasModal && rightDrawerActive);
+    setElementInert(mainRef.current, !hasModal && (leftDrawerActive || rightDrawerActive));
+    setElementInert(rightRail, !hasModal && leftDrawerActive);
+    setElementInert(mobileNavRef.current, hasModal || leftDrawerActive || rightDrawerActive);
+    setElementInert(overlayModalsRef.current, hasConfirmDialog);
+
+    return () => {
+      setElementInert(skipLinkRef.current, false);
+      setElementInert(appShell, false);
+      setElementInert(leftRail, false);
+      setElementInert(mainRef.current, false);
+      setElementInert(rightRail, false);
+      setElementInert(mobileNavRef.current, false);
+      setElementInert(overlayModalsRef.current, false);
+    };
+  }, [
+    skipLinkRef,
+    appShellRef,
+    mainRef,
+    mobileNavRef,
+    overlayModalsRef,
+    hasModal,
+    hasConfirmDialog,
+    leftDrawerActive,
+    rightDrawerActive,
+  ]);
+
+  return null;
+};
+
 const SolariumWorkspace: React.FC = () => {
   const { activeSession, client, lists, route, prefs } = useAppCore();
   const { navigate, openComposer, setDraftsModalOpen } = useAppActions();
+  const skipLinkRef = useRef<HTMLAnchorElement>(null);
+  const appShellRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const overlayModalsRef = useRef<HTMLDivElement>(null);
 
   useChromeScrollOffsets({
     active: Boolean(activeSession && client),
@@ -424,14 +527,22 @@ const SolariumWorkspace: React.FC = () => {
 
   return (
     <>
-      <a href="#main-timeline" className="skip-link">
+      <OverlayInertController
+        skipLinkRef={skipLinkRef}
+        appShellRef={appShellRef}
+        mainRef={mainRef}
+        mobileNavRef={mobileNavRef}
+        overlayModalsRef={overlayModalsRef}
+      />
+
+      <a ref={skipLinkRef} href="#main-timeline" className="skip-link">
         Skip to main timeline
       </a>
 
-      <div className="app-shell">
+      <div ref={appShellRef} className="app-shell">
         <LeftRail />
 
-        <main id="main-timeline" className="center-column" tabIndex={-1}>
+        <main ref={mainRef} id="main-timeline" className="center-column" tabIndex={-1}>
           {/* Mobile & Tablet Top Bar */}
           <div className="mobile-topbar">
             <MobileMenuButton />
@@ -458,7 +569,7 @@ const SolariumWorkspace: React.FC = () => {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="mobile-nav" aria-label="Mobile navigation">
+      <nav ref={mobileNavRef} className="mobile-nav" aria-label="Mobile navigation">
         <button
           type="button"
           aria-current={route.view === 'home' || route.view === 'local' ? 'page' : undefined}
@@ -530,7 +641,9 @@ const SolariumWorkspace: React.FC = () => {
         )}
       </nav>
 
-      <OverlayModalsHost />
+      <div ref={overlayModalsRef} className="overlay-modals-host">
+        <OverlayModalsHost />
+      </div>
     </>
   );
 };
