@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseNextMaxId } from '../api/client';
 import { DemoMastodonClient } from '../api/mockClient';
-import { countMastodonCharacters, replaceCustomEmojis, safeHostname } from '../utils/html';
+import { countMastodonCharacters, replaceCustomEmojis, safeHostname, sanitizeRichHtml } from '../utils/html';
 import { pathToRoute, routeToPath } from '../utils/routing';
 
 describe('Code review utility & API fixes', () => {
@@ -19,6 +19,130 @@ describe('Code review utility & API fixes', () => {
     expect(out).toContain('href="https://example.com/:art:/gallery"');
     expect(out).toContain('title=":art:"');
     expect(out).toContain('my <img src="https://cdn.example/art.png"');
+  });
+
+  it('sanitizeRichHtml blocks attribute breakout when attributes contain > and :shortcode:', () => {
+    const inputHtml = '<a href="https://example.invalid" title="a>:e:">link</a>';
+    const inputEmojis = [
+      {
+        shortcode: 'e',
+        url: 'https://example.invalid/e.png data-marker=injected y',
+        static_url: 'https://example.invalid/e.png',
+        visible_in_picker: true,
+      },
+    ];
+    const safeHtml = sanitizeRichHtml(inputHtml, inputEmojis);
+    const container = document.createElement('div');
+    container.innerHTML = safeHtml;
+
+    const anchor = container.querySelector('a');
+    expect(anchor).not.toBeNull();
+    expect(anchor?.hasAttribute('data-marker')).toBe(false);
+    expect(anchor?.getAttribute('title')).toBe('a>:e:');
+    expect(anchor?.textContent).toBe('link');
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('sanitizeRichHtml and replaceCustomEmojis safely encode spaces in http(s) emoji URLs without injecting attributes', () => {
+    const emojis = [
+      {
+        shortcode: 'e',
+        url: 'https://example.invalid/e.png data-marker=injected y',
+        static_url: 'https://example.invalid/e.png',
+        visible_in_picker: true,
+      },
+    ];
+    const safeHtml = sanitizeRichHtml('<p>Hello :e: world</p>', emojis);
+    const container = document.createElement('div');
+    container.innerHTML = safeHtml;
+
+    const img = container.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute('src')).toBe('https://example.invalid/e.png%20data-marker=injected%20y');
+    expect(img?.hasAttribute('data-marker')).toBe(false);
+    expect(img?.getAttribute('alt')).toBe(':e:');
+    expect(img?.getAttribute('loading')).toBe('lazy');
+
+    const directOut = replaceCustomEmojis('<a href="https://example.invalid" title="a>:e:">hi :e:</a>', emojis);
+    const directContainer = document.createElement('div');
+    directContainer.innerHTML = directOut;
+    const directAnchor = directContainer.querySelector('a');
+    expect(directAnchor?.hasAttribute('data-marker')).toBe(false);
+    expect(directAnchor?.getAttribute('title')).toBe('a>:e:');
+    const directImg = directContainer.querySelector('img');
+    expect(directImg?.getAttribute('src')).toBe('https://example.invalid/e.png%20data-marker=injected%20y');
+    expect(directImg?.hasAttribute('data-marker')).toBe(false);
+  });
+
+  it('rejects non-http(s) and malformed emoji URLs and leaves original :shortcode: text intact', () => {
+    const emojis = [
+      {
+        shortcode: 'js',
+        url: 'javascript:alert(1)',
+        static_url: 'javascript:alert(1)',
+        visible_in_picker: true,
+      },
+      {
+        shortcode: 'data',
+        url: 'data:image/svg+xml,<svg onload=alert(1)>',
+        static_url: 'data:image/svg+xml,<svg>',
+        visible_in_picker: true,
+      },
+      {
+        shortcode: 'rel',
+        url: '/relative/emoji.png',
+        static_url: '/relative/emoji.png',
+        visible_in_picker: true,
+      },
+    ];
+
+    const html = '<p>Try :js: and :data: and :rel:</p>';
+    const sanitized = sanitizeRichHtml(html, emojis);
+    const replaced = replaceCustomEmojis(html, emojis);
+
+    for (const output of [sanitized, replaced]) {
+      const container = document.createElement('div');
+      container.innerHTML = output;
+      expect(container.querySelector('img')).toBeNull();
+      expect(container.textContent).toBe('Try :js: and :data: and :rel:');
+    }
+  });
+
+  it('replaces valid :shortcode: tokens in text nodes while leaving alt/title/href attributes untouched', () => {
+    const emojis = [
+      {
+        shortcode: 'sun',
+        url: 'https://cdn.example/sun.png',
+        static_url: 'https://cdn.example/sun.png',
+        visible_in_picker: true,
+      },
+      {
+        shortcode: 'moon',
+        url: 'http://cdn.example/moon.png',
+        static_url: 'http://cdn.example/moon.png',
+        visible_in_picker: true,
+      },
+    ];
+    const html =
+      '<p><a href="https://example.com/:sun:" title=":sun: &gt; :moon:">Sky :sun: &amp; :moon:</a><img src="https://cdn.example/base.png" alt=":sun:"></p>';
+    const safeHtml = sanitizeRichHtml(html, emojis);
+    const container = document.createElement('div');
+    container.innerHTML = safeHtml;
+
+    const anchor = container.querySelector('a');
+    expect(anchor?.getAttribute('href')).toBe('https://example.com/:sun:');
+    expect(anchor?.getAttribute('title')).toBe(':sun: > :moon:');
+
+    const imgs = container.querySelectorAll('img');
+    expect(imgs).toHaveLength(3);
+    expect(imgs[0]?.getAttribute('src')).toBe('https://cdn.example/sun.png');
+    expect(imgs[0]?.getAttribute('alt')).toBe(':sun:');
+    expect(imgs[0]?.getAttribute('class')).toBe('custom-emoji');
+    expect(imgs[0]?.getAttribute('loading')).toBe('lazy');
+    expect(imgs[1]?.getAttribute('src')).toBe('http://cdn.example/moon.png');
+    expect(imgs[1]?.getAttribute('alt')).toBe(':moon:');
+    expect(imgs[2]?.getAttribute('src')).toBe('https://cdn.example/base.png');
+    expect(imgs[2]?.getAttribute('alt')).toBe(':sun:');
   });
 
   it('countMastodonCharacters counts URLs as reservedPerUrl (23) and strips remote mention domains', () => {
