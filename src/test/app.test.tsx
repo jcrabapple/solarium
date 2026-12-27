@@ -36,9 +36,9 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('switch', { name: /Boosts carousel/i })).toBeInTheDocument();
     await user.click(lensToggle);
 
-    // Open a post in the Right-Rail Contextual Thread Inspector by clicking the post card
+    // Open a post in the Right-Rail Contextual Thread Inspector via the card's primary action button
     const firstPost = screen.getAllByRole('article')[0];
-    await user.click(firstPost);
+    await user.click(within(firstPost).getByRole('button', { name: /^Open thread by/i }));
     await waitFor(() => {
       expect(screen.getByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
     });

@@ -539,30 +539,28 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     openInspector({ kind: 'thread', statusId: localStatus.id });
   };
 
+  const authorLabel = localStatus.account.display_name || localStatus.account.username;
+
   return (
     <article
-      className={`status-card ${compact ? 'is-compact' : ''} ${selected ? 'is-selected' : ''}`}
-      tabIndex={0}
-      onClick={openThread}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          openThread();
-        }
-      }}
-      style={{ cursor: 'pointer' }}
+      className={`status-card stretched-card ${compact ? 'is-compact' : ''} ${selected ? 'is-selected' : ''}`.trim()}
     >
+      <button
+        type="button"
+        className="stretched-card-trigger"
+        aria-label={`Open thread by ${authorLabel} (@${localStatus.account.acct})`}
+        onClick={() => void openThread()}
+      />
       {topicTags && topicTags.length > 0 && (
         <div
           className="topic-reason-row"
           aria-label={`Matched topics: ${topicTags.map((t) => `#${t}`).join(', ')}`}
-          onClick={(e) => e.stopPropagation()}
         >
           {topicTags.map((tag) => (
             <button
               key={tag}
               type="button"
-              className="topic-reason-pill"
+              className="topic-reason-pill stretched-card-interactive"
               onClick={() => navigate({ view: 'tag', tag })}
               title={`View #${tag} timeline`}
             >
@@ -597,12 +595,12 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       )}
 
       {replyingTo && (
-        <div className="status-context-row thread-parent-row" onClick={(e) => e.stopPropagation()}>
+        <div className="status-context-row thread-parent-row">
           <CornerDownRight size={13} aria-hidden="true" />
           {replyingTo.onJump ? (
             <button
               type="button"
-              className="thread-parent-chip"
+              className="thread-parent-chip stretched-card-interactive"
               onClick={replyingTo.onJump}
               title="Jump to parent post"
             >
@@ -660,6 +658,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
           <div className="status-header">
             <button
               type="button"
+              className="stretched-card-interactive"
               onClick={(e) => void openAuthorProfile(e)}
               aria-label={`View profile of ${localStatus.account.display_name || localStatus.account.username}`}
               style={{ padding: 0, flexShrink: 0 }}
@@ -675,7 +674,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               <div className="status-author-line">
                 <button
                   type="button"
-                  className="status-author-btn"
+                  className="status-author-btn stretched-card-interactive"
                   onClick={(e) => void openAuthorProfile(e)}
                 >
                   <AccountName
@@ -686,12 +685,12 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 {isOp && <span className="op-badge">OP</span>}
                 <span className="status-handle">@{localStatus.account.acct}</span>
 
-                <span className="status-time" title={formatFullDate(localStatus.created_at)} onClick={(e) => e.stopPropagation()}>
+                <span className="status-time" title={formatFullDate(localStatus.created_at)}>
                   <VisibilityIcon size={12} aria-label={`Visibility: ${localStatus.visibility}`} />
                   {localStatus.edited_at && (
                     <button
                       type="button"
-                      className="btn-ghost status-edited-btn"
+                      className="btn-ghost status-edited-btn stretched-card-interactive"
                       title="View edit history"
                       onClick={() => openInspector({ kind: 'history', statusId: localStatus.id })}
                     >
@@ -704,7 +703,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                       href={localStatus.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="status-time-link"
+                      className="status-time-link stretched-card-interactive"
                       title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
                     >
                       <time dateTime={localStatus.created_at}>
@@ -721,7 +720,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                     <button
                       ref={menuButtonRef}
                       type="button"
-                      className="status-menu-btn"
+                      className="status-menu-btn stretched-card-interactive"
                       aria-label="More post actions"
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
@@ -898,10 +897,10 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 />
 
                 {showInlineTranslate && (
-                  <div className="translate-trigger-row" onClick={(e) => e.stopPropagation()}>
+                  <div className="translate-trigger-row">
                     <button
                       type="button"
-                      className="translate-trigger-btn"
+                      className="translate-trigger-btn stretched-card-interactive"
                       disabled={translating}
                       onClick={(e) => void handleTranslate(e)}
                     >
@@ -1025,7 +1024,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               </>
             )}
 
-            <div className="status-actions" onClick={(e) => e.stopPropagation()}>
+            <div className="status-actions">
               <StatusActionButton
                 label="Reply"
                 count={localStatus.replies_count}

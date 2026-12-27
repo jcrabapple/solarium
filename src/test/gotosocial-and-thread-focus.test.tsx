@@ -528,7 +528,7 @@ describe('GoToSocial Explore compatibility & remote Explore server switcher', ()
     expect(loadExploreSource('oauth:social.hildebrind.space:me')).toBe('mastodon.social');
 
     // Clicking the remote trending post resolves it on the user's GoToSocial server before opening Thread Inspector
-    await user.click(screen.getByText('Trending from mastodon.social'));
+    await user.click(screen.getByRole('button', { name: /^Open thread by/i }));
     await waitFor(() => {
       expect(resolveStatus).toHaveBeenCalledWith('https://mastodon.social/@pat/rem-post-1');
       expect(openInspector).toHaveBeenCalledWith({ kind: 'thread', statusId: 'gts-local-99' });

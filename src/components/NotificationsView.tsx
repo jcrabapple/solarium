@@ -543,25 +543,30 @@ export const NotificationsView: React.FC = () => {
                 else if (firstActor) openInspector({ kind: 'profile', accountId: firstActor.id });
               };
 
+              const actorName = firstActor ? firstActor.display_name || firstActor.username : 'Someone';
+              const summaryText =
+                grp.type === 'poll'
+                  ? verb.charAt(0).toUpperCase() + verb.slice(1)
+                  : `${actorName}${others > 0 ? ` and ${others} other${others > 1 ? 's' : ''}` : ''} ${verb}`;
+              const openTargetLabel = status
+                ? `${summaryText} — open thread`
+                : col
+                  ? `${summaryText} — open collection`
+                  : `${summaryText} — view profile`;
+
               return (
                 <div
                   key={grp.group_key}
-                  className="notif-row"
-                  role={clickable ? 'button' : undefined}
-                  tabIndex={clickable ? 0 : undefined}
-                  style={{ cursor: clickable ? 'pointer' : 'default' }}
-                  onClick={clickable ? openTarget : undefined}
-                  onKeyDown={
-                    clickable
-                      ? (e) => {
-                          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                            e.preventDefault();
-                            openTarget();
-                          }
-                        }
-                      : undefined
-                  }
+                  className={`notif-row ${clickable ? 'stretched-card' : ''}`.trim()}
                 >
+                  {clickable && (
+                    <button
+                      type="button"
+                      className="stretched-card-trigger"
+                      aria-label={openTargetLabel}
+                      onClick={openTarget}
+                    />
+                  )}
                   <div style={{ paddingTop: 2, color: 'var(--accent-text)' }}>
                     <Icon size={18} aria-hidden="true" />
                   </div>
@@ -602,13 +607,10 @@ export const NotificationsView: React.FC = () => {
                     {grp.type === 'follow_request' &&
                       firstActor &&
                       followRequests.some((r) => r.id === firstActor.id) && (
-                        <div
-                          style={{ display: 'flex', gap: 6, marginTop: 8 }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
+                        <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                           <button
                             type="button"
-                            className="btn btn-primary btn-sm"
+                            className="btn btn-primary btn-sm stretched-card-interactive"
                             onClick={() => void handleAuthorizeFollow(firstActor)}
                           >
                             <Check size={13} aria-hidden="true" />
@@ -616,7 +618,7 @@ export const NotificationsView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-sm"
+                            className="btn btn-sm stretched-card-interactive"
                             onClick={() => void handleRejectFollow(firstActor)}
                           >
                             <X size={13} aria-hidden="true" />
