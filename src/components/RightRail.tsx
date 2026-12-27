@@ -17,12 +17,13 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import type { IMastodonClient } from '../api/client';
+import { normalizeInstanceHost, RestMastodonClient, type IMastodonClient } from '../api/client';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
+import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
 import { countMastodonCharacters, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
@@ -97,10 +98,26 @@ export const RightRail: React.FC = () => {
   const [links, setLinks] = useState<TrendLink[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingOpen, setTrendingOpen] = useState<boolean>(() => prefs.pinTrending);
-  const trendingCacheRef = useRef<WeakMap<IMastodonClient, { tags: Tag[]; links: TrendLink[] }>>(
-    new WeakMap(),
-  );
+  const homeHost = client ? normalizeInstanceHost(client.instance) : '';
+  const exploreScopeId = activeSessionId ?? (homeHost || null);
+  const [exploreSourceHost, setExploreSourceHost] = useState<string | null>(() => {
+    const saved = loadExploreSource(exploreScopeId);
+    return saved && saved !== homeHost ? saved : null;
+  });
+  const trendingCacheRef = useRef<
+    WeakMap<IMastodonClient, Map<string, { tags: Tag[]; links: TrendLink[] }>>
+  >(new WeakMap());
   const [drawerViewportBox, setDrawerViewportBox] = useState<{ top: number; height: number } | null>(null);
+
+  useEffect(() => {
+    const syncExploreSource = () => {
+      const saved = loadExploreSource(exploreScopeId);
+      setExploreSourceHost(saved && saved !== homeHost ? saved : null);
+    };
+    syncExploreSource();
+    window.addEventListener(EXPLORE_SOURCE_EVENT, syncExploreSource);
+    return () => window.removeEventListener(EXPLORE_SOURCE_EVENT, syncExploreSource);
+  }, [exploreScopeId, homeHost]);
 
   useEffect(() => {
     if (prefs.pinTrending) {
@@ -128,7 +145,9 @@ export const RightRail: React.FC = () => {
       setTrendingLoading(false);
       return;
     }
-    const cached = trendingCacheRef.current.get(client);
+    const cacheKey = exploreSourceHost ?? '__home__';
+    const clientCache = trendingCacheRef.current.get(client);
+    const cached = clientCache?.get(cacheKey);
     if (cached) {
       setTags(cached.tags);
       setLinks(cached.links);
@@ -143,12 +162,18 @@ export const RightRail: React.FC = () => {
     }
     let cancelled = false;
     setTrendingLoading(true);
-    void Promise.allSettled([client.getTrendingTags(), client.getTrendingLinks()]).then(
+    const trendingClient = exploreSourceHost ? new RestMastodonClient(exploreSourceHost, null) : client;
+    void Promise.allSettled([trendingClient.getTrendingTags(), trendingClient.getTrendingLinks()]).then(
       ([tagsRes, linksRes]) => {
         if (cancelled) return;
         const nextTags = tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : [];
         const nextLinks = linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : [];
-        trendingCacheRef.current.set(client, { tags: nextTags, links: nextLinks });
+        let map = trendingCacheRef.current.get(client);
+        if (!map) {
+          map = new Map();
+          trendingCacheRef.current.set(client, map);
+        }
+        map.set(cacheKey, { tags: nextTags, links: nextLinks });
         setTags(nextTags);
         setLinks(nextLinks);
         setTrendingLoading(false);
@@ -157,7 +182,7 @@ export const RightRail: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [client, trendingOpen]);
+  }, [client, trendingOpen, exploreSourceHost]);
 
   useEffect(() => {
     setRecentQueries(loadRecentSearches(activeSessionId));
@@ -684,8 +709,19 @@ export const RightRail: React.FC = () => {
                   {trendingLoading && tags.length === 0 && links.length === 0 ? (
                     <CardSkeleton count={4} variant="compact" lines={1} label="Loading trending" />
                   ) : tags.length === 0 && links.length === 0 ? (
-                    <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      No trending topics right now.
+                    <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+                      <span>No trending topics right now.</span>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        style={{ padding: '2px 0', color: 'var(--accent-text)', fontWeight: 600 }}
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          navigate({ view: 'explore' });
+                        }}
+                      >
+                        Explore another server
+                      </button>
                     </div>
                   ) : null}
                   {tags.map((t) => (

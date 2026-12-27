@@ -1,5 +1,12 @@
 import type { InstanceV2, MastodonCapabilities } from './types';
 
+export function isGoToSocialInstance(instance?: InstanceV2 | null): boolean {
+  if (!instance) return false;
+  const source = instance.source_url?.toLowerCase() ?? '';
+  const version = instance.version?.toLowerCase() ?? '';
+  return source.includes('gotosocial') || version.includes('gotosocial');
+}
+
 function inferApiVersionFromSemver(version?: string): number {
   if (!version) return 1;
   const match = version.match(/(\d+)\.(\d+)/);

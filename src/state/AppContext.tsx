@@ -11,6 +11,7 @@ import {
 import { detectCapabilities } from '../api/capabilities';
 import { pathToRoute, routeToPath } from '../utils/routing';
 import { clearRecentSearches } from '../utils/recentSearches';
+import { saveExploreSource } from '../utils/exploreSource';
 import {
   countDrafts,
   deleteDraftsForSession,
@@ -98,7 +99,13 @@ export type RouteState =
 export type ReactionsTab = 'reblogs' | 'favourites';
 
 export type InspectorTarget =
-  | { kind: 'thread'; statusId: string; focusReply?: boolean; replyFocusNonce?: number }
+  | {
+      kind: 'thread';
+      statusId: string;
+      focusReply?: boolean;
+      replyFocusNonce?: number;
+      focusNonce?: number;
+    }
   | { kind: 'profile'; accountId: string }
   | { kind: 'history'; statusId: string }
   | { kind: 'reactions'; statusId: string; tab?: ReactionsTab }
@@ -1127,6 +1134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
@@ -1260,6 +1268,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (sameTarget) {
         if (target.kind === 'thread' && target.focusReply) {
           return [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
+        }
+        if (top.kind === 'thread' && target.kind === 'thread') {
+          return [
+            ...prev.slice(0, -1),
+            { ...target, focusReply: false, focusNonce: ++replyFocusSeqRef.current },
+          ];
         }
         if (top.kind === 'reactions' && target.kind === 'reactions') {
           const prevTab = top.tab ?? 'reblogs';

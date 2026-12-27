@@ -538,7 +538,7 @@ export const NotificationsView: React.FC = () => {
               const clickable = Boolean(status || col || firstActor);
 
               const openTarget = () => {
-                if (status) openInspector({ kind: 'thread', statusId: status.id });
+                if (status) openInspector({ kind: 'thread', statusId: (status.reblog ?? status).id });
                 else if (col) openInspector({ kind: 'collection', collectionId: col.id });
                 else if (firstActor) openInspector({ kind: 'profile', accountId: firstActor.id });
               };

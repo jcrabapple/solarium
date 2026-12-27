@@ -190,6 +190,10 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     skipLocalSync = false,
   ): Promise<Status | null> => {
     if (!remoteOrigin || !onResolveRemote) return sourceStatus;
+    if (!client?.isAuthenticated) {
+      announce(`Sign in to interact with or inspect posts from ${remoteOrigin}`);
+      return null;
+    }
     const resolved = await onResolveRemote(sourceStatus);
     if (!resolved) {
       announce(`Could not import post from ${remoteOrigin} — try opening the original link`);
@@ -201,7 +205,11 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
   const openAuthorProfile = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (remoteOrigin && client?.isAuthenticated) {
+    if (remoteOrigin) {
+      if (!client?.isAuthenticated) {
+        announce(`Sign in to view profiles from ${remoteOrigin}`);
+        return;
+      }
       const resolved = await client.resolveAccount(localStatus.account.url || localStatus.account.acct);
       if (resolved) {
         openInspector({ kind: 'profile', accountId: resolved.id });

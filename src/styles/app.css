@@ -4371,6 +4371,81 @@ button {
   margin-top: 14px;
 }
 
+/* Explore server switcher & unsupported-trends onboarding */
+.explore-server-bar {
+  padding: 12px 20px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.explore-server-bar-title {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.explore-fallback-card {
+  margin: 20px;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.explore-fallback-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.explore-fallback-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.explore-fallback-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.explore-server-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.explore-server-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explore-server-chip {
+  font-weight: 600;
+}
+
+.explore-server-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.explore-server-form .input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-block {
     animation: none;

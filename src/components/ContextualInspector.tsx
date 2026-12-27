@@ -172,6 +172,7 @@ export const ContextualInspector: React.FC = () => {
   const [colBusy, setColBusy] = useState(false);
 
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const ancestorsRef = useRef<HTMLDivElement | null>(null);
   const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
@@ -180,6 +181,7 @@ export const ContextualInspector: React.FC = () => {
   const threadCtxRef = useRef<StatusContext>(threadCtx);
   threadCtxRef.current = threadCtx;
   const lastHandledFocusNonceRef = useRef<number | null>(null);
+  const lastFocusedThreadKeyRef = useRef<string | null>(null);
   const prefilledReplyTargetIdRef = useRef<string | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
@@ -199,6 +201,7 @@ export const ContextualInspector: React.FC = () => {
   inspectorTargetIdRef.current = inspectorTargetId;
   const threadFocusReply = inspector?.kind === 'thread' ? Boolean(inspector.focusReply) : false;
   const threadFocusNonce = inspector?.kind === 'thread' ? (inspector.replyFocusNonce ?? 0) : 0;
+  const threadOpenNonce = inspector?.kind === 'thread' ? (inspector.focusNonce ?? 0) : 0;
 
   const fetchReactionRelationships = useCallback(
     async (accounts: Account[]): Promise<Record<string, Relationship>> => {
@@ -292,6 +295,17 @@ export const ContextualInspector: React.FC = () => {
     },
   });
 
+  const scrollInspectorToTop = useCallback(() => {
+    const body = inspectorBodyRef.current;
+    if (body) {
+      body.scrollTop = 0;
+    }
+    const rail = body?.closest('.right-rail') as HTMLElement | null;
+    if (rail) {
+      rail.scrollTop = 0;
+    }
+  }, []);
+
   const scrollInspectorToBottom = useCallback(() => {
     const body = inspectorBodyRef.current;
     if (body) {
@@ -302,6 +316,41 @@ export const ContextualInspector: React.FC = () => {
       rail.scrollTop = rail.scrollHeight;
     }
   }, []);
+
+  const scrollElementInInspector = useCallback(
+    (
+      el: HTMLElement,
+      opts: { block?: 'start' | 'center'; smooth?: boolean; topOffset?: number } = {},
+    ): boolean => {
+      const { block = 'start', smooth = false, topOffset = 24 } = opts;
+      const body = inspectorBodyRef.current;
+      const rail = body?.closest('.right-rail') as HTMLElement | null;
+      const containers: HTMLElement[] = [];
+      if (body) containers.push(body);
+      if (rail && rail !== body) containers.push(rail);
+
+      let scrolled = false;
+      for (const container of containers) {
+        if (container.scrollHeight <= container.clientHeight + 1) continue;
+        const elRect = el.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const deltaTop = elRect.top - containerRect.top;
+        const desiredOffset =
+          block === 'center'
+            ? Math.max(topOffset, (container.clientHeight - elRect.height) / 2)
+            : topOffset;
+        const nextTop = Math.max(0, container.scrollTop + deltaTop - desiredOffset);
+        if (smooth && typeof container.scrollTo === 'function') {
+          container.scrollTo({ top: nextTop, behavior: 'smooth' });
+        } else {
+          container.scrollTop = nextTop;
+        }
+        scrolled = true;
+      }
+      return scrolled;
+    },
+    [],
+  );
 
   const {
     busy: profileRelationshipBusy,
@@ -415,7 +464,9 @@ export const ContextualInspector: React.FC = () => {
         setReplyTarget(null);
         setReplyTextProgrammatically('');
         lastHandledFocusNonceRef.current = null;
+        lastFocusedThreadKeyRef.current = null;
         prefilledReplyTargetIdRef.current = null;
+        scrollInspectorToTop();
       },
     },
   );
@@ -676,14 +727,103 @@ export const ContextualInspector: React.FC = () => {
     else nodeRefs.current.delete(id);
   }, []);
 
-  const jumpToPost = useCallback((targetId: string) => {
-    const el = nodeRefs.current.get(targetId);
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setFlashedId(targetId);
-    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-    flashTimerRef.current = window.setTimeout(() => setFlashedId(null), 1600);
-  }, []);
+  // Scroll directly to the focused post when opening a thread with ancestors (e.g., from Notifications)
+  useEffect(() => {
+    if (
+      inspectorKind !== 'thread' ||
+      threadFocusReply ||
+      loading ||
+      !threadStatus ||
+      threadStatus.id !== inspectorTargetId ||
+      threadViewMode !== 'tree'
+    ) {
+      return;
+    }
+    const focusKey = `${threadStatus.id}:${threadOpenNonce}`;
+    if (lastFocusedThreadKeyRef.current === focusKey) return;
+    lastFocusedThreadKeyRef.current = focusKey;
+
+    if (threadCtx.ancestors.length === 0) {
+      scrollInspectorToTop();
+      return;
+    }
+
+    const alignFocusedPost = () => {
+      const focusedEl = nodeRefs.current.get(threadStatus.id);
+      if (!focusedEl) return;
+      scrollElementInInspector(focusedEl, { block: 'start', smooth: false, topOffset: 24 });
+    };
+
+    const rafId = window.requestAnimationFrame(alignFocusedPost);
+
+    // Keep the focused post aligned if ancestor media finishes loading shortly after mount,
+    // stopping immediately once the user starts scrolling or interacting.
+    let userInteracted = false;
+    let observer: ResizeObserver | null = null;
+    const stopObserving = () => {
+      userInteracted = true;
+      observer?.disconnect();
+    };
+
+    const bodyEl = inspectorBodyRef.current;
+    const railEl = bodyEl?.closest('.right-rail') as HTMLElement | null;
+    const scrollTargets = [bodyEl, railEl].filter((x): x is HTMLElement => Boolean(x));
+    for (const target of scrollTargets) {
+      target.addEventListener('wheel', stopObserving, { passive: true, once: true });
+      target.addEventListener('touchstart', stopObserving, { passive: true, once: true });
+      target.addEventListener('pointerdown', stopObserving, { passive: true, once: true });
+    }
+
+    const ancestorsEl = ancestorsRef.current;
+    if (ancestorsEl && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        if (!userInteracted) alignFocusedPost();
+      });
+      observer.observe(ancestorsEl);
+    }
+
+    const disconnectTimer = window.setTimeout(() => {
+      observer?.disconnect();
+    }, 1500);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(disconnectTimer);
+      observer?.disconnect();
+      for (const target of scrollTargets) {
+        target.removeEventListener('wheel', stopObserving);
+        target.removeEventListener('touchstart', stopObserving);
+        target.removeEventListener('pointerdown', stopObserving);
+      }
+    };
+  }, [
+    inspectorKind,
+    inspectorTargetId,
+    threadFocusReply,
+    threadOpenNonce,
+    loading,
+    threadStatus,
+    threadCtx.ancestors.length,
+    threadViewMode,
+    scrollElementInInspector,
+    scrollInspectorToTop,
+  ]);
+
+  const jumpToPost = useCallback(
+    (targetId: string) => {
+      const el = nodeRefs.current.get(targetId);
+      if (!el) return;
+      const smooth = !prefs.reduceMotion;
+      const scrolled = scrollElementInInspector(el, { block: 'center', smooth });
+      if (!scrolled && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+      }
+      setFlashedId(targetId);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = window.setTimeout(() => setFlashedId(null), 1600);
+    },
+    [prefs.reduceMotion, scrollElementInInspector],
+  );
 
   const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
@@ -1337,7 +1477,7 @@ export const ContextualInspector: React.FC = () => {
               <>
                 {/* Ancestor chain leading into the focused post */}
                 {threadCtx.ancestors.length > 0 && (
-                  <div className="thread-ancestors" aria-label="Parent posts">
+                  <div ref={ancestorsRef} className="thread-ancestors" aria-label="Parent posts">
                     {threadCtx.ancestors.map((a, idx) => {
                       const prevParent = idx > 0 ? threadCtx.ancestors[idx - 1] : null;
                       return (

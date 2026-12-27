@@ -1631,28 +1631,16 @@ export class RestMastodonClient implements IMastodonClient {
     return this.request<SearchResult>(`/api/v2/search${query}`);
   }
 
-  async getTrendingTags(): Promise<Tag[]> {
-    try {
-      return await this.request<Tag[]>('/api/v1/trends/tags?limit=8');
-    } catch {
-      return [];
-    }
+  getTrendingTags(): Promise<Tag[]> {
+    return this.request<Tag[]>('/api/v1/trends/tags?limit=8');
   }
 
-  async getTrendingLinks(): Promise<TrendLink[]> {
-    try {
-      return await this.request<TrendLink[]>('/api/v1/trends/links?limit=6');
-    } catch {
-      return [];
-    }
+  getTrendingLinks(): Promise<TrendLink[]> {
+    return this.request<TrendLink[]>('/api/v1/trends/links?limit=6');
   }
 
-  async getTrendingStatuses(): Promise<Status[]> {
-    try {
-      return await this.request<Status[]>('/api/v1/trends/statuses?limit=15');
-    } catch {
-      return [];
-    }
+  getTrendingStatuses(): Promise<Status[]> {
+    return this.request<Status[]>('/api/v1/trends/statuses?limit=15');
   }
 
   connectStream(
