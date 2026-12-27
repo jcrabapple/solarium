@@ -17,7 +17,12 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { normalizeInstanceHost, RestMastodonClient, type IMastodonClient } from '../api/client';
+import {
+  isAbortError,
+  normalizeInstanceHost,
+  RestMastodonClient,
+  type IMastodonClient,
+} from '../api/client';
 import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useApp, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
@@ -161,26 +166,29 @@ export const RightRail: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setTrendingLoading(true);
     const trendingClient = exploreSourceHost ? new RestMastodonClient(exploreSourceHost, null) : client;
-    void Promise.allSettled([trendingClient.getTrendingTags(), trendingClient.getTrendingLinks()]).then(
-      ([tagsRes, linksRes]) => {
-        if (cancelled) return;
-        const nextTags = tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : [];
-        const nextLinks = linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : [];
-        let map = trendingCacheRef.current.get(client);
-        if (!map) {
-          map = new Map();
-          trendingCacheRef.current.set(client, map);
-        }
-        map.set(cacheKey, { tags: nextTags, links: nextLinks });
-        setTags(nextTags);
-        setLinks(nextLinks);
-        setTrendingLoading(false);
-      },
-    );
+    void Promise.allSettled([
+      trendingClient.getTrendingTags({ signal: controller.signal }),
+      trendingClient.getTrendingLinks({ signal: controller.signal }),
+    ]).then(([tagsRes, linksRes]) => {
+      if (cancelled || controller.signal.aborted) return;
+      const nextTags = tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : [];
+      const nextLinks = linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : [];
+      let map = trendingCacheRef.current.get(client);
+      if (!map) {
+        map = new Map();
+        trendingCacheRef.current.set(client, map);
+      }
+      map.set(cacheKey, { tags: nextTags, links: nextLinks });
+      setTags(nextTags);
+      setLinks(nextLinks);
+      setTrendingLoading(false);
+    });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [client, trendingOpen, exploreSourceHost]);
 
@@ -202,28 +210,30 @@ export const RightRail: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setSearching(true);
       setSearchError(null);
       void client
-        .search(trimmed, { limit: 5 })
+        .search(trimmed, { limit: 5, signal: controller.signal })
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted) return;
           setSearchResults(res);
           setSearchError(null);
         })
         .catch((err) => {
-          if (cancelled) return;
+          if (cancelled || controller.signal.aborted || isAbortError(err)) return;
           setSearchResults(null);
           setSearchError(extractErrorMessage(err, 'Search failed'));
         })
         .finally(() => {
-          if (!cancelled) setSearching(false);
+          if (!cancelled && !controller.signal.aborted) setSearching(false);
         });
     }, 240);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [client, query, searchRetryTick]);
 

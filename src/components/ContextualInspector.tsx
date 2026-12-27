@@ -26,6 +26,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { isAbortError } from '../api/client';
 import type {
   Account,
   CollectionWithAccounts,
@@ -183,6 +184,7 @@ export const ContextualInspector: React.FC = () => {
   const lastHandledFocusNonceRef = useRef<number | null>(null);
   const lastFocusedThreadKeyRef = useRef<string | null>(null);
   const prefilledReplyTargetIdRef = useRef<string | null>(null);
+  const remoteFetchAbortRef = useRef<AbortController | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
   const inspectorTargetId =
@@ -859,8 +861,17 @@ export const ContextualInspector: React.FC = () => {
     return null;
   }, [client, threadStatus, threadCtx.ancestors]);
 
+  useEffect(() => {
+    return () => {
+      remoteFetchAbortRef.current?.abort();
+      remoteFetchAbortRef.current = null;
+    };
+  }, [client, inspectorKind, inspectorTargetId, timelineVersion]);
+
   const handleRefreshThread = useCallback(async () => {
     if (!client || !inspector || inspector.kind !== 'thread' || threadRefreshing || loading) return;
+    remoteFetchAbortRef.current?.abort();
+    remoteFetchAbortRef.current = null;
     setThreadRefreshing(true);
     try {
       const [st, ctx] = await Promise.all([
@@ -891,9 +902,15 @@ export const ContextualInspector: React.FC = () => {
   const handleFetchRemoteReplies = useCallback(async () => {
     if (!client || !threadStatus || !remoteTarget || remoteFetchState.status === 'loading') return;
     const { ref, anchorStatus } = remoteTarget;
+    remoteFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    remoteFetchAbortRef.current = controller;
     setRemoteFetchState({ status: 'loading', host: ref.host, originalUrl: ref.originalUrl });
     try {
-      const remoteCtx = await client.fetchRemoteContext(ref.host, ref.remoteId);
+      const remoteCtx = await client.fetchRemoteContext(ref.host, ref.remoteId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       const merged = mergeRemoteContext(
         anchorStatus,
         anchorStatus.id === threadStatus.id
@@ -940,7 +957,8 @@ export const ContextualInspector: React.FC = () => {
           ? `Loaded ${addedCount} missing remote ${addedCount === 1 ? 'reply' : 'replies'} from ${ref.host}`
           : `Thread is already up to date with ${ref.host}`,
       );
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) return;
       setRemoteFetchState({
         status: 'error',
         host: ref.host,
@@ -948,6 +966,10 @@ export const ContextualInspector: React.FC = () => {
         message: `Could not reach ${ref.host} directly (the server may require authorized fetch or block browser CORS).`,
       });
       announce(`Could not fetch remote replies from ${ref.host}`);
+    } finally {
+      if (remoteFetchAbortRef.current === controller) {
+        remoteFetchAbortRef.current = null;
+      }
     }
   }, [client, threadStatus, remoteTarget, remoteFetchState.status, threadCtx, announce]);
 
