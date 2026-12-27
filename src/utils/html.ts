@@ -1,77 +1,175 @@
-import DOMPurify from 'dompurify';
+import DOMPurify, { type Config as DOMPurifyConfig } from 'dompurify';
 import type { CustomEmoji } from '../api/types';
 
-function escapeAttr(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const RICH_HTML_PURIFY_CONFIG = {
+  ALLOWED_TAGS: [
+    'p',
+    'br',
+    'span',
+    'a',
+    'strong',
+    'b',
+    'em',
+    'i',
+    'u',
+    'del',
+    's',
+    'code',
+    'pre',
+    'blockquote',
+    'ul',
+    'ol',
+    'li',
+    'img',
+  ],
+  ALLOWED_ATTR: ['href', 'class', 'rel', 'target', 'title', 'src', 'alt', 'loading'],
+  ALLOW_DATA_ATTR: false,
+} satisfies DOMPurifyConfig;
+
+const RAW_TEXT_PARENT_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'TITLE', 'NOSCRIPT', 'XMP']);
+
+interface ValidatedEmoji {
+  shortcode: string;
+  safeUrl: string;
 }
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function replaceEmojisInPlainText(text: string, emojiMap: Map<string, CustomEmoji>, pattern: RegExp): string {
-  return text.replace(pattern, (match, code: string) => {
-    const emoji = emojiMap.get(code);
-    if (!emoji) return match;
-    return `<img src="${escapeAttr(emoji.url)}" alt=":${escapeAttr(emoji.shortcode)}:" title=":${escapeAttr(emoji.shortcode)}:" class="custom-emoji" loading="lazy" />`;
-  });
+function getSafeEmojiUrl(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * Safely replaces `:shortcode:` custom emojis only inside text content,
- * never inside HTML tags or attributes (such as `href` or `title`).
- */
-export function replaceCustomEmojis(html: string, emojis: CustomEmoji[] = []): string {
-  if (!emojis.length || !html.includes(':')) return html;
+function buildEmojiReplacementContext(
+  emojis: CustomEmoji[],
+): { emojiMap: Map<string, ValidatedEmoji>; pattern: RegExp } | null {
+  if (!emojis.length) return null;
 
-  const emojiMap = new Map<string, CustomEmoji>();
+  const emojiMap = new Map<string, ValidatedEmoji>();
   for (const e of emojis) {
-    if (e.shortcode && e.url) emojiMap.set(e.shortcode, e);
+    if (!e.shortcode || !e.url) continue;
+    const safeUrl = getSafeEmojiUrl(e.url);
+    if (!safeUrl) continue;
+    emojiMap.set(e.shortcode, { shortcode: e.shortcode, safeUrl });
   }
-  if (emojiMap.size === 0) return html;
+  if (emojiMap.size === 0) return null;
 
   const codeAlternation = Array.from(emojiMap.keys())
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join('|');
   const pattern = new RegExp(`:(${codeAlternation}):`, 'g');
+  return { emojiMap, pattern };
+}
 
-  // Split around HTML tags so attributes (`<a href="https://example.com/:code:">`) are untouched
-  const parts = html.split(/(<[^>]+>)/g);
-  for (let i = 0; i < parts.length; i += 2) {
-    if (parts[i] && parts[i].includes(':')) {
-      parts[i] = replaceEmojisInPlainText(parts[i], emojiMap, pattern);
+function replaceEmojisInDomRoot(
+  root: ParentNode,
+  doc: Document,
+  emojiMap: Map<string, ValidatedEmoji>,
+  pattern: RegExp,
+): void {
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let current = walker.nextNode();
+  while (current) {
+    if (current.nodeType === Node.TEXT_NODE) {
+      const parentTag = current.parentElement?.tagName;
+      if (!parentTag || !RAW_TEXT_PARENT_TAGS.has(parentTag)) {
+        textNodes.push(current as Text);
+      }
+    }
+    current = walker.nextNode();
+  }
+
+  for (const textNode of textNodes) {
+    const text = textNode.nodeValue;
+    if (!text || !text.includes(':')) continue;
+
+    pattern.lastIndex = 0;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let replaced = false;
+    const replacement = doc.createDocumentFragment();
+
+    while ((match = pattern.exec(text)) !== null) {
+      const code = match[1];
+      const emoji = emojiMap.get(code);
+      if (!emoji) continue;
+
+      replaced = true;
+      if (match.index > lastIndex) {
+        replacement.appendChild(doc.createTextNode(text.slice(lastIndex, match.index)));
+      }
+
+      const img = doc.createElement('img');
+      img.setAttribute('src', emoji.safeUrl);
+      img.setAttribute('alt', `:${emoji.shortcode}:`);
+      img.setAttribute('title', `:${emoji.shortcode}:`);
+      img.setAttribute('class', 'custom-emoji');
+      img.setAttribute('loading', 'lazy');
+      replacement.appendChild(img);
+
+      lastIndex = match.index + match[0].length;
+    }
+
+    if (replaced) {
+      if (lastIndex < text.length) {
+        replacement.appendChild(doc.createTextNode(text.slice(lastIndex)));
+      }
+      textNode.parentNode?.replaceChild(replacement, textNode);
     }
   }
-  return parts.join('');
+}
+
+/**
+ * Safely replaces `:shortcode:` custom emojis only inside DOM text nodes,
+ * never inside HTML tags or attributes (such as `href`, `title`, or `alt`),
+ * and only for valid `http:`/`https:` emoji URLs.
+ */
+export function replaceCustomEmojis(html: string, emojis: CustomEmoji[] = []): string {
+  if (!html || !emojis.length || !html.includes(':')) return html;
+
+  const ctx = buildEmojiReplacementContext(emojis);
+  if (!ctx) return html;
+
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const doc = template.content.ownerDocument ?? document;
+  replaceEmojisInDomRoot(template.content, doc, ctx.emojiMap, ctx.pattern);
+  return template.innerHTML;
 }
 
 export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): string {
-  const clean = DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      'p',
-      'br',
-      'span',
-      'a',
-      'strong',
-      'b',
-      'em',
-      'i',
-      'u',
-      'del',
-      's',
-      'code',
-      'pre',
-      'blockquote',
-      'ul',
-      'ol',
-      'li',
-      'img',
-    ],
-    ALLOWED_ATTR: ['href', 'class', 'rel', 'target', 'title', 'src', 'alt', 'loading'],
-    ALLOW_DATA_ATTR: false,
+  if (!html || !emojis.length || !html.includes(':')) {
+    return DOMPurify.sanitize(html, RICH_HTML_PURIFY_CONFIG);
+  }
+
+  const ctx = buildEmojiReplacementContext(emojis);
+  if (!ctx) {
+    return DOMPurify.sanitize(html, RICH_HTML_PURIFY_CONFIG);
+  }
+
+  const fragment = DOMPurify.sanitize(html, {
+    ...RICH_HTML_PURIFY_CONFIG,
+    RETURN_DOM_FRAGMENT: true,
   });
-  return replaceCustomEmojis(clean, emojis);
+  if (!fragment) return '';
+  const doc = fragment.ownerDocument ?? document;
+  replaceEmojisInDomRoot(fragment, doc, ctx.emojiMap, ctx.pattern);
+
+  const container = doc.createElement('div');
+  container.appendChild(fragment);
+  return DOMPurify.sanitize(container.innerHTML, RICH_HTML_PURIFY_CONFIG);
 }
 
 export function htmlToPlainText(html: string): string {
