@@ -12,6 +12,7 @@ import {
   saveExploreSource,
   SUGGESTED_EXPLORE_SERVERS,
 } from '../utils/exploreSource';
+import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { CollectionsView } from './CollectionsView';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
@@ -481,25 +482,39 @@ export const ExploreView: React.FC = () => {
           <ViewErrorState message={linksError} onRetry={() => void retrySection('links')} />
         ) : links.length ? (
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {links.map((l) => (
-              <a
-                key={l.url}
-                href={l.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="preview-card"
-                style={{ marginTop: 0 }}
-              >
+            {links.map((l, idx) => {
+              const safeLinkUrl = safeExternalUrl(l.url);
+              const cardBody = (
                 <div className="preview-card-body">
                   <div className="preview-card-provider" style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>{l.provider_name}</span>
-                    <ExternalLink size={13} aria-hidden="true" />
+                    {safeLinkUrl && <ExternalLink size={13} aria-hidden="true" />}
                   </div>
                   <div className="preview-card-title">{l.title}</div>
                   <div className="preview-card-desc">{l.description}</div>
                 </div>
-              </a>
-            ))}
+              );
+              return safeLinkUrl ? (
+                <a
+                  key={l.url || idx}
+                  href={safeLinkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="preview-card"
+                  style={{ marginTop: 0 }}
+                >
+                  {cardBody}
+                </a>
+              ) : (
+                <div
+                  key={l.url || idx}
+                  className="preview-card"
+                  style={{ marginTop: 0 }}
+                >
+                  {cardBody}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="empty-state">No trending news available.</div>

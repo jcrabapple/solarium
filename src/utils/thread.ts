@@ -1,4 +1,5 @@
 import type { Account, Status, StatusContext } from '../api/types';
+import { safeExternalUrl } from './html';
 
 export interface ThreadNode {
   status: Status;
@@ -70,7 +71,9 @@ export function parseRemoteStatusRef(
   homeInstance: string,
 ): RemoteStatusRef | null {
   const home = homeInstance.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  const candidates = [status.url, status.uri].filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)));
+  const safeStatusUrl = safeExternalUrl(status.url);
+  const safeStatusUri = safeExternalUrl(status.uri);
+  const candidates = [safeStatusUrl, safeStatusUri].filter((u): u is string => Boolean(u));
 
   for (const raw of candidates) {
     try {
@@ -78,26 +81,27 @@ export function parseRemoteStatusRef(
       const host = parsed.hostname.toLowerCase();
       if (!host || host === home) continue;
 
+      const originalUrl = safeStatusUrl || raw;
       const parts = parsed.pathname.split('/').filter(Boolean);
       // Mastodon canonical URL: /@username/{id}
       if (parts.length >= 2 && parts[0].startsWith('@')) {
         const remoteId = parts[1];
         if (remoteId && /^[a-zA-Z0-9_-]+$/.test(remoteId)) {
-          return { host, remoteId, originalUrl: status.url || raw };
+          return { host, remoteId, originalUrl };
         }
       }
       // Mastodon ActivityPub URI: /users/{username}/statuses/{id}
       if (parts.length >= 4 && parts[0] === 'users' && parts[2] === 'statuses') {
         const remoteId = parts[3];
         if (remoteId && /^[a-zA-Z0-9_-]+$/.test(remoteId)) {
-          return { host, remoteId, originalUrl: status.url || raw };
+          return { host, remoteId, originalUrl };
         }
       }
       // Pleroma / Akkoma / GoToSocial fallback: /notice/{id} or /statuses/{id}
       if (parts.length >= 2 && (parts[0] === 'notice' || parts[0] === 'statuses')) {
         const remoteId = parts[1];
         if (remoteId && /^[a-zA-Z0-9_-]+$/.test(remoteId)) {
-          return { host, remoteId, originalUrl: status.url || raw };
+          return { host, remoteId, originalUrl };
         }
       }
     } catch {
