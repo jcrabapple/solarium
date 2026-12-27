@@ -3,7 +3,7 @@ import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
 import type { Status, Tag, TrendLink } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import {
   EXPLORE_SOURCE_EVENT,
@@ -28,7 +28,8 @@ const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
 ];
 
 export const ExploreView: React.FC = () => {
-  const { client, activeSession, instanceInfo, capabilities, navigate, announce } = useApp();
+  const { client, activeSession, instanceInfo, capabilities } = useAppCore();
+  const { navigate, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
@@ -53,6 +54,10 @@ export const ExploreView: React.FC = () => {
   const [trendsUnsupported, setTrendsUnsupported] = useState(false);
   const [retryingSection, setRetryingSection] = useState<TrendingSection | null>(null);
   const mountedRef = useRef(true);
+
+  const handleStatusDelete = useCallback((id: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== id));
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -182,7 +187,7 @@ export const ExploreView: React.FC = () => {
         return;
       }
       const normalized = normalizeInstanceHost(rawHost);
-      if (!normalized || !normalized.includes('.')) {
+      if (!normalized) {
         setServerInputError('Enter a valid server domain (e.g. mastodon.social).');
         return;
       }
@@ -437,7 +442,7 @@ export const ExploreView: React.FC = () => {
                   status={s}
                   remoteOrigin={postOrigin}
                   onResolveRemote={postOrigin ? handleResolveRemoteStatus : undefined}
-                  onStatusDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+                  onStatusDelete={handleStatusDelete}
                 />
               );
             })

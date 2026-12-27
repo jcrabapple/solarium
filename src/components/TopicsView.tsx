@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
-import { useApp } from '../state/AppContext';
+import { useAppActions, useAppCore } from '../state/AppContext';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
@@ -41,7 +41,8 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
 }
 
 export const TopicsView: React.FC = () => {
-  const { client, activeSession, prefs, timelineVersion, announce } = useApp();
+  const { client, activeSession, prefs, timelineVersion } = useAppCore();
+  const { announce } = useAppActions();
   const sessionId = activeSession?.id ?? null;
 
   const [followedTags, setFollowedTags] = useState<Tag[]>([]);
@@ -62,6 +63,41 @@ export const TopicsView: React.FC = () => {
   const loadSeqRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
   const filterModalRef = useRef<HTMLElement>(null);
+
+  const handleStatusChange = useCallback((updated: Status) => {
+    const actual = updated.reblog ?? updated;
+    setPages((prev) =>
+      prev.map((page) =>
+        page.map((s) =>
+          s.id === updated.id
+            ? updated
+            : s.id === actual.id
+              ? actual
+              : s.reblog?.id === actual.id
+                ? { ...s, reblog: actual }
+                : s,
+        ),
+      ),
+    );
+  }, []);
+
+  const handleStatusDelete = useCallback((id: string) => {
+    setPages((prev) =>
+      prev
+        .map((page) => page.filter((s) => s.id !== id && s.reblog?.id !== id))
+        .filter((page) => page.length > 0),
+    );
+  }, []);
+
+  const handleAccountHidden = useCallback((accountId: string) => {
+    setPages((prev) =>
+      prev
+        .map((page) =>
+          page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+        )
+        .filter((page) => page.length > 0),
+    );
+  }, []);
 
   useDialogFocusTrap(filtersOpen, filterModalRef);
 
@@ -557,55 +593,25 @@ export const TopicsView: React.FC = () => {
         </div>
       ) : (
         <section aria-label="Topics timeline">
-          {entries.map((entry) => {
-            const handleUpdate = (updated: Status) => {
-              const actual = updated.reblog ?? updated;
-              setPages((prev) =>
-                prev.map((page) =>
-                  page.map((s) =>
-                    s.id === updated.id
-                      ? updated
-                      : s.id === actual.id
-                        ? actual
-                        : s.reblog?.id === actual.id
-                          ? { ...s, reblog: actual }
-                          : s,
-                  ),
-                ),
-              );
-            };
-            return entry.type === 'boosts-carousel' ? (
+          {entries.map((entry) =>
+            entry.type === 'boosts-carousel' ? (
               <BoostsCarousel
                 key={entry.key}
                 items={entry.items}
                 topicTagsById={topicTagsById}
-                onStatusChange={handleUpdate}
+                onStatusChange={handleStatusChange}
               />
             ) : (
               <StatusCard
                 key={entry.key}
                 status={entry.status}
                 topicTags={topicTagsById.get((entry.status.reblog ?? entry.status).id)}
-                onStatusChange={handleUpdate}
-                onStatusDelete={(id) =>
-                  setPages((prev) =>
-                    prev
-                      .map((page) => page.filter((s) => s.id !== id && s.reblog?.id !== id))
-                      .filter((page) => page.length > 0),
-                  )
-                }
-                onAccountHidden={(accountId) =>
-                  setPages((prev) =>
-                    prev
-                      .map((page) =>
-                        page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
-                      )
-                      .filter((page) => page.length > 0),
-                  )
-                }
+                onStatusChange={handleStatusChange}
+                onStatusDelete={handleStatusDelete}
+                onAccountHidden={handleAccountHidden}
               />
-            );
-          })}
+            ),
+          )}
         </section>
       )}
 

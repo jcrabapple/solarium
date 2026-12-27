@@ -132,7 +132,9 @@ describe('Streaming URL validation and WebSocket subprotocol auth', () => {
   });
 
   it('re-validates streamingBaseUrl inside connectStream even if mutated directly', () => {
-    const client = new RestMastodonClient('example.invalid', 'MARKER_ACCESS_TOKEN');
+    const client = new RestMastodonClient('example.invalid', 'MARKER_ACCESS_TOKEN', {
+      streamingBaseUrl: 'wss://streaming.example.invalid',
+    });
     (client as unknown as { streamingBaseUrl: string | null }).streamingBaseUrl =
       'wss://evil.invalid';
 
@@ -144,7 +146,9 @@ describe('Streaming URL validation and WebSocket subprotocol auth', () => {
   });
 
   it('dispatches parsed streaming events and ignores messages after cleanup', () => {
-    const client = new RestMastodonClient('example.invalid', 'MARKER_ACCESS_TOKEN');
+    const client = new RestMastodonClient('example.invalid', 'MARKER_ACCESS_TOKEN', {
+      streamingBaseUrl: 'wss://example.invalid',
+    });
     const received: Array<{ type: string; payload: unknown }> = [];
     const cleanup = client.connectStream('user', (ev) => received.push(ev));
 
@@ -176,6 +180,9 @@ describe('Streaming URL validation and WebSocket subprotocol auth', () => {
     ).toBe('wss://streaming.example.invalid:4000/sub');
     expect(
       validateStreamingBaseUrl('wss://streaming.example.invalid', 'example.invalid:8443'),
+    ).toBeNull();
+    expect(
+      validateStreamingBaseUrl('wss://streaming.example.invalid', 'https://example.invalid/'),
     ).toBe('wss://streaming.example.invalid');
     expect(validateStreamingBaseUrl('', 'example.invalid')).toBeNull();
     expect(validateStreamingBaseUrl(null, 'example.invalid')).toBeNull();
