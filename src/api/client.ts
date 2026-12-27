@@ -288,6 +288,45 @@ export function normalizeInstanceHost(input: string): string {
   return stripped;
 }
 
+export function validateStreamingBaseUrl(
+  rawUrl: string | null | undefined,
+  instance: string,
+): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const normalizedInstance = normalizeInstanceHost(instance);
+  if (!normalizedInstance) return null;
+
+  let instanceHost: string;
+  try {
+    instanceHost = new URL(`wss://${normalizedInstance}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!instanceHost) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'wss:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.search || parsed.hash) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  if (host !== instanceHost && !host.endsWith(`.${instanceHost}`)) {
+    return null;
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.protocol}//${parsed.host}${normalizedPath}`;
+}
+
 const OAUTH_SCOPES = 'read write follow push';
 const OAUTH_STORAGE_KEY = 'solarium:oauth:pending';
 const LEGACY_OAUTH_STORAGE_KEY = 'solis:oauth:pending';
@@ -572,7 +611,10 @@ export class RestMastodonClient implements IMastodonClient {
   async getInstance(): Promise<InstanceV2> {
     try {
       const v2 = await this.request<InstanceV2>('/api/v2/instance');
-      this.streamingBaseUrl = v2.configuration?.urls?.streaming ?? null;
+      this.streamingBaseUrl = validateStreamingBaseUrl(
+        v2.configuration?.urls?.streaming,
+        this.instance,
+      );
       return v2;
     } catch {
       const v1 = await this.request<{
@@ -1647,14 +1689,15 @@ export class RestMastodonClient implements IMastodonClient {
     stream: 'user' | 'public' | 'public:local',
     onEvent: (event: { type: StreamEventType; payload: unknown }) => void,
   ): () => void {
-    const base = (this.streamingBaseUrl ?? `wss://${this.instance}`).replace(/\/$/, '');
+    const base =
+      validateStreamingBaseUrl(this.streamingBaseUrl, this.instance) ?? `wss://${this.instance}`;
     const qs = new URLSearchParams({ stream });
-    if (this.token) qs.set('access_token', this.token);
+    const url = `${base}/api/v1/streaming?${qs.toString()}`;
     let closed = false;
     let ws: WebSocket | null = null;
 
     try {
-      ws = new WebSocket(`${base}/api/v1/streaming?${qs.toString()}`);
+      ws = this.token ? new WebSocket(url, [this.token]) : new WebSocket(url);
       ws.onmessage = (ev) => {
         if (closed) return;
         try {
