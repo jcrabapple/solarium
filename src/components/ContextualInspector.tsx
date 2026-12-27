@@ -47,6 +47,7 @@ import {
   formatFullDate,
   formatRelativeTime,
   htmlToPlainText,
+  safeExternalUrl,
   safeHostname,
 } from '../utils/html';
 import {
@@ -1263,20 +1264,23 @@ export const ContextualInspector: React.FC = () => {
                 <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
                 <div style={{ flex: 1 }}>
                   <span>{remoteFetchState.message}</span>
-                  {remoteFetchState.originalUrl && (
-                    <>
-                      {' '}
-                      <a
-                        href={remoteFetchState.originalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}
-                      >
-                        Open on {remoteFetchState.host}
-                        <ExternalLink size={11} aria-hidden="true" />
-                      </a>
-                    </>
-                  )}
+                  {(() => {
+                    const safeOriginalUrl = safeExternalUrl(remoteFetchState.originalUrl);
+                    return safeOriginalUrl ? (
+                      <>
+                        {' '}
+                        <a
+                          href={safeOriginalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}
+                        >
+                          Open on {remoteFetchState.host}
+                          <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      </>
+                    ) : null;
+                  })()}
                 </div>
               </div>
             )}
@@ -1417,24 +1421,37 @@ export const ContextualInspector: React.FC = () => {
                               />
                             )}
                             <QuoteCard quote={post.quote} />
-                            {post.card && !post.quote && post.media_attachments.length === 0 && (
-                              <a
-                                href={post.card.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="preview-card"
-                              >
-                                {post.card.image && (
-                                  <img src={post.card.image} alt="" className="preview-card-img" loading="lazy" />
-                                )}
-                                <div className="preview-card-body">
-                                  <div className="preview-card-provider">
-                                    {post.card.provider_name || safeHostname(post.card.url)}
+                            {post.card && !post.quote && post.media_attachments.length === 0 && (() => {
+                              const card = post.card;
+                              const safeCardUrl = safeExternalUrl(card.url);
+                              const cardContent = (
+                                <>
+                                  {card.image && (
+                                    <img src={card.image} alt="" className="preview-card-img" loading="lazy" />
+                                  )}
+                                  <div className="preview-card-body">
+                                    <div className="preview-card-provider">
+                                      {card.provider_name || safeHostname(card.url)}
+                                    </div>
+                                    <div className="preview-card-title">{card.title}</div>
                                   </div>
-                                  <div className="preview-card-title">{post.card.title}</div>
+                                </>
+                              );
+                              return safeCardUrl ? (
+                                <a
+                                  href={safeCardUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="preview-card"
+                                >
+                                  {cardContent}
+                                </a>
+                              ) : (
+                                <div className="preview-card">
+                                  {cardContent}
                                 </div>
-                              </a>
-                            )}
+                              );
+                            })()}
                           </>
                         )}
                       </section>

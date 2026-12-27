@@ -9,6 +9,7 @@ import {
   type ListeningTrack,
   type StatusEligibilityInput,
 } from '../utils/fediscrobble';
+import { safeExternalUrl } from '../utils/html';
 
 const sharedClient = new FediScrobbleClient({ windowSeconds: 300, batchDelayMs: 25 });
 
@@ -172,11 +173,8 @@ export const ListeningPill: React.FC<ListeningPillProps> = ({
   const label = `${track.artist} — ${track.track}`;
   const titleText = track.album ? `${label} (${track.album})` : label;
   const safeHref =
-    track.url && /^https?:\/\//i.test(track.url)
-      ? track.url
-      : (profile?.profileUrl ?? '#');
-  const safeCover =
-    showArtwork && track.cover_url && /^https?:\/\//i.test(track.cover_url) ? track.cover_url : null;
+    safeExternalUrl(track.url) ?? safeExternalUrl(profile?.profileUrl) ?? '#';
+  const safeCover = showArtwork ? safeExternalUrl(track.cover_url) : null;
 
   return (
     <div

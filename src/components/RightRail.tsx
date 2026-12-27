@@ -24,7 +24,7 @@ import { extractErrorMessage } from '../state/useAsyncViewState';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
-import { countMastodonCharacters, formatRelativeTime, htmlToPlainText } from '../utils/html';
+import { countMastodonCharacters, formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
   clearRecentSearches,
@@ -746,18 +746,33 @@ export const RightRail: React.FC = () => {
                   ))}
                   {links.length > 0 && (
                     <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {links.map((link) => (
-                        <a
-                          key={link.url}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-primary)' }}
-                        >
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{link.provider_name}</div>
-                          <div style={{ fontWeight: 600 }}>{link.title}</div>
-                        </a>
-                      ))}
+                      {links.map((link, idx) => {
+                        const safeLinkUrl = safeExternalUrl(link.url);
+                        const content = (
+                          <>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{link.provider_name}</div>
+                            <div style={{ fontWeight: 600 }}>{link.title}</div>
+                          </>
+                        );
+                        return safeLinkUrl ? (
+                          <a
+                            key={link.url || idx}
+                            href={safeLinkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-primary)' }}
+                          >
+                            {content}
+                          </a>
+                        ) : (
+                          <div
+                            key={link.url || idx}
+                            style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-primary)' }}
+                          >
+                            {content}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
