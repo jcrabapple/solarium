@@ -340,11 +340,6 @@ button {
   transform: none;
 }
 
-.left-rail-drafts-btn {
-  margin-top: -6px;
-  margin-bottom: 10px;
-}
-
 .rail-section {
   margin-top: 10px;
   padding: 12px;
@@ -3288,6 +3283,38 @@ button {
   height: 24px;
   object-fit: contain;
 }
+.emoji-picker-glyph-btn {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.quick-emoji-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+.quick-emoji-popover {
+  z-index: 260;
+}
+.emoji-option-glyph {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.emoji-option-img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+  margin: 2px;
+}
 
 .alt-gate-banner {
   padding: 10px 12px;
@@ -3544,23 +3571,6 @@ button {
   }
   .mobile-topbar .mobile-menu-btn {
     position: relative;
-  }
-  .mobile-menu-draft-dot {
-    position: absolute;
-    top: -4px;
-    right: -4px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--accent-fg);
-    font-size: 0.65rem;
-    font-weight: 800;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 0 0 2px var(--bg-header);
   }
   .mobile-topbar .mobile-menu-btn.is-avatar-trigger,
   .mobile-topbar .mobile-search-btn.is-drawer-trigger {

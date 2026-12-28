@@ -866,7 +866,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     });
   }, 15_000);
 
-  it('exposes signed-in Drafts entries with live badges in LeftRail, Quick Compose, SettingsView, and mobile nav (and hides them in guest mode)', async () => {
+  it('keeps Drafts out of main navigation menus and exposes live badges in ComposerModal, Quick Compose, and SettingsView (and hides them in guest mode)', async () => {
     const sessionA = 'demo:solarium.demo';
     await saveDraft(
       makeDraftInput({ id: 'composer:workspace-1', sessionId: sessionA, text: 'Workspace draft one' }),
@@ -879,10 +879,20 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    // 1. LeftRail Drafts button shows live count 1 and opens DraftsModal directly (closing mobile drawer)
+    // 1. Main navigation (LeftRail & mobile nav) does not expose a dedicated Drafts entry
     const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
-    const leftDraftsBtn = await within(leftRail).findByRole('button', { name: /^Drafts \(1\)$/i });
-    await user.click(leftDraftsBtn);
+    expect(within(leftRail).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
+    const mobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i });
+    expect(within(mobileNav).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
+    const mobileMenuBtn = screen.getByRole('button', {
+      name: /^Open navigation menu and timeline filters$/i,
+    });
+    expect(mobileMenuBtn).toBeInTheDocument();
+
+    // 2. RightRail Quick Compose Drafts button shows live count 1 and opens DraftsModal directly
+    const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
+    const quickDraftsBtn = await within(quickSection).findByRole('button', { name: /^Drafts \(1\)$/i });
+    await user.click(quickDraftsBtn);
     let draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
     expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
     await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
@@ -890,26 +900,15 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       expect(screen.queryByRole('dialog', { name: /Drafts \(1\)/i })).not.toBeInTheDocument();
     });
 
-    // 2. RightRail Quick Compose Drafts button shows live count 1 and opens DraftsModal directly
-    const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
-    const quickDraftsBtn = within(quickSection).getByRole('button', { name: /^Drafts \(1\)$/i });
-    await user.click(quickDraftsBtn);
+    // 3. ComposerModal header exposes Drafts with live count 1 and opens DraftsModal
+    await user.click(within(leftRail).getByRole('button', { name: /^New Post$/i }));
+    const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.click(await within(composerDialog).findByRole('button', { name: /^Drafts \(1\)$/i }));
     draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
     await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Drafts \(1\)/i })).not.toBeInTheDocument();
     });
-
-    // 3. Mobile navigation & mobile menu button reflect live draft count and open DraftsModal directly
-    const mobileMenuBtn = screen.getByRole('button', {
-      name: /Open navigation menu and timeline filters \(1 draft\)/i,
-    });
-    expect(mobileMenuBtn).toBeInTheDocument();
-    const mobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i });
-    const mobileDraftsBtn = within(mobileNav).getByRole('button', { name: /Drafts \(1\)/i });
-    await user.click(mobileDraftsBtn);
-    draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
-    await user.click(within(draftsDialog).getByRole('button', { name: /Close drafts/i }));
 
     // 4. Live count updates immediately across surfaces when another draft is saved
     await act(async () => {
@@ -918,9 +917,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       );
     });
     await waitFor(() => {
-      expect(within(leftRail).getByRole('button', { name: /^Drafts \(2\)$/i })).toBeInTheDocument();
       expect(within(quickSection).getByRole('button', { name: /^Drafts \(2\)$/i })).toBeInTheDocument();
-      expect(within(mobileNav).getByRole('button', { name: /Drafts \(2\)/i })).toBeInTheDocument();
     });
 
     // 5. Account Settings Profile & Queue exposes Manage drafts with live count 2
@@ -956,6 +953,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     expect(within(guestLeftRail).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
     const guestMobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i });
     expect(within(guestMobileNav).queryByRole('button', { name: /Drafts/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /Quick post composer/i })).not.toBeInTheDocument();
   }, 15_000);
 
   it('syncs restored quick draft edits from ComposerModal back to RightRail without an auto-save loop', async () => {
@@ -1063,9 +1061,11 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       { timeout: 2000 },
     );
 
-    // Open DraftsModal from LeftRail and restore the inline-reply draft while Thread Inspector stays open
+    // Open DraftsModal from ComposerModal and restore the inline-reply draft while Thread Inspector stays open
     const leftRail = screen.getByRole('complementary', { name: /Primary navigation and timeline controls/i });
-    await user.click(within(leftRail).getByRole('button', { name: /^Drafts \(1\)$/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /^New Post$/i }));
+    const initialComposer = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.click(within(initialComposer).getByRole('button', { name: /^Drafts \(1\)$/i }));
     const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
     await user.click(within(draftsDialog).getByRole('button', { name: /Restore/i }));
 

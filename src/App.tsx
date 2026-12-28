@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef } from 'react';
-import { Bell, Compass, FileText, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
+import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import {
   AppProvider,
   useAppActions,
@@ -182,11 +182,9 @@ const GlobalKeyboardShortcuts: React.FC = () => {
 };
 
 const MobileMenuButton: React.FC = () => {
-  const { activeSession, currentAccount } = useAppCore();
-  const { mobileMenuOpen, draftCount } = useAppOverlays();
+  const { currentAccount } = useAppCore();
+  const { mobileMenuOpen } = useAppOverlays();
   const { setMobileMenuOpen } = useAppActions();
-  const authed = Boolean(activeSession && activeSession.mode !== 'public');
-  const hasDrafts = authed && draftCount > 0;
 
   return (
     <button
@@ -196,16 +194,8 @@ const MobileMenuButton: React.FC = () => {
           ? 'btn btn-ghost mobile-menu-btn is-avatar-trigger'
           : 'btn btn-ghost btn-icon mobile-menu-btn'
       }
-      title={
-        hasDrafts
-          ? `Open navigation menu and timeline filters (${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'})`
-          : 'Open navigation menu and timeline filters'
-      }
-      aria-label={
-        hasDrafts
-          ? `Open navigation menu and timeline filters (${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'})`
-          : 'Open navigation menu and timeline filters'
-      }
+      title="Open navigation menu and timeline filters"
+      aria-label="Open navigation menu and timeline filters"
       aria-expanded={mobileMenuOpen}
       onClick={() => setMobileMenuOpen(true)}
     >
@@ -220,11 +210,6 @@ const MobileMenuButton: React.FC = () => {
         </>
       ) : (
         <Menu size={20} aria-hidden="true" />
-      )}
-      {hasDrafts && (
-        <span className="mobile-menu-draft-dot" aria-hidden="true">
-          {draftCount > 9 ? '9+' : draftCount}
-        </span>
       )}
     </button>
   );
@@ -258,20 +243,6 @@ const MobileNotifBadge: React.FC = () => {
       <span className="sr-only"> ({unreadNotifCount} unread)</span>
       <span className="mobile-nav-dot" aria-hidden="true">
         {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-      </span>
-    </>
-  );
-};
-
-const MobileDraftsBadge: React.FC = () => {
-  const { draftCount } = useAppOverlays();
-  if (draftCount <= 0) return null;
-
-  return (
-    <>
-      <span className="sr-only"> ({draftCount})</span>
-      <span className="mobile-nav-dot" aria-hidden="true">
-        {draftCount > 9 ? '9+' : draftCount}
       </span>
     </>
   );
@@ -451,7 +422,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
 
 const SolariumWorkspace: React.FC = () => {
   const { activeSession, client, lists, route, prefs } = useAppCore();
-  const { navigate, openComposer, setDraftsModalOpen } = useAppActions();
+  const { navigate, openComposer } = useAppActions();
   const skipLinkRef = useRef<HTMLAnchorElement>(null);
   const appShellRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -606,17 +577,6 @@ const SolariumWorkspace: React.FC = () => {
           >
             <Hash size={20} aria-hidden="true" />
             <span>Topics</span>
-          </button>
-        )}
-        {authed && (
-          <button
-            type="button"
-            onClick={() => setDraftsModalOpen(true)}
-            style={{ position: 'relative' }}
-          >
-            <FileText size={20} aria-hidden="true" />
-            <span>Drafts</span>
-            <MobileDraftsBadge />
           </button>
         )}
         {authed ? (

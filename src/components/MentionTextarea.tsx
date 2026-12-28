@@ -1,8 +1,18 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '../api/client';
 import type { Account } from '../api/types';
-import { useAppCore, type MentionCandidate } from '../state/AppContext';
+import { useAppActions, useAppCore, type MentionCandidate } from '../state/AppContext';
+import {
+  findActiveEmoji,
+  getCachedStandardEmojis,
+  loadStandardEmojis,
+  rankEmojiCandidates,
+  type EmojiSuggestion,
+} from '../utils/emojiAutocomplete';
+import type { StandardEmoji } from '../utils/standardEmojis';
 import { AccountName } from './RichText';
+
+export { findActiveEmoji, rankEmojiCandidates, type ActiveEmojiQuery, type EmojiSuggestion } from '../utils/emojiAutocomplete';
 
 export interface ActiveMention {
   start: number;
@@ -85,7 +95,9 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   onChange,
   ariaLabel,
 }) => {
-  const { client, mentionDirectory } = useAppCore();
+  const { client, mentionDirectory, customEmojis = [] } = useAppCore();
+  const actions = useAppActions();
+  const ensureCustomEmojis = actions?.ensureCustomEmojis;
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
   const listboxId = useId();
@@ -93,6 +105,9 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const [caret, setCaret] = useState(value.length);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [remoteMatches, setRemoteMatches] = useState<Account[]>([]);
+  const [standardEmojis, setStandardEmojis] = useState<readonly StandardEmoji[]>(
+    () => getCachedStandardEmojis() ?? [],
+  );
   const [activeIndex, setActiveIndex] = useState(0);
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
 
@@ -100,6 +115,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const searchCacheRef = useRef<Map<string, Account[]>>(new Map());
   const latestQueryRef = useRef<string>('');
   const pendingCaretRef = useRef<number | null>(null);
+  const ensuredCustomEmojisForClientRef = useRef<object | null>(null);
 
   useLayoutEffect(() => {
     if (pendingCaretRef.current === null) return;
@@ -117,6 +133,37 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     if (dismissedAt === found.start) return null;
     return found;
   }, [value, caret, dismissedAt]);
+
+  const activeEmoji = useMemo(() => {
+    if (activeMention) return null;
+    const found = findActiveEmoji(value, caret);
+    if (!found) return null;
+    if (dismissedAt === found.start) return null;
+    return found;
+  }, [activeMention, value, caret, dismissedAt]);
+
+  // Lazily load standard Unicode emojis and server custom emojis only when the user types `:shortcode`
+  useEffect(() => {
+    if (!activeEmoji) return;
+    let cancelled = false;
+    if (standardEmojis.length === 0) {
+      void loadStandardEmojis().then((list) => {
+        if (!cancelled) setStandardEmojis(list);
+      });
+    }
+    if (
+      client &&
+      customEmojis.length === 0 &&
+      ensureCustomEmojis &&
+      ensuredCustomEmojisForClientRef.current !== client
+    ) {
+      ensuredCustomEmojisForClientRef.current = client;
+      void ensureCustomEmojis();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEmoji, standardEmojis.length, client, customEmojis.length, ensureCustomEmojis]);
 
   // Fast local lookup (0ms)
   const directoryById = useMemo(() => {
@@ -177,7 +224,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     };
   }, [activeMention?.query, client]);
 
-  const suggestions = useMemo(() => {
+  const mentionSuggestions = useMemo(() => {
     if (!activeMention) return [];
     const merged = new Map<string, MentionCandidate>();
     for (const c of mentionDirectory) {
@@ -192,11 +239,30 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     return rankMentionCandidates(Array.from(merged.values()), activeMention.query);
   }, [activeMention, mentionDirectory, remoteMatches, directoryById]);
 
+  const emojiSuggestions = useMemo(() => {
+    if (!activeEmoji) return [];
+    return rankEmojiCandidates(customEmojis, standardEmojis, activeEmoji.query, activeEmoji.closed);
+  }, [activeEmoji, customEmojis, standardEmojis]);
+
+  const activeMode: 'mention' | 'emoji' | null =
+    activeMention && mentionSuggestions.length > 0
+      ? 'mention'
+      : activeEmoji && emojiSuggestions.length > 0
+        ? 'emoji'
+        : null;
+
+  const activeCount =
+    activeMode === 'mention'
+      ? mentionSuggestions.length
+      : activeMode === 'emoji'
+        ? emojiSuggestions.length
+        : 0;
+
   useEffect(() => {
     setActiveIndex(0);
-  }, [activeMention?.query, suggestions.length]);
+  }, [activeMode, activeMention?.query, activeEmoji?.query, activeEmoji?.closed, activeCount]);
 
-  const insertSuggestion = (candidate: MentionCandidate) => {
+  const insertMentionSuggestion = (candidate: MentionCandidate) => {
     if (!activeMention) return;
     const inserted = `@${candidate.account.acct} `;
     const nextValue = value.slice(0, activeMention.start) + inserted + value.slice(activeMention.end);
@@ -207,16 +273,29 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     setDismissedAt(null);
   };
 
+  const insertEmojiSuggestion = (item: EmojiSuggestion) => {
+    if (!activeEmoji) return;
+    const inserted = item.kind === 'unicode' ? `${item.emoji} ` : `:${item.shortcode}: `;
+    const nextValue = value.slice(0, activeEmoji.start) + inserted + value.slice(activeEmoji.end);
+    const nextCaret = activeEmoji.start + inserted.length;
+    pendingCaretRef.current = nextCaret;
+    onChange(nextValue);
+    setCaret(nextCaret);
+    setDismissedAt(null);
+  };
+
   const syncCaret = (el: HTMLTextAreaElement) => {
     const pos = el.selectionStart ?? el.value.length;
     setCaret(pos);
-    const found = findActiveMention(el.value, pos);
-    if (!found || found.start !== dismissedAt) {
+    const foundMention = findActiveMention(el.value, pos);
+    const foundEmoji = foundMention ? null : findActiveEmoji(el.value, pos);
+    const foundStart = foundMention?.start ?? foundEmoji?.start ?? null;
+    if (foundStart === null || foundStart !== dismissedAt) {
       setDismissedAt(null);
     }
   };
 
-  const showMenu = Boolean(activeMention && suggestions.length > 0);
+  const showMenu = activeMode !== null;
 
   // Anchor popover with `position: fixed` so modal-card or rail overflow never clips suggestions
   useLayoutEffect(() => {
@@ -255,14 +334,19 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
       window.removeEventListener('scroll', updatePosition, true);
       window.visualViewport?.removeEventListener('resize', updatePosition);
     };
-  }, [showMenu, elRef, suggestions.length]);
+  }, [showMenu, elRef, activeCount]);
 
-  const activeSuggestion = showMenu ? suggestions[activeIndex] : undefined;
-  const liveAnnouncement = activeSuggestion
-    ? `${suggestions.length} mention ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} available. ${
-        activeSuggestion.account.display_name || activeSuggestion.account.username
-      } (@${activeSuggestion.account.acct}), ${activeIndex + 1} of ${suggestions.length}.`
-    : '';
+  const activeMentionSuggestion =
+    activeMode === 'mention' ? mentionSuggestions[activeIndex] : undefined;
+  const activeEmojiSuggestion =
+    activeMode === 'emoji' ? emojiSuggestions[activeIndex] : undefined;
+  const liveAnnouncement = activeMentionSuggestion
+    ? `${mentionSuggestions.length} mention ${mentionSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. ${
+        activeMentionSuggestion.account.display_name || activeMentionSuggestion.account.username
+      } (@${activeMentionSuggestion.account.acct}), ${activeIndex + 1} of ${mentionSuggestions.length}.`
+    : activeEmojiSuggestion
+      ? `${emojiSuggestions.length} emoji ${emojiSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. :${activeEmojiSuggestion.shortcode}:, ${activeIndex + 1} of ${emojiSuggestions.length}.`
+      : '';
 
   return (
     <div className="mention-field">
@@ -290,20 +374,27 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           if (!showMenu) return;
           if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setActiveIndex((i) => (i + 1) % suggestions.length);
+            setActiveIndex((i) => (i + 1) % activeCount);
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
-            setActiveIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
+            setActiveIndex((i) => (i - 1 + activeCount) % activeCount);
           } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (!e.metaKey && !e.ctrlKey && suggestions[activeIndex]) {
-              e.preventDefault();
-              e.stopPropagation();
-              insertSuggestion(suggestions[activeIndex]);
+            if (!e.metaKey && !e.ctrlKey) {
+              if (activeMode === 'mention' && mentionSuggestions[activeIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertMentionSuggestion(mentionSuggestions[activeIndex]);
+              } else if (activeMode === 'emoji' && emojiSuggestions[activeIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertEmojiSuggestion(emojiSuggestions[activeIndex]);
+              }
             }
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            if (activeMention) setDismissedAt(activeMention.start);
+            const tokenStart = activeMention?.start ?? activeEmoji?.start ?? null;
+            if (tokenStart !== null) setDismissedAt(tokenStart);
           }
         }}
       />
@@ -314,50 +405,85 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           role="listbox"
           className="mention-popover"
           style={popoverStyle}
-          aria-label="Mention suggestions"
+          aria-label={activeMode === 'emoji' ? 'Emoji suggestions' : 'Mention suggestions'}
         >
-          {suggestions.map((cand, idx) => {
-            const relLabel =
-              cand.following && cand.followedBy
-                ? 'Mutual'
-                : cand.following
-                  ? 'Following'
-                  : cand.followedBy
-                    ? 'Follows you'
-                    : null;
-            return (
-              <li
-                key={cand.account.id}
-                id={`${listboxId}-opt-${idx}`}
-                role="option"
-                aria-selected={idx === activeIndex}
-                className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
-                onMouseDown={(e) => {
-                  // Keep focus in textarea (especially important on mobile touch keyboards)
-                  e.preventDefault();
-                  insertSuggestion(cand);
-                }}
-                onMouseEnter={() => setActiveIndex(idx)}
-              >
-                <img
-                  src={cand.account.avatar_static || cand.account.avatar}
-                  alt=""
-                  className="avatar avatar-sm"
-                  style={{ width: 28, height: 28 }}
-                />
-                <div className="mention-option-meta">
-                  <div className="mention-option-name">
-                    <AccountName
-                      name={cand.account.display_name || cand.account.username}
-                      emojis={cand.account.emojis}
+          {activeMode === 'mention'
+            ? mentionSuggestions.map((cand, idx) => {
+                const relLabel =
+                  cand.following && cand.followedBy
+                    ? 'Mutual'
+                    : cand.following
+                      ? 'Following'
+                      : cand.followedBy
+                        ? 'Follows you'
+                        : null;
+                return (
+                  <li
+                    key={cand.account.id}
+                    id={`${listboxId}-opt-${idx}`}
+                    role="option"
+                    aria-selected={idx === activeIndex}
+                    className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                    onMouseDown={(e) => {
+                      // Keep focus in textarea (especially important on mobile touch keyboards)
+                      e.preventDefault();
+                      insertMentionSuggestion(cand);
+                    }}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                  >
+                    <img
+                      src={cand.account.avatar_static || cand.account.avatar}
+                      alt=""
+                      className="avatar avatar-sm"
+                      style={{ width: 28, height: 28 }}
                     />
+                    <div className="mention-option-meta">
+                      <div className="mention-option-name">
+                        <AccountName
+                          name={cand.account.display_name || cand.account.username}
+                          emojis={cand.account.emojis}
+                        />
+                      </div>
+                      <div className="mention-option-acct">@{cand.account.acct}</div>
+                    </div>
+                    {relLabel && <span className="mention-rel-pill">{relLabel}</span>}
+                  </li>
+                );
+              })
+            : emojiSuggestions.map((item, idx) => (
+                <li
+                  key={`${item.kind}:${item.shortcode}`}
+                  id={`${listboxId}-opt-${idx}`}
+                  role="option"
+                  aria-selected={idx === activeIndex}
+                  className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    insertEmojiSuggestion(item);
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                >
+                  {item.kind === 'custom' ? (
+                    <img
+                      src={item.url}
+                      alt=""
+                      className="emoji-option-img"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="emoji-option-glyph" aria-hidden="true">
+                      {item.emoji}
+                    </span>
+                  )}
+                  <div className="mention-option-meta">
+                    <div className="mention-option-name">:{item.shortcode}:</div>
+                    <div className="mention-option-acct">
+                      {item.kind === 'custom' ? item.category || 'Server emoji' : item.category}
+                    </div>
                   </div>
-                  <div className="mention-option-acct">@{cand.account.acct}</div>
-                </div>
-                {relLabel && <span className="mention-rel-pill">{relLabel}</span>}
-              </li>
-            );
-          })}
+                  {item.kind === 'custom' && <span className="mention-rel-pill">Server</span>}
+                </li>
+              ))}
         </ul>
       )}
 

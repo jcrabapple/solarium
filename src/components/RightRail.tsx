@@ -13,6 +13,7 @@ import {
   Pin,
   Search,
   Send,
+  Smile,
   Sun,
   TrendingUp,
   X,
@@ -47,6 +48,10 @@ import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
+);
+
+const QuickEmojiPickerPopover = lazy(() =>
+  import('./QuickEmojiPickerPopover').then((m) => ({ default: m.QuickEmojiPickerPopover })),
 );
 
 const InspectorLoadingFallback: React.FC = () => (
@@ -115,6 +120,10 @@ export const RightRail: React.FC = () => {
   const [searching, setSearching] = useState(false);
 
   const [quickSending, setQuickSending] = useState(false);
+  const [quickEmojiOpen, setQuickEmojiOpen] = useState(false);
+  const quickTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const quickEmojiWrapRef = useRef<HTMLDivElement>(null);
+  const quickEmojiTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
@@ -306,6 +315,30 @@ export const RightRail: React.FC = () => {
     }),
     saveDeps: [defaultVisibility, defaultQuotePolicy, currentAccount?.source?.language],
   });
+
+  const insertQuickEmoji = (token: string, isCustom: boolean) => {
+    const el = quickTextareaRef.current;
+    if (el) {
+      const start = el.selectionStart ?? quickText.length;
+      const end = el.selectionEnd ?? quickText.length;
+      const before = quickText.slice(0, start);
+      const after = quickText.slice(end);
+      const padBefore = isCustom && before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+      const padAfter = isCustom && (after.length === 0 || !/^\s/.test(after)) ? ' ' : '';
+      const nextText = `${before}${padBefore}${token}${padAfter}${after}`;
+      const nextCaret = before.length + padBefore.length + token.length + padAfter.length;
+      handleQuickTextChange(nextText);
+      setQuickEmojiOpen(false);
+      window.setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }, 0);
+    } else {
+      const padBefore = isCustom && quickText.length > 0 && !/\s$/.test(quickText) ? ' ' : '';
+      handleQuickTextChange(`${quickText}${padBefore}${token}${isCustom ? ' ' : ''}`);
+      setQuickEmojiOpen(false);
+    }
+  };
 
   const handleQuickPost = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -657,16 +690,43 @@ export const RightRail: React.FC = () => {
                 </label>
                 <MentionTextarea
                   id="quick-compose-input"
+                  inputRef={quickTextareaRef}
                   className="textarea"
                   style={{ minHeight: 74 }}
-                  placeholder="Share something thoughtful… (@ to mention)"
+                  placeholder="Share something thoughtful… (@ to mention, : for emoji)"
                   value={quickText}
                   onChange={handleQuickTextChange}
                 />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                    {VISIBILITY_LABELS[defaultVisibility]} • {remaining} left
-                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <div className="emoji-picker-wrap" ref={quickEmojiWrapRef}>
+                      <button
+                        ref={quickEmojiTriggerRef}
+                        type="button"
+                        className="btn btn-ghost btn-icon quick-emoji-btn"
+                        aria-haspopup="dialog"
+                        aria-expanded={quickEmojiOpen}
+                        aria-label="Insert emoji"
+                        title="Insert emoji (or type :shortcode:)"
+                        onClick={() => setQuickEmojiOpen((v) => !v)}
+                      >
+                        <Smile size={15} aria-hidden="true" />
+                      </button>
+                      {quickEmojiOpen && (
+                        <Suspense fallback={null}>
+                          <QuickEmojiPickerPopover
+                            wrapperRef={quickEmojiWrapRef}
+                            triggerRef={quickEmojiTriggerRef}
+                            onSelect={insertQuickEmoji}
+                            onClose={() => setQuickEmojiOpen(false)}
+                          />
+                        </Suspense>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      {VISIBILITY_LABELS[defaultVisibility]} • {remaining} left
+                    </span>
+                  </div>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={!quickText.trim() || remaining < 0 || quickSending}>
                     <Send size={13} aria-hidden="true" />
                     {quickSending ? 'Posting…' : 'Publish'}

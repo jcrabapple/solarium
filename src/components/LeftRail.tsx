@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
-  FileText,
   FolderHeart,
   Globe,
   Hash,
@@ -41,31 +40,6 @@ const LeftRailUnreadBadge: React.FC<{ kind: 'notifications' | 'messages' }> = ({
         {count > 99 ? '99+' : count}
       </span>
     </>
-  );
-};
-
-const LeftRailDraftsButton: React.FC = () => {
-  const { draftCount } = useAppOverlays();
-  const { setMobileMenuOpen, setDraftsModalOpen } = useAppActions();
-
-  return (
-    <button
-      type="button"
-      className="nav-item-btn left-rail-drafts-btn"
-      aria-label={draftCount > 0 ? `Drafts (${draftCount})` : 'Drafts'}
-      onClick={() => {
-        setMobileMenuOpen(false);
-        setDraftsModalOpen(true);
-      }}
-    >
-      <FileText size={16} aria-hidden="true" />
-      <span>Drafts</span>
-      {draftCount > 0 && (
-        <span className="nav-badge" aria-hidden="true">
-          {draftCount > 99 ? '99+' : draftCount}
-        </span>
-      )}
-    </button>
   );
 };
 
@@ -227,8 +201,6 @@ export const LeftRail: React.FC = () => {
         <PenSquare size={18} aria-hidden="true" />
         <span>New Post</span>
       </button>
-
-      {authed && <LeftRailDraftsButton />}
 
       {/* Phanpy-inspired Timeline Lens Controls (collapsible, collapsed by default) */}
       <section className="rail-section is-collapsible" aria-label="Timeline view controls">
