@@ -14,14 +14,13 @@ import {
   Plus,
   Quote,
   Save,
-  Search,
   Send,
   Smile,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
-import type { CustomEmoji, MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
+import type { MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { isAbortError } from '../api/client';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import {
@@ -40,8 +39,8 @@ import {
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
-import { usePopoverDialog } from '../utils/usePopoverDialog';
 import { MentionTextarea } from './MentionTextarea';
+import { QuickEmojiPickerPopover } from './QuickEmojiPickerPopover';
 import { AccountName } from './RichText';
 import { FileUploadButton } from './FileUploadButton';
 import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './FocalPointPicker';
@@ -232,11 +231,9 @@ export const ComposerModal: React.FC = () => {
     capabilities,
     currentAccount,
     serverPreferences,
-    customEmojis,
     prefs,
   } = useAppCore();
   const {
-    ensureCustomEmojis,
     closeComposer,
     setScheduledModalOpen,
     setDraftsModalOpen,
@@ -266,8 +263,6 @@ export const ComposerModal: React.FC = () => {
   const altInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const emojiWrapRef = useRef<HTMLDivElement>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
-  const emojiPopoverRef = useRef<HTMLDivElement>(null);
-  const emojiSearchRef = useRef<HTMLInputElement>(null);
 
   const defaultVisibility: Visibility =
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
@@ -307,8 +302,6 @@ export const ComposerModal: React.FC = () => {
   const uploading = pendingUploads.length > 0;
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [emojiQuery, setEmojiQuery] = useState('');
-  const [loadingEmojis, setLoadingEmojis] = useState(false);
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [expiredMediaIds, setExpiredMediaIds] = useState<Set<string>>(new Set());
@@ -562,15 +555,6 @@ export const ComposerModal: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [composer.open, confirmDialog, closeConfirmOpen, attemptClose]);
-
-  usePopoverDialog({
-    open: emojiOpen,
-    onClose: () => setEmojiOpen(false),
-    wrapperRef: emojiWrapRef,
-    popoverRef: emojiPopoverRef,
-    triggerRef: emojiTriggerRef,
-    initialFocusRef: emojiSearchRef,
-  });
 
   // Track mobile visualViewport so composer stays cleanly above the on-screen keyboard (mobile widths only)
   useEffect(() => {
@@ -911,38 +895,6 @@ export const ComposerModal: React.FC = () => {
     };
   }, [composer.open, isEditing, activeSessionId, hasDraftContent, buildDraftPayload]);
 
-  useEffect(() => {
-    if (!composer.open || !emojiOpen) return;
-    let cancelled = false;
-    setLoadingEmojis(true);
-    void ensureCustomEmojis?.().finally(() => {
-      if (!cancelled) setLoadingEmojis(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [composer.open, emojiOpen, ensureCustomEmojis]);
-
-  const visibleEmojis = useMemo(() => {
-    const pickerList = customEmojis.filter((e) => e.visible_in_picker !== false);
-    const q = emojiQuery.trim().toLowerCase();
-    const filtered = q
-      ? pickerList.filter(
-          (e) =>
-            e.shortcode.toLowerCase().includes(q) ||
-            (e.category ?? '').toLowerCase().includes(q),
-        )
-      : pickerList;
-    const grouped = new Map<string, CustomEmoji[]>();
-    for (const em of filtered) {
-      const cat = em.category?.trim() || 'Server Emojis';
-      const arr = grouped.get(cat) ?? [];
-      arr.push(em);
-      grouped.set(cat, arr);
-    }
-    return Array.from(grouped.entries());
-  }, [customEmojis, emojiQuery]);
-
   const resolveActiveSegmentId = useCallback((): string => {
     if (focusedSegmentId && segments.some((s) => s.id === focusedSegmentId)) {
       return focusedSegmentId;
@@ -950,19 +902,18 @@ export const ComposerModal: React.FC = () => {
     return segments[0]?.id ?? '';
   }, [focusedSegmentId, segments]);
 
-  const insertEmojiShortcode = (shortcode: string) => {
+  const insertEmoji = (token: string, isCustom: boolean) => {
     const targetId = resolveActiveSegmentId();
     const targetSeg = segments.find((s) => s.id === targetId) ?? segments[0];
     if (!targetSeg) return;
-    const token = `:${shortcode}:`;
     const el = getSegmentTextareaEl(targetSeg.id);
     if (el) {
       const start = el.selectionStart ?? targetSeg.text.length;
       const end = el.selectionEnd ?? targetSeg.text.length;
       const before = targetSeg.text.slice(0, start);
       const after = targetSeg.text.slice(end);
-      const padBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-      const padAfter = after.length === 0 || !/^\s/.test(after) ? ' ' : '';
+      const padBefore = isCustom && before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+      const padAfter = isCustom && (after.length === 0 || !/^\s/.test(after)) ? ' ' : '';
       const nextText = `${before}${padBefore}${token}${padAfter}${after}`;
       const nextCaret = before.length + padBefore.length + token.length + padAfter.length;
       updateSegment(targetSeg.id, (seg) => ({ ...seg, text: nextText }));
@@ -972,9 +923,10 @@ export const ComposerModal: React.FC = () => {
         el.setSelectionRange(nextCaret, nextCaret);
       }, 0);
     } else {
+      const padBefore = isCustom && targetSeg.text.length > 0 && !/\s$/.test(targetSeg.text) ? ' ' : '';
       updateSegment(targetSeg.id, (seg) => ({
         ...seg,
-        text: `${seg.text}${seg.text && !/\s$/.test(seg.text) ? ' ' : ''}${token} `,
+        text: `${seg.text}${padBefore}${token}${isCustom ? ' ' : ''}`,
       }));
       setEmojiOpen(false);
     }
@@ -2539,73 +2491,24 @@ export const ComposerModal: React.FC = () => {
                 aria-haspopup="dialog"
                 aria-expanded={emojiOpen}
                 aria-label="Insert custom emoji"
-                title="Insert server custom emoji"
-                onClick={() => {
-                  setEmojiQuery('');
-                  setEmojiOpen((v) => !v);
-                }}
+                title="Insert emoji (or type :shortcode:)"
+                onClick={() => setEmojiOpen((v) => !v)}
               >
                 <Smile size={14} aria-hidden="true" />
                 Emoji
               </button>
 
               {emojiOpen && (
-                <div
-                  ref={emojiPopoverRef}
-                  tabIndex={-1}
-                  className="emoji-picker-popover"
-                  role="dialog"
-                  aria-label="Custom emoji picker"
-                >
-                  <div className="search-box" style={{ marginBottom: 8 }}>
-                    <Search size={13} aria-hidden="true" />
-                    <input
-                      ref={emojiSearchRef}
-                      type="search"
-                      className="input"
-                      style={{ padding: '5px 8px 5px 28px', fontSize: '0.82rem' }}
-                      placeholder="Search server emojis…"
-                      aria-label="Search custom emojis"
-                      value={emojiQuery}
-                      onChange={(e) => setEmojiQuery(e.target.value)}
-                    />
-                  </div>
-                  <div className="emoji-picker-scroll">
-                    {visibleEmojis.length === 0 ? (
-                      <div style={{ padding: 12, textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {loadingEmojis && customEmojis.length === 0
-                          ? 'Loading server emojis…'
-                          : customEmojis.length === 0
-                            ? 'This server has no custom emojis in its picker.'
-                            : 'No matching custom emojis.'}
-                      </div>
-                    ) : (
-                      visibleEmojis.map(([category, items]) => (
-                        <div key={category} className="emoji-picker-group">
-                          <div className="emoji-picker-cat">{category}</div>
-                          <div className="emoji-picker-grid">
-                            {items.map((em) => (
-                              <button
-                                key={em.shortcode}
-                                type="button"
-                                className="emoji-picker-btn"
-                                title={`:${em.shortcode}:`}
-                                aria-label={`Insert :${em.shortcode}:`}
-                                onClick={() => insertEmojiShortcode(em.shortcode)}
-                              >
-                                <img
-                                  src={em.static_url || em.url}
-                                  alt={`:${em.shortcode}:`}
-                                  loading="lazy"
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
+                <QuickEmojiPickerPopover
+                  wrapperRef={emojiWrapRef}
+                  triggerRef={emojiTriggerRef}
+                  align="end"
+                  dialogLabel="Custom emoji picker"
+                  searchLabel="Search custom emojis"
+                  searchPlaceholder="Search emojis…"
+                  onSelect={insertEmoji}
+                  onClose={() => setEmojiOpen(false)}
+                />
               )}
             </div>
 

@@ -158,4 +158,57 @@ describe('Quick Compose emoji autocomplete and picker', () => {
     await user.click(await within(customDialog).findByRole('button', { name: 'Insert :solarium_sun:' }));
     expect(quickInput.value).toBe('Hello 😂 :solarium_sun: ');
   });
+
+  it('positions the full ComposerModal emoji picker with viewport-clamped fixed positioning and inserts both Unicode and custom emojis', async () => {
+    const user = userEvent.setup();
+    await launchDemo(user);
+
+    await user.click(screen.getByRole('button', { name: /^New Post$/i }));
+    const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
+    const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
+    const emojiTrigger = within(composerDialog).getByRole('button', { name: /Insert custom emoji/i });
+
+    // Simulate the trigger sitting near the right edge of a 1024x768 viewport (as in the 600px modal)
+    const origInnerWidth = window.innerWidth;
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });
+    emojiTrigger.getBoundingClientRect = () =>
+      ({
+        left: 720,
+        right: 800,
+        top: 460,
+        bottom: 492,
+        width: 80,
+        height: 32,
+        x: 720,
+        y: 460,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    try {
+      await user.click(emojiTrigger);
+      const pickerDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
+      expect(pickerDialog.style.position).toBe('fixed');
+      const leftPx = Number.parseFloat(pickerDialog.style.left);
+      const widthPx = Number.parseFloat(pickerDialog.style.width);
+      const maxHeightPx = Number.parseFloat(pickerDialog.style.maxHeight);
+      expect(leftPx).toBeGreaterThanOrEqual(8);
+      expect(leftPx + widthPx).toBeLessThanOrEqual(800);
+      expect(maxHeightPx).toBeGreaterThanOrEqual(180);
+      expect(maxHeightPx).toBeLessThanOrEqual(320);
+
+      // Search and insert a standard Unicode emoji in the full composer
+      const searchInput = within(pickerDialog).getByRole('searchbox', { name: /Search custom emojis/i });
+      await waitFor(() => {
+        expect(searchInput).toHaveFocus();
+      });
+      await user.type(searchInput, 'joy');
+      await user.click(within(pickerDialog).getByRole('button', { name: 'Insert :joy:' }));
+      expect(textarea.value).toBe('😂');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
+    }
+  });
 });

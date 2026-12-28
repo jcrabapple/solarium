@@ -10,6 +10,10 @@ interface QuickEmojiPickerPopoverProps {
   triggerRef: React.RefObject<HTMLElement | null>;
   onSelect: (token: string, isCustom: boolean) => void;
   onClose: () => void;
+  align?: 'start' | 'end';
+  dialogLabel?: string;
+  searchLabel?: string;
+  searchPlaceholder?: string;
 }
 
 export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = ({
@@ -17,6 +21,10 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
   triggerRef,
   onSelect,
   onClose,
+  align = 'start',
+  dialogLabel = 'Emoji picker',
+  searchLabel = 'Search emojis',
+  searchPlaceholder = 'Search emojis…',
 }) => {
   const { customEmojis = [] } = useAppCore();
   const actions = useAppActions();
@@ -49,7 +57,7 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
     };
   }, [ensureCustomEmojis]);
 
-  // Viewport-aware fixed positioning so the right rail never clips the popover
+  // Viewport-aware fixed positioning so modal cards and rails never clip the popover
   useLayoutEffect(() => {
     const updatePosition = () => {
       const trigger = triggerRef.current;
@@ -59,19 +67,22 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       const vpWidth = vv ? vv.width : window.innerWidth;
       const vpHeight = vv ? vv.height : window.innerHeight;
       const vpTop = vv ? vv.offsetTop : 0;
-      const width = Math.min(304, vpWidth - 16);
-      const preferredLeft = Math.min(Math.max(8, rect.left), Math.max(8, vpWidth - width - 8));
-      const spaceBelow = vpTop + vpHeight - rect.bottom - 10;
-      const spaceAbove = rect.top - vpTop - 10;
+      const width = Math.min(328, vpWidth - 16);
+      const rawLeft = align === 'end' ? rect.right - width : rect.left;
+      const preferredLeft = Math.min(Math.max(8, rawLeft), Math.max(8, vpWidth - width - 8));
+      const spaceBelow = vpTop + vpHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - vpTop - 12;
       const openAbove = spaceBelow < 260 && spaceAbove > spaceBelow;
+      const availableHeight = Math.max(180, Math.min(320, openAbove ? spaceAbove : spaceBelow));
 
       setPopoverStyle({
         position: 'fixed',
         left: `${preferredLeft}px`,
         width: `${width}px`,
+        maxHeight: `${availableHeight}px`,
         ...(openAbove
-          ? { bottom: `${Math.max(8, window.innerHeight - rect.top + 6)}px`, top: 'auto' }
-          : { top: `${rect.bottom + 6}px`, bottom: 'auto' }),
+          ? { bottom: `${Math.max(8, window.innerHeight - rect.top + 8)}px`, top: 'auto' }
+          : { top: `${Math.max(8, rect.bottom + 8)}px`, bottom: 'auto' }),
       });
     };
 
@@ -84,7 +95,7 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       window.removeEventListener('scroll', updatePosition, true);
       window.visualViewport?.removeEventListener('resize', updatePosition);
     };
-  }, [triggerRef]);
+  }, [triggerRef, align]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -137,17 +148,17 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       className="emoji-picker-popover quick-emoji-popover"
       style={popoverStyle}
       role="dialog"
-      aria-label="Emoji picker"
+      aria-label={dialogLabel}
     >
-      <div className="search-box" style={{ marginBottom: 8 }}>
+      <div className="search-box emoji-picker-search">
         <Search size={13} aria-hidden="true" />
         <input
           ref={searchRef}
           type="search"
           className="input"
           style={{ padding: '5px 8px 5px 28px', fontSize: '0.82rem' }}
-          placeholder="Search emojis…"
-          aria-label="Search emojis"
+          placeholder={searchPlaceholder}
+          aria-label={searchLabel}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
