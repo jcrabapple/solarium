@@ -184,31 +184,31 @@ describe('Popover dialog keyboard focus management in ComposerModal and ProfileR
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
-    const emojiTrigger = within(composerDialog).getByRole('button', { name: /Insert custom emoji/i });
+    const emojiTrigger = within(composerDialog).getByRole('button', { name: /^Insert emoji$/i });
 
     // Opening emoji-picker-popover moves focus to emojiSearchRef
     await user.click(emojiTrigger);
-    const emojiDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
-    const searchInput = within(emojiDialog).getByRole('searchbox', { name: /Search custom emojis/i });
+    const emojiDialog = within(composerDialog).getByRole('dialog', { name: /^Emoji picker$/i });
+    const searchInput = within(emojiDialog).getByRole('searchbox', { name: /^Search emojis$/i });
     await waitFor(() => {
       expect(searchInput).toHaveFocus();
     });
 
     // Pressing Escape closes only emoji-picker-popover, keeps ComposerModal open, and restores focus to Emoji trigger
     await user.keyboard('{Escape}');
-    expect(within(composerDialog).queryByRole('dialog', { name: /Custom emoji picker/i })).not.toBeInTheDocument();
+    expect(within(composerDialog).queryByRole('dialog', { name: /^Emoji picker$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: /New Post/i })).toBeInTheDocument();
     expect(emojiTrigger).toHaveFocus();
 
     // Selecting an emoji closes the picker and moves focus + caret to textareaRef
     await user.type(textarea, 'Hello');
     await user.click(emojiTrigger);
-    const reopenedEmojiDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
+    const reopenedEmojiDialog = within(composerDialog).getByRole('dialog', { name: /^Emoji picker$/i });
     await waitFor(() => {
-      expect(within(reopenedEmojiDialog).getByRole('searchbox', { name: /Search custom emojis/i })).toHaveFocus();
+      expect(within(reopenedEmojiDialog).getByRole('searchbox', { name: /^Search emojis$/i })).toHaveFocus();
     });
     await user.click(within(reopenedEmojiDialog).getByRole('button', { name: /Insert :solarium_sun:/i }));
-    expect(within(composerDialog).queryByRole('dialog', { name: /Custom emoji picker/i })).not.toBeInTheDocument();
+    expect(within(composerDialog).queryByRole('dialog', { name: /^Emoji picker$/i })).not.toBeInTheDocument();
     expect(textarea.value).toBe('Hello :solarium_sun: ');
     await waitFor(() => {
       expect(textarea).toHaveFocus();
@@ -219,11 +219,11 @@ describe('Popover dialog keyboard focus management in ComposerModal and ProfileR
     // Clicking an outside interactive control closes emoji-picker-popover without stealing focus back to Emoji trigger
     await user.click(emojiTrigger);
     await waitFor(() => {
-      expect(within(composerDialog).getByRole('searchbox', { name: /Search custom emojis/i })).toHaveFocus();
+      expect(within(composerDialog).getByRole('searchbox', { name: /^Search emojis$/i })).toHaveFocus();
     });
     const cwBtn = within(composerDialog).getByRole('button', { name: /^Content warning$/i });
     await user.click(cwBtn);
-    expect(within(composerDialog).queryByRole('dialog', { name: /Custom emoji picker/i })).not.toBeInTheDocument();
+    expect(within(composerDialog).queryByRole('dialog', { name: /^Emoji picker$/i })).not.toBeInTheDocument();
     expect(emojiTrigger).not.toHaveFocus();
     expect(cwBtn).toHaveFocus();
   });

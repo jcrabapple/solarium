@@ -166,7 +166,8 @@ describe('Quick Compose emoji autocomplete and picker', () => {
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
-    const emojiTrigger = within(composerDialog).getByRole('button', { name: /Insert custom emoji/i });
+    const emojiTrigger = within(composerDialog).getByRole('button', { name: /^Insert emoji$/i });
+    expect(emojiTrigger).not.toHaveAttribute('aria-controls');
 
     // Simulate the trigger sitting near the right edge of a 1024x768 viewport (as in the 600px modal)
     const origInnerWidth = window.innerWidth;
@@ -188,7 +189,9 @@ describe('Quick Compose emoji autocomplete and picker', () => {
 
     try {
       await user.click(emojiTrigger);
-      const pickerDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
+      const pickerDialog = within(composerDialog).getByRole('dialog', { name: /^Emoji picker$/i });
+      expect(pickerDialog.id).toBeTruthy();
+      expect(emojiTrigger).toHaveAttribute('aria-controls', pickerDialog.id);
       expect(pickerDialog.style.position).toBe('fixed');
       const leftPx = Number.parseFloat(pickerDialog.style.left);
       const widthPx = Number.parseFloat(pickerDialog.style.width);
@@ -199,16 +202,126 @@ describe('Quick Compose emoji autocomplete and picker', () => {
       expect(maxHeightPx).toBeLessThanOrEqual(320);
 
       // Search and insert a standard Unicode emoji in the full composer
-      const searchInput = within(pickerDialog).getByRole('searchbox', { name: /Search custom emojis/i });
+      const searchInput = within(pickerDialog).getByRole('searchbox', { name: /^Search emojis$/i });
       await waitFor(() => {
         expect(searchInput).toHaveFocus();
       });
       await user.type(searchInput, 'joy');
       await user.click(within(pickerDialog).getByRole('button', { name: 'Insert :joy:' }));
       expect(textarea.value).toBe('😂');
+      expect(emojiTrigger).not.toHaveAttribute('aria-controls');
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
     }
+  });
+
+  it('supports roving tabindex, 2D arrow-key and Home/End grid navigation, live status announcements, semantic category groups, decorative alt="", and aria-controls', async () => {
+    const user = userEvent.setup();
+    await launchDemo(user);
+
+    const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
+    const emojiTrigger = within(quickSection).getByRole('button', { name: /^Insert emoji$/i });
+    expect(emojiTrigger).not.toHaveAttribute('aria-controls');
+
+    await user.click(emojiTrigger);
+    const pickerDialog = await screen.findByRole('dialog', { name: 'Emoji picker' });
+    expect(pickerDialog.id).toBeTruthy();
+    expect(emojiTrigger).toHaveAttribute('aria-controls', pickerDialog.id);
+
+    const searchInput = within(pickerDialog).getByRole('searchbox', { name: 'Search emojis' });
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+
+    // Semantic category groups with h3 headings linked by aria-labelledby
+    const groups = within(pickerDialog).getAllByRole('group');
+    expect(groups.length).toBeGreaterThan(1);
+    for (const group of groups) {
+      const labelledBy = group.getAttribute('aria-labelledby');
+      expect(labelledBy).toBeTruthy();
+      const heading = within(group).getByRole('heading', { level: 3 });
+      expect(heading.id).toBe(labelledBy);
+    }
+
+    // Custom emoji images are decorative (alt="") because parent button carries aria-label
+    const customImgs = pickerDialog.querySelectorAll<HTMLImageElement>('.emoji-picker-btn img');
+    expect(customImgs.length).toBeGreaterThan(0);
+    for (const img of customImgs) {
+      expect(img).toHaveAttribute('alt', '');
+    }
+
+    // Roving tabindex: exactly one emoji button has tabIndex=0, all others have tabIndex=-1
+    const allButtons = within(pickerDialog).getAllByRole('button');
+    expect(allButtons.length).toBeGreaterThan(10);
+    expect(allButtons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    expect(allButtons[0].tabIndex).toBe(0);
+    expect(allButtons[1].tabIndex).toBe(-1);
+
+    // ArrowDown from search input moves focus to active emoji button
+    await user.keyboard('{ArrowDown}');
+    expect(allButtons[0]).toHaveFocus();
+
+    // ArrowRight / ArrowLeft move horizontally and update roving tabIndex
+    await user.keyboard('{ArrowRight}');
+    expect(allButtons[1]).toHaveFocus();
+    expect(allButtons[1].tabIndex).toBe(0);
+    expect(allButtons[0].tabIndex).toBe(-1);
+
+    await user.keyboard('{ArrowLeft}');
+    expect(allButtons[0]).toHaveFocus();
+    expect(allButtons[0].tabIndex).toBe(0);
+
+    // ArrowDown / ArrowUp move vertically across rows
+    await user.keyboard('{ArrowDown}');
+    const afterDown = document.activeElement as HTMLButtonElement;
+    expect(afterDown).not.toBe(allButtons[0]);
+    expect(allButtons).toContain(afterDown);
+    expect(afterDown.tabIndex).toBe(0);
+
+    await user.keyboard('{ArrowUp}');
+    expect(allButtons[0]).toHaveFocus();
+
+    // End / Home jump to last and first visible emoji buttons
+    await user.keyboard('{End}');
+    expect(allButtons[allButtons.length - 1]).toHaveFocus();
+    expect(allButtons[allButtons.length - 1].tabIndex).toBe(0);
+
+    await user.keyboard('{Home}');
+    expect(allButtons[0]).toHaveFocus();
+    expect(allButtons[0].tabIndex).toBe(0);
+
+    // Live status region announces debounced match count, empty state, and clears when query resets
+    const liveStatus = within(pickerDialog).getByRole('status');
+    expect(liveStatus).toHaveAttribute('aria-live', 'polite');
+    expect(liveStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(liveStatus).toHaveTextContent('');
+
+    await user.click(searchInput);
+    await user.type(searchInput, 'solarium_sun');
+    await waitFor(() => {
+      expect(liveStatus).toHaveTextContent('1 matching emoji.');
+    });
+
+    // Empty state announces "No matching emojis." via live region while visible empty div is aria-hidden
+    await user.clear(searchInput);
+    await user.type(searchInput, 'zzzz_no_such_emoji_xyz');
+    await waitFor(() => {
+      expect(liveStatus).toHaveTextContent('No matching emojis.');
+    });
+    const visibleEmpty = within(pickerDialog).getByText('No matching emojis.', { selector: 'div:not(.sr-only)' });
+    expect(visibleEmpty).toHaveAttribute('aria-hidden', 'true');
+
+    // Clearing query resets activeIndex to 0 and clears live status
+    await user.clear(searchInput);
+    await waitFor(() => {
+      expect(liveStatus).toHaveTextContent('');
+    });
+    const resetButtons = within(pickerDialog).getAllByRole('button');
+    expect(resetButtons[0].tabIndex).toBe(0);
+
+    // Closing removes aria-controls
+    await user.keyboard('{Escape}');
+    expect(emojiTrigger).not.toHaveAttribute('aria-controls');
   });
 });
