@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { ListeningPill } from '../components/ListeningPill';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
   DEFAULT_FEDISCROBBLE_PREFERENCES,
   FediScrobbleClient,
@@ -437,5 +438,111 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
       expect(link.getAttribute('href')).toBe('https://fediscrobble.app/users/jason');
     });
     expect(document.querySelector('img.listening-pill-cover')).toBeNull();
+  });
+
+  it('safely ignores malformed percent-encoded, whitespace-only, and control-character handles without throwing', () => {
+    // Malformed percent-encoded URL in verified field returns null instead of throwing URIError
+    expect(
+      discoverFediScrobbleProfile(
+        [
+          {
+            name: 'Music',
+            value: '<a href="https://fediscrobble.example/users/%E0%A4%A">Listening</a>',
+            verified_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        { requireVerified: true },
+      ),
+    ).toBeNull();
+
+    // Stray % and truncated percent-encoding in fields return null
+    for (const badHandle of ['alice%', 'alice%2', 'alice%ZZ', '%20%20', '%00', 'alice%0A', 'alice%7F']) {
+      expect(
+        discoverFediScrobbleProfile(
+          [
+            {
+              name: 'Music',
+              value: `<a href="https://fediscrobble.example/users/${badHandle}">Listening</a>`,
+              verified_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          { requireVerified: true },
+        ),
+      ).toBeNull();
+    }
+
+    // Malformed percent-encoded URL in bio HTML returns null instead of throwing URIError
+    expect(
+      discoverFediScrobbleProfile([], {
+        requireVerified: false,
+        note: '<p>Scrobbling: <a href="https://fediscrobble.example/users/%E0%A4%A">music</a></p>',
+      }),
+    ).toBeNull();
+
+    // Malformed candidate earlier in account.fields skips cleanly to a later valid field
+    const fromLaterField = discoverFediScrobbleProfile(
+      [
+        {
+          name: 'Music',
+          value: '<a href="https://fediscrobble.example/users/%E0%A4%A">broken</a>',
+          verified_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          name: 'Listening',
+          value: '<a href="https://fediscrobble.app/users/jos%C3%A9">valid</a>',
+          verified_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      { requireVerified: true },
+    );
+    expect(fromLaterField).toEqual({
+      origin: 'https://fediscrobble.app',
+      handle: 'josé',
+      profileUrl: 'https://fediscrobble.app/users/jos%C3%A9',
+      verified: true,
+      source: 'field',
+    });
+
+    // Malformed candidate earlier in bio HTML skips cleanly to a later valid bio link
+    const fromLaterBio = discoverFediScrobbleProfile([], {
+      requireVerified: false,
+      note: '<p>Scrobbling: <a href="https://fediscrobble.example/users/%E0%A4%A">broken</a></p><p>FediScrobble: <a href="https://music.example.org/@alice">valid</a></p>',
+    });
+    expect(fromLaterBio).toEqual({
+      origin: 'https://music.example.org',
+      handle: 'alice',
+      profileUrl: 'https://music.example.org/users/alice',
+      verified: false,
+      source: 'bio',
+    });
+  });
+
+  it('does not crash ErrorBoundary when ListeningPill receives malformed percent-encoded handles with followingOnly', () => {
+    const mockFetch = vi.fn<typeof fetch>(() => Promise.resolve(mockMatchedTrackResponse()));
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const { container } = render(
+      <ErrorBoundary>
+        <ListeningPill
+          fields={[
+            {
+              name: 'Music',
+              value: '<a href="https://fediscrobble.example/users/%E0%A4%A">Listening</a>',
+              verified_at: '2026-01-01T00:00:00Z',
+            },
+          ]}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          requireVerified
+          followingOnly
+          client={client}
+        />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Something went wrong/i)).toBeNull();
+    expect(container.firstChild).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });
