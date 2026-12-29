@@ -85,7 +85,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2.5px solid var(--accent);
+  outline: 2.5px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -906,7 +906,7 @@ button {
   border-radius: var(--radius-sm);
   font-weight: 600;
   font-size: 0.88rem;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   text-decoration: none;
@@ -982,8 +982,9 @@ button {
 .input:focus,
 .textarea:focus,
 .select:focus {
-  border-color: var(--accent);
-  outline: none;
+  border-color: var(--focus-ring);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .textarea {
@@ -1089,12 +1090,12 @@ button {
 }
 
 .stretched-card-trigger:focus-visible {
-  outline: 2.5px solid var(--accent);
+  outline: 2.5px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
 .stretched-card:has(.stretched-card-trigger:focus-visible) {
-  outline: 2.5px solid var(--accent);
+  outline: 2.5px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -2365,7 +2366,7 @@ button {
 }
 
 .compact-composer-cw-row:focus-within {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
@@ -2497,7 +2498,7 @@ button {
 }
 
 .compact-composer-visibility-wrap:focus-within {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
@@ -3478,7 +3479,7 @@ button {
   color: var(--text-primary);
 }
 .active-filter-chip-remove:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -3506,7 +3507,7 @@ button {
   background: var(--bg-surface-hover);
 }
 .active-filter-clear:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -4652,7 +4653,7 @@ button {
 }
 
 .focal-picker-slider:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -6231,3 +6232,23 @@ button {
   }
 }
 
+
+@media (forced-colors: active) {
+  :focus-visible,
+  .input:focus,
+  .textarea:focus,
+  .select:focus,
+  .active-filter-chip-remove:focus-visible,
+  .active-filter-clear:focus-visible,
+  .focal-picker-slider:focus-visible,
+  .stretched-card:has(.stretched-card-trigger:focus-visible),
+  .compact-composer-cw-row:focus-within,
+  .compact-composer-visibility-wrap:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .stretched-card:has(.stretched-card-trigger:focus-visible) {
+    outline-offset: -2px;
+  }
+}
