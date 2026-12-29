@@ -196,7 +196,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
 
     // Open account switcher and click sign out -> opens confirmation dialog
     await user.click(switcherBtn);
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
 
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(within(confirmDialog).getByText(/Sign out of @alex@solarium\.demo\?/i)).toBeInTheDocument();
@@ -209,7 +209,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
 
     // Confirming removes the session and returns to the welcome screen
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog2).getByRole('button', { name: /^Sign out$/i }));
     expect(await screen.findByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();

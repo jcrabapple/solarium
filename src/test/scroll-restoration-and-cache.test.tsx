@@ -564,7 +564,7 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     setWindowScrollY(480);
     const switcherBtn = screen.getByRole('button', { name: /Switch or add account/i });
     fireEvent.click(switcherBtn);
-    const signOutBtn = screen.getByRole('button', { name: /Sign out of solarium\.demo/i });
+    const signOutBtn = screen.getByRole('button', { name: /Sign out of @alex@solarium\.demo/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
     });
@@ -622,7 +622,7 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     setWindowScrollY(520);
     const switcherBtn = screen.getByRole('button', { name: /Switch or add account/i });
     fireEvent.click(switcherBtn);
-    const signOutBtn = screen.getByRole('button', { name: /Sign out of solarium\.demo/i });
+    const signOutBtn = screen.getByRole('button', { name: /Sign out of @alex@solarium\.demo/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
     });

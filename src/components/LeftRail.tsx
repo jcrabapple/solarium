@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bookmark,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppActions, useAppCore, useAppOverlays, useAppUnread } from '../state/AppContext';
+import { countDrafts } from '../utils/drafts';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -72,14 +74,27 @@ export const LeftRail: React.FC = () => {
 
   const railRef = useRef<HTMLElement>(null);
   const lensTriggerRef = useRef<HTMLButtonElement>(null);
+  const switcherToggleRef = useRef<HTMLButtonElement>(null);
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = mobileMenuOpen && isCompactViewport;
   useDialogFocusTrap(isDrawerDialogActive, railRef);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const restoreSwitcherFocusRef = useRef(false);
   const [lensOpen, setLensOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [spacesOpenOverride, setSpacesOpenOverride] = useState<boolean | null>(null);
+
+  // Restore focus to the switcher toggle after the session switch/close has committed,
+  // so the toggle is not unmounted out from under the focused element.
+  useEffect(() => {
+    if (switcherOpen || !restoreSwitcherFocusRef.current) return;
+    restoreSwitcherFocusRef.current = false;
+    const toggle = switcherToggleRef.current;
+    if (toggle && toggle.isConnected) {
+      toggle.focus();
+    }
+  }, [switcherOpen, activeSession?.id]);
 
   useEffect(() => {
     const onOpenTimelineLens = () => {
@@ -492,6 +507,7 @@ export const LeftRail: React.FC = () => {
                 </div>
               </button>
               <button
+                ref={switcherToggleRef}
                 type="button"
                 className="btn btn-ghost btn-icon"
                 aria-expanded={switcherOpen}
@@ -519,56 +535,139 @@ export const LeftRail: React.FC = () => {
               <div className="account-name">{activeSession?.instance}</div>
               <div className="account-acct">Public guest mode</div>
             </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
-              Sign in
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
+                Sign in
+              </button>
+              {sessions.length > 1 && (
+                <button
+                  ref={switcherToggleRef}
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-expanded={switcherOpen}
+                  aria-label="Switch or add account"
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                >
+                  <ChevronsUpDown size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 
         {switcherOpen && (
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {sessions.map((s) => (
-              <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ flex: 1, justifyContent: 'flex-start', fontWeight: s.id === activeSession?.id ? 700 : 500 }}
-                  onClick={() => {
-                    switchSession(s.id);
-                    setSwitcherOpen(false);
-                  }}
-                >
-                  {s.account ? `@${s.account.username}` : s.instance}
-                  {s.mode === 'demo' ? ' (Demo)' : s.mode === 'public' ? ' (Guest)' : ''}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 26, height: 26 }}
-                  aria-label={`Sign out of ${s.instance}`}
-                  onClick={async () => {
-                    const label = s.account ? `@${s.account.acct}` : s.instance;
-                    const confirmed = await confirm({
-                      title: `Sign out of ${label}?`,
-                      description:
-                        s.mode === 'oauth'
-                          ? 'This will remove the saved session from this browser. You can sign back in at any time.'
-                          : 'This will remove this session from your account switcher.',
-                      confirmLabel: 'Sign out',
-                      tone: 'danger',
-                    });
-                    if (!confirmed) return;
-                    removeSession(s.id);
-                    setSwitcherOpen(false);
-                  }}
-                >
-                  <LogOut size={13} aria-hidden="true" />
-                </button>
-              </div>
-            ))}
+          <div
+            className="account-switcher-list"
+            role="group"
+            aria-label="Connected accounts"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                restoreSwitcherFocusRef.current = true;
+                setSwitcherOpen(false);
+              }
+            }}
+          >
+            {sessions.map((s) => {
+              const isActive = s.id === activeSession?.id;
+              const fullHandle = s.account ? `@${s.account.username}@${s.instance}` : s.instance;
+              const avatarSrc = s.account ? s.account.avatar_static || s.account.avatar : '';
+              const modeSuffix =
+                s.mode === 'public' ? ' (Guest)' : s.mode === 'demo' ? ' (Demo)' : '';
+              const fallbackName = `${s.instance}${modeSuffix}`;
+              const secondaryLabel = s.account
+                ? fullHandle
+                : s.mode === 'public'
+                  ? 'Public guest mode'
+                  : s.instance;
+
+              return (
+                <div key={s.id} className={`account-switcher-row${isActive ? ' is-active' : ''}`}>
+                  <button
+                    type="button"
+                    className="account-switcher-btn"
+                    aria-current={isActive ? 'true' : undefined}
+                    onClick={() => {
+                      if (!isActive) {
+                        switchSession(s.id);
+                      }
+                      restoreSwitcherFocusRef.current = true;
+                      setSwitcherOpen(false);
+                    }}
+                  >
+                    {avatarSrc ? (
+                      <img src={avatarSrc} alt="" className="avatar account-switcher-avatar" />
+                    ) : (
+                      <span
+                        className="account-switcher-avatar account-switcher-avatar-fallback"
+                        aria-hidden="true"
+                      >
+                        <Globe size={14} />
+                      </span>
+                    )}
+                    <span className="account-switcher-meta">
+                      <span className="account-switcher-name" title={s.account ? undefined : fallbackName}>
+                        {s.account ? (
+                          <span className="account-switcher-name-text">
+                            <AccountName
+                              name={s.account.display_name || s.account.username}
+                              emojis={s.account.emojis}
+                            />
+                          </span>
+                        ) : (
+                          <>
+                            <span className="account-switcher-name-text">{s.instance}</span>
+                            {modeSuffix && (
+                              <span className="account-switcher-mode-tag">{modeSuffix}</span>
+                            )}
+                          </>
+                        )}
+                      </span>
+                      <span className="account-switcher-handle" title={fullHandle}>
+                        {secondaryLabel}
+                      </span>
+                    </span>
+                    {isActive && (
+                      <Check
+                        size={14}
+                        className="account-switcher-check"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon account-switcher-signout"
+                    aria-label={`Sign out of ${fullHandle}`}
+                    title={`Sign out of ${fullHandle}`}
+                    onClick={async () => {
+                      const savedDraftCount = await countDrafts(s.id);
+                      const description =
+                        savedDraftCount > 0
+                          ? `Signing out revokes this session and permanently deletes ${savedDraftCount} saved ${savedDraftCount === 1 ? 'draft' : 'drafts'} for this account.`
+                          : s.mode === 'public'
+                            ? 'Signing out removes this guest session from your browser.'
+                            : 'Signing out revokes this session and permanently deletes any saved drafts for this account.';
+                      const confirmed = await confirm({
+                        title: `Sign out of ${fullHandle}?`,
+                        description,
+                        confirmLabel: 'Sign out',
+                        tone: 'danger',
+                      });
+                      if (!confirmed) return;
+                      removeSession(s.id);
+                      restoreSwitcherFocusRef.current = true;
+                      setSwitcherOpen(false);
+                    }}
+                  >
+                    <LogOut size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm account-switcher-add"
               onClick={() => {
                 setSwitcherOpen(false);
                 setAuthModalOpen(true);

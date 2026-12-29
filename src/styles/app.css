@@ -681,6 +681,120 @@ button {
   opacity: 0.6;
 }
 
+.account-switcher-list {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.account-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+  min-width: 0;
+}
+
+.account-switcher-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.account-switcher-row.is-active {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-subtle);
+}
+
+.account-switcher-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+  text-align: left;
+  border-radius: var(--radius-xs);
+}
+
+.account-switcher-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.account-switcher-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.account-switcher-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+
+.account-switcher-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.account-switcher-name-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-switcher-mode-tag {
+  flex-shrink: 0;
+  white-space: pre;
+}
+
+.account-switcher-handle {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-switcher-check {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.account-switcher-signout {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.account-switcher-signout:hover,
+.account-switcher-signout:focus-visible {
+  color: var(--danger-color);
+}
+
+.account-switcher-add {
+  width: 100%;
+  justify-content: center;
+}
+
 .rail-about {
   margin-top: 10px;
   padding: 10px 12px;
