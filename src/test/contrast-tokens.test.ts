@@ -117,7 +117,7 @@ function getAccentTokens(accent: string, theme?: string): Record<string, string>
   const result: Record<string, string> = {};
   if (accent === 'high-contrast') {
     const hc = getThemeTokens('high-contrast');
-    for (const key of ['--accent', '--accent-strong', '--accent-text', '--accent-soft', '--accent-fg']) {
+    for (const key of ['--accent', '--accent-strong', '--accent-text', '--focus-ring', '--accent-soft', '--accent-fg']) {
       if (hc[key]) result[key] = hc[key];
     }
     return result;
@@ -205,6 +205,32 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
       expect(tokens['--accent']).toBeDefined();
       expect(tokens['--accent-fg']).toBeDefined();
       expect(contrastRatio(tokens['--accent-fg'], tokens['--accent'])).toBeGreaterThanOrEqual(4.75);
+    });
+
+    it.each(THEMES)(
+      'theme "%s" --focus-ring achieves >= 3.0:1 against canvas, surface, elevated, and hover across all 5 accents',
+      (theme) => {
+        const surfaceKeys = ['--bg-canvas', '--bg-surface', '--bg-surface-elevated', '--bg-surface-hover'] as const;
+        for (const accent of ACCENT_PALETTES) {
+          const tokens = getEffectiveTokens(theme, accent);
+          const focusRing = resolveTokenValue(tokens, '--focus-ring');
+          for (const surfaceKey of surfaceKeys) {
+            const surface = resolveTokenValue(tokens, surfaceKey);
+            expect(
+              contrastRatio(focusRing, surface),
+              `${theme}/${accent} --focus-ring (${focusRing}) on ${surfaceKey} (${surface})`,
+            ).toBeGreaterThanOrEqual(3.0);
+          }
+        }
+      },
+    );
+
+    it.each(THEMES)('theme "%s" secondary .btn border (--border-control on --bg-surface) achieves >= 3.9:1', (theme) => {
+      const tokens = getThemeTokens(theme);
+      expect(
+        contrastRatio(tokens['--border-control'], tokens['--bg-surface']),
+        `${theme} --border-control on --bg-surface`,
+      ).toBeGreaterThanOrEqual(3.9);
     });
   });
 
@@ -389,6 +415,69 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
 
       expect(checkedThumbMatch).not.toBeNull();
       expect(checkedThumbMatch![1]).toContain('background: var(--accent-fg);');
+    });
+
+    it('binds :focus-visible outline rules to --focus-ring instead of --accent', () => {
+      const globalFocusMatch = APP_CSS.match(/(?:^|\n):focus-visible\s*\{([^}]+)\}/);
+      expect(globalFocusMatch).not.toBeNull();
+      expect(globalFocusMatch![1]).toContain('outline: 2.5px solid var(--focus-ring);');
+      expect(globalFocusMatch![1]).not.toContain('var(--accent)');
+
+      const stretchedTriggerMatch = APP_CSS.match(/\.stretched-card-trigger:focus-visible\s*\{([^}]+)\}/);
+      expect(stretchedTriggerMatch).not.toBeNull();
+      expect(stretchedTriggerMatch![1]).toContain('outline: 2.5px solid var(--focus-ring);');
+
+      const stretchedCardMatch = APP_CSS.match(
+        /\.stretched-card:has\(\.stretched-card-trigger:focus-visible\)\s*\{([^}]+)\}/,
+      );
+      expect(stretchedCardMatch).not.toBeNull();
+      expect(stretchedCardMatch![1]).toContain('outline: 2.5px solid var(--focus-ring);');
+
+      const focalSliderMatch = APP_CSS.match(/\.focal-picker-slider:focus-visible\s*\{([^}]+)\}/);
+      expect(focalSliderMatch).not.toBeNull();
+      expect(focalSliderMatch![1]).toContain('outline: 2px solid var(--focus-ring);');
+
+      const accentOutlineMatches = APP_CSS.match(/outline\s*:[^;]*var\(--accent\)/g);
+      expect(accentOutlineMatches).toBeNull();
+    });
+
+    it('binds secondary .btn border to --border-control while preserving primary, danger, and ghost overrides', () => {
+      const btnMatch = APP_CSS.match(/(?:^|\n)\.btn\s*\{([^}]+)\}/);
+      expect(btnMatch).not.toBeNull();
+      expect(btnMatch![1]).toContain('border: 1px solid var(--border-control);');
+      expect(btnMatch![1]).not.toContain('var(--border-subtle)');
+
+      const primaryMatch = APP_CSS.match(/(?:^|\n)\.btn-primary\s*\{([^}]+)\}/);
+      expect(primaryMatch).not.toBeNull();
+      expect(primaryMatch![1]).toContain('border-color: var(--accent);');
+
+      const dangerMatch = APP_CSS.match(/(?:^|\n)\.btn-danger\s*\{([^}]+)\}/);
+      expect(dangerMatch).not.toBeNull();
+      expect(dangerMatch![1]).toContain('border-color: var(--danger-bg);');
+
+      const ghostMatch = APP_CSS.match(/(?:^|\n)\.btn-ghost\s*\{([^}]+)\}/);
+      expect(ghostMatch).not.toBeNull();
+      expect(ghostMatch![1]).toContain('border-color: transparent;');
+    });
+
+    it('replaces outline: none on focused inputs with transparent outline and --focus-ring border', () => {
+      const inputFocusMatch = APP_CSS.match(/\.input:focus,\s*\.textarea:focus,\s*\.select:focus\s*\{([^}]+)\}/);
+      expect(inputFocusMatch).not.toBeNull();
+      expect(inputFocusMatch![1]).toContain('border-color: var(--focus-ring);');
+      expect(inputFocusMatch![1]).toContain('outline: 2px solid transparent;');
+      expect(inputFocusMatch![1]).toContain('outline-offset: 2px;');
+      expect(inputFocusMatch![1]).not.toContain('outline: none');
+    });
+
+    it('defines a @media (forced-colors: active) fallback with Highlight outline for focus-visible and form inputs', () => {
+      const forcedColorsIdx = APP_CSS.indexOf('@media (forced-colors: active)');
+      expect(forcedColorsIdx).toBeGreaterThan(-1);
+      const forcedColorsSlice = APP_CSS.slice(forcedColorsIdx);
+      expect(forcedColorsSlice).toContain(':focus-visible');
+      expect(forcedColorsSlice).toContain('.input:focus');
+      expect(forcedColorsSlice).toContain('.textarea:focus');
+      expect(forcedColorsSlice).toContain('.select:focus');
+      expect(forcedColorsSlice).toContain('outline: 2px solid Highlight;');
     });
   });
 });

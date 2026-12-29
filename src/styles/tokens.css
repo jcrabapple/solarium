@@ -183,11 +183,12 @@
   color-scheme: dark;
 }
 
-/* Accent Palettes — WCAG AA >= 4.5:1 for both filled buttons (--accent / --accent-fg) and text links (--accent-text) */
+/* Accent Palettes — WCAG AA >= 4.5:1 for both filled buttons (--accent / --accent-fg) and text links (--accent-text); --focus-ring matches --accent-text luminance (>= 4.97:1 on all surfaces) */
 :root[data-accent='terracotta'] {
   --accent: #ba4b2c;
   --accent-strong: #9f3c20;
   --accent-text: #f08e73;
+  --focus-ring: #f08e73;
   --accent-soft: rgba(200, 85, 53, 0.17);
   --bg-thread-focus: rgba(200, 85, 53, 0.08);
   --accent-fg: #ffffff;
@@ -195,12 +196,14 @@
 :root[data-theme='light'][data-accent='terracotta'],
 :root[data-theme='sunroom-light'][data-accent='terracotta'] {
   --accent-text: #a83b1d;
+  --focus-ring: #a83b1d;
 }
 
 :root[data-accent='indigo'] {
   --accent: #5558e6;
   --accent-strong: #4346cf;
   --accent-text: #9ea4ff;
+  --focus-ring: #9ea4ff;
   --accent-soft: rgba(85, 88, 230, 0.17);
   --bg-thread-focus: rgba(85, 88, 230, 0.08);
   --accent-fg: #ffffff;
@@ -208,12 +211,14 @@
 :root[data-theme='light'][data-accent='indigo'],
 :root[data-theme='sunroom-light'][data-accent='indigo'] {
   --accent-text: #3e41c7;
+  --focus-ring: #3e41c7;
 }
 
 :root[data-accent='forest'] {
   --accent: #1e8260;
   --accent-strong: #16684c;
   --accent-text: #4ad0a0;
+  --focus-ring: #4ad0a0;
   --accent-soft: rgba(30, 130, 96, 0.17);
   --bg-thread-focus: rgba(30, 130, 96, 0.08);
   --accent-fg: #ffffff;
@@ -221,12 +226,14 @@
 :root[data-theme='light'][data-accent='forest'],
 :root[data-theme='sunroom-light'][data-accent='forest'] {
   --accent-text: #126348;
+  --focus-ring: #126348;
 }
 
 :root[data-accent='plum'] {
   --accent: #8f44b8;
   --accent-strong: #75309b;
   --accent-text: #d69af5;
+  --focus-ring: #d69af5;
   --accent-soft: rgba(143, 68, 184, 0.17);
   --bg-thread-focus: rgba(143, 68, 184, 0.08);
   --accent-fg: #ffffff;
@@ -234,12 +241,14 @@
 :root[data-theme='light'][data-accent='plum'],
 :root[data-theme='sunroom-light'][data-accent='plum'] {
   --accent-text: #752b9c;
+  --focus-ring: #752b9c;
 }
 
 :root[data-accent='amber'] {
   --accent: #e09a26;
   --accent-strong: #c58214;
   --accent-text: #f5be58;
+  --focus-ring: #f5be58;
   --accent-soft: rgba(224, 154, 38, 0.19);
   --bg-thread-focus: rgba(224, 154, 38, 0.08);
   --accent-fg: #1b160d;
@@ -247,12 +256,14 @@
 :root[data-theme='light'][data-accent='amber'],
 :root[data-theme='sunroom-light'][data-accent='amber'] {
   --accent-text: #8a4d04;
+  --focus-ring: #8a4d04;
 }
 
 :root[data-theme='high-contrast'] {
   --accent: #ffe066;
   --accent-strong: #ffd43b;
   --accent-text: #ffe066;
+  --focus-ring: #ffe066;
   --accent-soft: rgba(255, 224, 102, 0.22);
   --bg-thread-focus: rgba(255, 224, 102, 0.08);
   --accent-fg: #000000;
