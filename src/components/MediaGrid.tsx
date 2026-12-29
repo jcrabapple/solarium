@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Volume2 } from 'lucide-react';
+import { Eye, EyeOff, Maximize2, Volume2 } from 'lucide-react';
 import type { MediaAttachment } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { ResilientImage } from './ResilientImage';
@@ -63,15 +63,33 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
               className={`media-tile${hasAlt ? ' has-alt' : ''}${isFailed ? ' is-error' : ''}`}
             >
               {att.type === 'video' || att.type === 'gifv' ? (
-                <video
-                  src={att.url}
-                  poster={att.preview_url ?? undefined}
-                  controls
-                  autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
-                  loop={att.type === 'gifv'}
-                  muted={att.type === 'gifv'}
-                  aria-label={att.description || 'Video attachment'}
-                />
+                <>
+                  <video
+                    src={att.url}
+                    poster={att.preview_url ?? undefined}
+                    controls
+                    autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
+                    loop={att.type === 'gifv'}
+                    muted={att.type === 'gifv'}
+                    aria-label={att.description || 'Video attachment'}
+                  />
+                  <button
+                    type="button"
+                    className="media-expand-btn"
+                    aria-label={
+                      att.description
+                        ? `Expand ${att.type === 'gifv' ? 'GIF' : 'video'} ${idx + 1}: ${att.description}`
+                        : `Expand ${att.type === 'gifv' ? 'GIF' : 'video'} ${idx + 1}`
+                    }
+                    title="Open in media viewer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openLightbox(attachments, idx);
+                    }}
+                  >
+                    <Maximize2 size={14} aria-hidden="true" />
+                  </button>
+                </>
               ) : att.type === 'audio' ? (
                 <div
                   style={{

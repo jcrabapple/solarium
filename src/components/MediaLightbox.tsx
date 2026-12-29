@@ -1,21 +1,54 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, Loader2, RotateCcw, X } from 'lucide-react';
-import { useAppActions, useAppOverlays } from '../state/AppContext';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  ImageOff,
+  Loader2,
+  RotateCcw,
+  Volume2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { safeExternalUrl } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 type LightboxLoadStatus = 'loading' | 'loaded' | 'error';
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.5;
+
+function clampZoom(value: number): number {
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+  return Math.round(clamped * 10) / 10;
+}
+
 export const MediaLightbox: React.FC = () => {
+  const { prefs } = useAppCore();
   const { lightbox } = useAppOverlays();
   const { closeLightbox } = useAppActions();
   const [idx, setIdx] = useState(0);
   const [loadStatus, setLoadStatus] = useState<LightboxLoadStatus>('loading');
   const [attempt, setAttempt] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const fullImgRef = useRef<HTMLImageElement>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressBackdropClickRef = useRef(false);
 
   useDialogFocusTrap(Boolean(lightbox), shellRef);
 
@@ -24,33 +57,79 @@ export const MediaLightbox: React.FC = () => {
   }, [lightbox]);
 
   const item = lightbox?.media[idx] ?? null;
+  const isVideo = item?.type === 'video' || item?.type === 'gifv';
+  const isAudio = item?.type === 'audio';
+  const isImage = Boolean(item) && !isVideo && !isAudio;
+
+  const applyZoom = useCallback((nextZoom: number) => {
+    const clamped = clampZoom(nextZoom);
+    setZoom(clamped);
+    if (clamped <= MIN_ZOOM) {
+      setPan({ x: 0, y: 0 });
+    }
+  }, []);
+
+  const zoomIn = useCallback(() => {
+    setZoom((prev) => clampZoom(prev + ZOOM_STEP));
+  }, []);
+
+  const zoomOut = useCallback(() => {
+    setZoom((prev) => {
+      const next = clampZoom(prev - ZOOM_STEP);
+      if (next <= MIN_ZOOM) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  }, []);
+
+  const resetZoom = useCallback(() => {
+    setZoom(MIN_ZOOM);
+    setPan({ x: 0, y: 0 });
+  }, []);
 
   useEffect(() => {
     if (!lightbox || !item) return;
-    setLoadStatus('loading');
+    setLoadStatus(isImage ? 'loading' : 'loaded');
     setAttempt(0);
     setPreviewFailed(false);
-  }, [lightbox, idx, item?.id, item?.url]);
+    setZoom(MIN_ZOOM);
+    setPan({ x: 0, y: 0 });
+    setIsPanning(false);
+    dragRef.current = null;
+    touchStartXRef.current = null;
+  }, [lightbox, idx, item?.id, item?.url, isImage]);
 
   useEffect(() => {
+    if (!isImage) return;
     const img = fullImgRef.current;
     if (loadStatus === 'loading' && img && img.complete && img.naturalWidth > 0) {
       setLoadStatus('loaded');
     }
-  }, [item?.url, attempt, loadStatus]);
+  }, [item?.url, attempt, loadStatus, isImage]);
 
   useEffect(() => {
     if (!lightbox) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'ArrowRight') {
         setIdx((i) => (i + 1) % lightbox.media.length);
       } else if (e.key === 'ArrowLeft') {
         setIdx((i) => (i - 1 + lightbox.media.length) % lightbox.media.length);
+      } else if (isImage && loadStatus !== 'error') {
+        if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          zoomIn();
+        } else if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          zoomOut();
+        } else if (e.key === '0') {
+          e.preventDefault();
+          resetZoom();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightbox]);
+  }, [lightbox, isImage, loadStatus, zoomIn, zoomOut, resetZoom]);
 
   if (!lightbox || !item) return null;
 
@@ -60,8 +139,51 @@ export const MediaLightbox: React.FC = () => {
     setLoadStatus('loading');
     setAttempt((prev) => prev + 1);
   };
-  const safeOriginalUrl = safeExternalUrl(item.remote_url || item.url);
-  const showPreviewPlaceholder = Boolean(item.preview_url) && !previewFailed && loadStatus === 'loading';
+  const safeOriginalUrl = safeExternalUrl(item.url) ?? safeExternalUrl(item.remote_url);
+  const showPreviewPlaceholder =
+    isImage && Boolean(item.preview_url) && !previewFailed && loadStatus === 'loading';
+  const showZoomControls = isImage && loadStatus !== 'error';
+  const zoomPercent = Math.round(zoom * 100);
+  const isZoomed = zoom > MIN_ZOOM;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLImageElement>) => {
+    if (!isImage || !isZoomed) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pan.x,
+      originY: pan.y,
+      moved: false,
+    };
+    setIsPanning(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLImageElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+      drag.moved = true;
+    }
+    setPan({ x: drag.originX + dx, y: drag.originY + dy });
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLImageElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (drag.moved) {
+      suppressBackdropClickRef.current = true;
+    }
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    dragRef.current = null;
+    setIsPanning(false);
+  };
 
   return (
     <div
@@ -69,17 +191,30 @@ export const MediaLightbox: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
-      onClick={closeLightbox}
+      onClick={() => {
+        if (suppressBackdropClickRef.current) {
+          suppressBackdropClickRef.current = false;
+          return;
+        }
+        closeLightbox();
+      }}
     >
       <div
         ref={shellRef}
         className="lightbox-shell"
         tabIndex={-1}
         onTouchStart={(e) => {
+          if (isZoomed) {
+            touchStartXRef.current = null;
+            return;
+          }
           touchStartXRef.current = e.touches[0]?.clientX ?? null;
         }}
         onTouchEnd={(e) => {
-          if (touchStartXRef.current === null || lightbox.media.length <= 1) return;
+          if (isZoomed || touchStartXRef.current === null || lightbox.media.length <= 1) {
+            touchStartXRef.current = null;
+            return;
+          }
           const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
           const delta = endX - touchStartXRef.current;
           touchStartXRef.current = null;
@@ -93,14 +228,64 @@ export const MediaLightbox: React.FC = () => {
           <span className="lightbox-counter">
             {idx + 1} / {lightbox.media.length}
           </span>
-          <button
-            type="button"
-            className="btn btn-icon lightbox-ctrl-btn lightbox-close-btn"
-            aria-label="Close media viewer"
-            onClick={closeLightbox}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
+          <div className="lightbox-actions">
+            {showZoomControls && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-icon lightbox-ctrl-btn"
+                  aria-label="Zoom out"
+                  title="Zoom out (-)"
+                  disabled={zoom <= MIN_ZOOM}
+                  onClick={zoomOut}
+                >
+                  <ZoomOut size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="btn lightbox-ctrl-btn lightbox-zoom-reset"
+                  aria-label="Reset zoom"
+                  title="Reset zoom (0)"
+                  disabled={!isZoomed && pan.x === 0 && pan.y === 0}
+                  onClick={resetZoom}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  <span>{zoomPercent}%</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon lightbox-ctrl-btn"
+                  aria-label="Zoom in"
+                  title="Zoom in (+)"
+                  disabled={zoom >= MAX_ZOOM}
+                  onClick={zoomIn}
+                >
+                  <ZoomIn size={16} aria-hidden="true" />
+                </button>
+              </>
+            )}
+            {safeOriginalUrl && !(isImage && loadStatus === 'error') && (
+              <a
+                href={safeOriginalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-icon lightbox-ctrl-btn"
+                aria-label="Open original"
+                title="Open original"
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-icon lightbox-ctrl-btn lightbox-close-btn"
+              aria-label="Close media viewer"
+              title="Close media viewer"
+              onClick={closeLightbox}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="lightbox-stage">
@@ -108,7 +293,7 @@ export const MediaLightbox: React.FC = () => {
             <button
               type="button"
               className="btn btn-icon lightbox-ctrl-btn lightbox-nav-prev"
-              aria-label="Previous image"
+              aria-label="Previous media"
               onClick={(e) => {
                 e.stopPropagation();
                 goPrev();
@@ -117,8 +302,42 @@ export const MediaLightbox: React.FC = () => {
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
           )}
-          <div className="lightbox-media-frame">
-            {loadStatus === 'error' ? (
+          <div
+            className="lightbox-media-frame"
+            onWheel={(e) => {
+              if (!showZoomControls) return;
+              if (e.deltaY < 0) zoomIn();
+              else if (e.deltaY > 0) zoomOut();
+            }}
+          >
+            {isVideo ? (
+              <video
+                key={`${item.id}-${item.url}`}
+                src={item.url}
+                poster={item.preview_url ?? undefined}
+                controls
+                playsInline
+                autoPlay={item.type === 'gifv' && prefs.autoplayGifs}
+                loop={item.type === 'gifv'}
+                muted={item.type === 'gifv'}
+                className="lightbox-video"
+                aria-label={
+                  item.description || (item.type === 'gifv' ? 'Animated GIF attachment' : 'Video attachment')
+                }
+                onClick={(e) => e.stopPropagation()}
+              />
+            ) : isAudio ? (
+              <div className="lightbox-audio-panel" onClick={(e) => e.stopPropagation()}>
+                <Volume2 size={32} className="lightbox-audio-icon" aria-hidden="true" />
+                <audio
+                  key={`${item.id}-${item.url}`}
+                  src={item.url}
+                  controls
+                  className="lightbox-audio"
+                  aria-label={item.description || 'Audio attachment'}
+                />
+              </div>
+            ) : loadStatus === 'error' ? (
               <div
                 className="lightbox-error-panel"
                 role="alert"
@@ -169,8 +388,21 @@ export const MediaLightbox: React.FC = () => {
                   ref={fullImgRef}
                   src={item.url}
                   alt={item.description || 'Expanded media'}
-                  className={`lightbox-img lightbox-full-img${loadStatus === 'loaded' ? ' is-loaded' : ' is-loading'}`}
+                  draggable={false}
+                  style={{
+                    transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  }}
+                  className={`lightbox-img lightbox-full-img${loadStatus === 'loaded' ? ' is-loaded' : ' is-loading'}${isZoomed ? ' is-zoomed' : ' is-zoomable'}${isPanning ? ' is-panning' : ''}`}
                   onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    if (isZoomed) resetZoom();
+                    else applyZoom(2);
+                  }}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUpOrCancel}
+                  onPointerCancel={handlePointerUpOrCancel}
                   onLoad={() => setLoadStatus('loaded')}
                   onError={() => setLoadStatus('error')}
                 />
@@ -192,7 +424,7 @@ export const MediaLightbox: React.FC = () => {
             <button
               type="button"
               className="btn btn-icon lightbox-ctrl-btn lightbox-nav-next"
-              aria-label="Next image"
+              aria-label="Next media"
               onClick={(e) => {
                 e.stopPropagation();
                 goNext();
