@@ -14,36 +14,156 @@ import {
 const sharedClient = new FediScrobbleClient({ windowSeconds: 300, batchDelayMs: 25 });
 
 const FOLLOWING_CACHE_TTL_MS = 5 * 60 * 1000;
-const followingCache = new Map<string, { value: boolean; expiresAt: number }>();
-const followingInFlight = new Map<string, Promise<boolean>>();
+const RELATIONSHIP_BATCH_MAX_SIZE = 40;
+const DEFAULT_RELATIONSHIP_BATCH_DELAY_MS = 25;
 
-async function resolveIsFollowing(
+interface FollowingCacheEntry {
+  value: boolean;
+  expiresAt: number;
+}
+
+interface PendingRelationshipBatch {
+  sessionKey: string;
+  mastodonClient: IMastodonClient;
+  entries: Map<string, Array<(value: boolean) => void>>;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface ClientRelationshipState {
+  cache: Map<string, FollowingCacheEntry>;
+  inFlight: Map<string, Promise<boolean>>;
+  pendingBatches: Map<string, PendingRelationshipBatch>;
+}
+
+let relationshipBatchDelayMs = DEFAULT_RELATIONSHIP_BATCH_DELAY_MS;
+let clientRelationshipStates = new WeakMap<IMastodonClient, ClientRelationshipState>();
+const activeBatchTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function getClientRelationshipState(mastodonClient: IMastodonClient): ClientRelationshipState {
+  let state = clientRelationshipStates.get(mastodonClient);
+  if (!state) {
+    state = {
+      cache: new Map(),
+      inFlight: new Map(),
+      pendingBatches: new Map(),
+    };
+    clientRelationshipStates.set(mastodonClient, state);
+  }
+  return state;
+}
+
+async function flushRelationshipBatch(
+  state: ClientRelationshipState,
+  sessionKey: string,
+): Promise<void> {
+  const batch = state.pendingBatches.get(sessionKey);
+  if (!batch) return;
+  state.pendingBatches.delete(sessionKey);
+  clearTimeout(batch.timer);
+  activeBatchTimers.delete(batch.timer);
+
+  const uniqueIds = Array.from(batch.entries.keys());
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += RELATIONSHIP_BATCH_MAX_SIZE) {
+    chunks.push(uniqueIds.slice(i, i + RELATIONSHIP_BATCH_MAX_SIZE));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        const relationships = await batch.mastodonClient.getRelationships(chunk);
+        const followingById = new Map<string, boolean>();
+        if (Array.isArray(relationships)) {
+          for (const rel of relationships) {
+            if (rel && typeof rel.id === 'string') {
+              followingById.set(rel.id, Boolean(rel.following));
+            }
+          }
+        }
+        const expiresAt = Date.now() + FOLLOWING_CACHE_TTL_MS;
+        for (const id of chunk) {
+          const value = followingById.get(id) ?? false;
+          const key = `${sessionKey}::${id}`;
+          state.cache.set(key, { value, expiresAt });
+          state.inFlight.delete(key);
+          const resolvers = batch.entries.get(id);
+          if (resolvers) {
+            for (const resolve of resolvers) resolve(value);
+          }
+        }
+      } catch {
+        for (const id of chunk) {
+          const key = `${sessionKey}::${id}`;
+          state.inFlight.delete(key);
+          const resolvers = batch.entries.get(id);
+          if (resolvers) {
+            for (const resolve of resolvers) resolve(false);
+          }
+        }
+      }
+    }),
+  );
+}
+
+function resolveIsFollowing(
   sessionKey: string,
   accountId: string,
   mastodonClient: IMastodonClient,
 ): Promise<boolean> {
+  const state = getClientRelationshipState(mastodonClient);
   const key = `${sessionKey}::${accountId}`;
-  const cached = followingCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.value;
+  const cached = state.cache.get(key);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.value);
+    }
+    state.cache.delete(key);
   }
-  const existing = followingInFlight.get(key);
+
+  const existing = state.inFlight.get(key);
   if (existing) return existing;
 
-  const pending = mastodonClient
-    .getRelationships([accountId])
-    .then((rels) => {
-      const value = Boolean(rels[0]?.following);
-      followingCache.set(key, { value, expiresAt: Date.now() + FOLLOWING_CACHE_TTL_MS });
-      return value;
-    })
-    .catch(() => false)
-    .finally(() => {
-      followingInFlight.delete(key);
-    });
+  const pending = new Promise<boolean>((resolve) => {
+    let batch = state.pendingBatches.get(sessionKey);
+    if (!batch) {
+      const timer = setTimeout(() => {
+        void flushRelationshipBatch(state, sessionKey);
+      }, relationshipBatchDelayMs);
+      activeBatchTimers.add(timer);
+      batch = {
+        sessionKey,
+        mastodonClient,
+        entries: new Map(),
+        timer,
+      };
+      state.pendingBatches.set(sessionKey, batch);
+    }
 
-  followingInFlight.set(key, pending);
+    let resolvers = batch.entries.get(accountId);
+    if (!resolvers) {
+      resolvers = [];
+      batch.entries.set(accountId, resolvers);
+    }
+    resolvers.push(resolve);
+  });
+
+  state.inFlight.set(key, pending);
   return pending;
+}
+
+/** Test-only helper to adjust the relationship micro-batch delay window for deterministic tests. */
+export function setFollowingBatchDelayMsForTests(delayMs: number): void {
+  relationshipBatchDelayMs = Math.max(0, delayMs);
+}
+
+/** Test-only helper to clear relationship caches, in-flight promises, and pending batch timers. */
+export function resetFollowingRelationshipStateForTests(): void {
+  for (const timer of activeBatchTimers) {
+    clearTimeout(timer);
+  }
+  activeBatchTimers.clear();
+  clientRelationshipStates = new WeakMap<IMastodonClient, ClientRelationshipState>();
+  relationshipBatchDelayMs = DEFAULT_RELATIONSHIP_BATCH_DELAY_MS;
 }
 
 export interface ListeningPillProps {
