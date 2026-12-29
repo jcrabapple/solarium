@@ -428,6 +428,71 @@ button {
   gap: 7px;
 }
 
+.rail-collapse-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.rail-collapse-subtitle {
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  padding-left: 20px;
+  line-height: 1.25;
+}
+
+.rail-spaces-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.rail-spaces-empty-text {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.rail-spaces-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rail-spaces-manage-link {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 2px 0;
+  transition: color var(--transition-fast);
+}
+
+.rail-spaces-manage-link:hover {
+  color: var(--accent-text);
+}
+
+.space-inspector-cue {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.collections-embedded-flush .collection-card {
+  margin: 10px 0 0;
+}
+
 .rail-collapse-meta {
   display: inline-flex;
   align-items: center;
@@ -660,7 +725,9 @@ button {
 .rail-about-footer {
   margin-top: 8px;
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   padding: 0 4px;
 }
 

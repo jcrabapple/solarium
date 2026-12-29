@@ -137,8 +137,8 @@ export const SettingsView: React.FC = () => {
   const [fediScrobbleOpen, setFediScrobbleOpen] = useState<boolean>(() => Boolean(prefs.fediscrobbleEnabled));
 
   useEffect(() => {
-    if (route.view === 'settings' && route.tab) {
-      setTab(route.tab);
+    if (route.view === 'settings') {
+      setTab(route.tab ?? 'preferences');
     }
   }, [route]);
 

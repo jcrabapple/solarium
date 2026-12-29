@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { FolderHeart, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { usePendingActions } from '../state/usePendingActions';
+import { CollectionsView } from './CollectionsView';
 import { AccountName } from './RichText';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
@@ -12,7 +13,7 @@ const REPLIES_LABELS: Record<List['replies_policy'], string> = {
 };
 
 export const ListsView: React.FC = () => {
-  const { client, lists, collections, capabilities } = useAppCore();
+  const { client, lists, collections, capabilities, route } = useAppCore();
   const {
     navigate,
     openInspector,
@@ -22,7 +23,15 @@ export const ListsView: React.FC = () => {
   } = useAppActions();
 
   const [filter, setFilter] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(
+    () => route?.view === 'lists' && Boolean(route.createList),
+  );
+
+  useEffect(() => {
+    if (route?.view === 'lists' && route.createList) {
+      setCreating(true);
+    }
+  }, [route]);
   const [title, setTitle] = useState('');
   const [repliesPolicy, setRepliesPolicy] = useState<List['replies_policy']>('list');
   const [exclusive, setExclusive] = useState(false);
@@ -46,18 +55,6 @@ export const ListsView: React.FC = () => {
   const filteredLists = useMemo(
     () => (q ? lists.filter((l) => l.title.toLowerCase().includes(q)) : lists),
     [lists, q],
-  );
-
-  const filteredCollections = useMemo(
-    () =>
-      q
-        ? collections.filter(
-            (c) =>
-              c.name.toLowerCase().includes(q) ||
-              (c.description ?? '').toLowerCase().includes(q),
-          )
-        : collections,
-    [collections, q],
   );
 
   const handleCreateList = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -202,7 +199,7 @@ export const ListsView: React.FC = () => {
         <div>
           <h1 className="center-header-title">
             <ListIcon size={20} color="var(--accent-text)" aria-hidden="true" />
-            Spaces &amp; Lists
+            Lists &amp; Spaces
           </h1>
           <div className="center-header-subtitle">
             {lists.length} {lists.length === 1 ? 'list' : 'lists'}
@@ -323,6 +320,7 @@ export const ListsView: React.FC = () => {
                   <div className="profile-field-row" style={{ gap: 10 }}>
                     <button
                       type="button"
+                      title="Open list timeline"
                       onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
                       style={{
                         display: 'flex',
@@ -344,6 +342,7 @@ export const ListsView: React.FC = () => {
                           {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
                         </div>
                       </div>
+                      <ChevronRight size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
                     </button>
                     {client?.isAuthenticated && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -541,51 +540,9 @@ export const ListsView: React.FC = () => {
         {(collections.length > 0 || capabilities.collections) && (
           <section aria-label="Collections">
             <h2 className="rail-section-title" style={{ marginBottom: 10 }}>
-              <span>Collections ({filteredCollections.length})</span>
+              <span>Collections ({collections.length})</span>
             </h2>
-            {filteredCollections.length === 0 ? (
-              <div className="empty-state" style={{ padding: '24px 12px' }}>
-                {collections.length === 0
-                  ? 'No collections yet. You can create and manage collections in Explore → Collections.'
-                  : 'No collections match your filter.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {filteredCollections.map((col) => (
-                  <div key={col.id} className="profile-field-row" style={{ gap: 10 }}>
-                    <button
-                      type="button"
-                      onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        flex: 1,
-                        minWidth: 0,
-                        textAlign: 'left',
-                        padding: '2px 0',
-                      }}
-                    >
-                      <FolderHeart size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
-                          {col.name}
-                        </div>
-                        {col.description && (
-                          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                            {col.description}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                      <Users size={13} aria-hidden="true" />
-                      {col.item_count ?? col.items_count ?? 0}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <CollectionsView embedded flush filterQuery={q} />
           </section>
         )}
       </div>

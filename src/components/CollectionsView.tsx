@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { FolderHeart, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FolderHeart, PanelRight, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { usePendingActions } from '../state/usePendingActions';
@@ -7,9 +7,15 @@ import { CardSkeleton } from './Skeleton';
 
 interface CollectionsViewProps {
   embedded?: boolean;
+  flush?: boolean;
+  filterQuery?: string;
 }
 
-export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = false }) => {
+export const CollectionsView: React.FC<CollectionsViewProps> = ({
+  embedded = false,
+  flush = false,
+  filterQuery = '',
+}) => {
   const { client, currentAccount, capabilities } = useAppCore();
   const { openInspector, refreshCollections, announce, confirm } = useAppActions();
   const [items, setItems] = useState<Collection[]>([]);
@@ -133,8 +139,21 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
     });
   };
 
+  const normalizedQuery = filterQuery.trim().toLowerCase();
+  const visibleItems = useMemo(
+    () =>
+      normalizedQuery
+        ? items.filter(
+            (c) =>
+              c.name.toLowerCase().includes(normalizedQuery) ||
+              (c.description ?? '').toLowerCase().includes(normalizedQuery),
+          )
+        : items,
+    [items, normalizedQuery],
+  );
+
   return (
-    <div>
+    <div className={flush ? 'collections-embedded-flush' : undefined}>
       {embedded ? (
         <div
           style={{
@@ -142,7 +161,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            padding: '14px 20px 4px',
+            padding: flush ? '0 0 8px' : '14px 20px 4px',
             flexWrap: 'wrap',
           }}
         >
@@ -266,13 +285,15 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
 
       {loading ? (
         <CardSkeleton count={3} variant="card" lines={3} label="Loading collections" />
-      ) : items.length === 0 ? (
-        <div className="empty-state">
-          No collections yet. Create one to curate and share favorite accounts.
+      ) : visibleItems.length === 0 ? (
+        <div className="empty-state" style={flush ? { padding: '24px 12px' } : undefined}>
+          {items.length === 0
+            ? 'No collections yet. Create one to curate and share favorite accounts.'
+            : 'No collections match your filter.'}
         </div>
       ) : (
         <div>
-          {items.map((col) => (
+          {visibleItems.map((col) => (
             <article key={col.id} className="collection-card">
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
                 <div>
@@ -381,8 +402,10 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({ embedded = fal
                 <button
                   type="button"
                   className="btn btn-sm"
+                  title="Opens collection in right inspector"
                   onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
                 >
+                  <PanelRight size={13} aria-hidden="true" />
                   Inspect members
                 </button>
               </div>

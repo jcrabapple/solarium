@@ -568,6 +568,10 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     await act(async () => {
       fireEvent.click(signOutBtn);
     });
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
+    });
     await waitFor(() => {
       expect(
         screen.getByRole('button', { name: /Try interactive demo/i }),
@@ -621,6 +625,10 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     const signOutBtn = screen.getByRole('button', { name: /Sign out of solarium\.demo/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
+    });
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
     });
 
     await waitFor(() => {
