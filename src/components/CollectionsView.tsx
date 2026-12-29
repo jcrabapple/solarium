@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FolderHeart, PanelRight, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { usePendingActions } from '../state/usePendingActions';
 import { CardSkeleton } from './Skeleton';
 
 interface CollectionsViewProps {
@@ -30,6 +31,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   const [editTagName, setEditTagName] = useState('');
   const [editLanguage, setEditLanguage] = useState('');
   const [editDiscoverable, setEditDiscoverable] = useState(true);
+  const pending = usePendingActions();
 
   const load = useCallback(async () => {
     if (!client) return;
@@ -57,25 +59,27 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client || !name.trim()) return;
-    try {
-      const created = await client.createCollection({
-        name: name.trim(),
-        description: description.trim(),
-        tag_name: tagName.trim().replace(/^#/, '') || undefined,
-        language: language.trim() || undefined,
-        discoverable: true,
-      });
-      setItems((prev) => [created, ...prev]);
-      setName('');
-      setDescription('');
-      setTagName('');
-      setLanguage('');
-      setCreating(false);
-      await refreshCollections();
-      announce(`Created collection “${created.name}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to create collection');
-    }
+    await pending.run('create-collection', async () => {
+      try {
+        const created = await client.createCollection({
+          name: name.trim(),
+          description: description.trim(),
+          tag_name: tagName.trim().replace(/^#/, '') || undefined,
+          language: language.trim() || undefined,
+          discoverable: true,
+        });
+        setItems((prev) => [created, ...prev]);
+        setName('');
+        setDescription('');
+        setTagName('');
+        setLanguage('');
+        setCreating(false);
+        await refreshCollections();
+        announce(`Created collection “${created.name}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to create collection');
+      }
+    });
   };
 
   const startEdit = (col: Collection) => {
@@ -94,21 +98,45 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   const handleSaveEdit = async (e: React.SubmitEvent<HTMLFormElement>, colId: string) => {
     e.preventDefault();
     if (!client || !editName.trim()) return;
-    try {
-      const updated = await client.updateCollection(colId, {
-        name: editName.trim(),
-        description: editDescription.trim(),
-        tag_name: editTagName.trim().replace(/^#/, '') || undefined,
-        language: editLanguage.trim() || undefined,
-        discoverable: editDiscoverable,
+    await pending.run(`edit-collection:${colId}`, async () => {
+      try {
+        const updated = await client.updateCollection(colId, {
+          name: editName.trim(),
+          description: editDescription.trim(),
+          tag_name: editTagName.trim().replace(/^#/, '') || undefined,
+          language: editLanguage.trim() || undefined,
+          discoverable: editDiscoverable,
+        });
+        setItems((prev) => prev.map((c) => (c.id === colId ? updated : c)));
+        setEditingId(null);
+        await refreshCollections();
+        announce(`Updated collection “${updated.name}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to update collection');
+      }
+    });
+  };
+
+  const handleDeleteCollection = async (col: Collection) => {
+    if (!client) return;
+    await pending.run(`delete-collection:${col.id}`, async () => {
+      const confirmed = await confirm({
+        title: `Delete collection “${col.name}”?`,
+        description: 'This collection will be permanently deleted and cannot be undone.',
+        confirmLabel: 'Delete collection',
+        tone: 'danger',
       });
-      setItems((prev) => prev.map((c) => (c.id === colId ? updated : c)));
-      setEditingId(null);
-      await refreshCollections();
-      announce(`Updated collection “${updated.name}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to update collection');
-    }
+      if (!confirmed) return;
+      try {
+        await client.deleteCollection(col.id);
+        setItems((prev) => prev.filter((c) => c.id !== col.id));
+        if (editingId === col.id) setEditingId(null);
+        await refreshCollections();
+        announce(`Deleted collection “${col.name}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to delete collection');
+      }
+    });
   };
 
   const normalizedQuery = filterQuery.trim().toLowerCase();
@@ -243,8 +271,13 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
             <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={!name.trim()}>
-              Create Collection
+            <button
+              type="submit"
+              className={`btn btn-primary btn-sm ${pending.isPending('create-collection') ? 'is-pending' : ''}`.trim()}
+              disabled={!name.trim() || pending.isPending('create-collection')}
+              aria-busy={pending.isPending('create-collection') || undefined}
+            >
+              {pending.isPending('create-collection') ? 'Creating…' : 'Create Collection'}
             </button>
           </div>
         </form>
@@ -285,27 +318,11 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-icon"
+                    className={`btn btn-ghost btn-icon ${pending.isPending(`delete-collection:${col.id}`) ? 'is-pending' : ''}`.trim()}
                     aria-label={`Delete collection ${col.name}`}
-                    onClick={async () => {
-                      const confirmed = await confirm({
-                        title: `Delete collection “${col.name}”?`,
-                        description: 'This collection will be permanently deleted and cannot be undone.',
-                        confirmLabel: 'Delete collection',
-                        tone: 'danger',
-                      });
-                      if (!confirmed) {
-                        return;
-                      }
-                      try {
-                        await client?.deleteCollection(col.id);
-                        setItems((prev) => prev.filter((c) => c.id !== col.id));
-                        await refreshCollections();
-                        announce(`Deleted collection “${col.name}”`);
-                      } catch (err) {
-                        announce(err instanceof Error ? err.message : 'Failed to delete collection');
-                      }
-                    }}
+                    disabled={pending.isPending(`delete-collection:${col.id}`)}
+                    aria-busy={pending.isPending(`delete-collection:${col.id}`) || undefined}
+                    onClick={() => void handleDeleteCollection(col)}
                   >
                     <Trash2 size={15} aria-hidden="true" />
                   </button>
@@ -364,8 +381,13 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                     <button type="button" className="btn btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()}>
-                      Save changes
+                    <button
+                      type="submit"
+                      className={`btn btn-primary btn-sm ${pending.isPending(`edit-collection:${col.id}`) ? 'is-pending' : ''}`.trim()}
+                      disabled={!editName.trim() || pending.isPending(`edit-collection:${col.id}`)}
+                      aria-busy={pending.isPending(`edit-collection:${col.id}`) || undefined}
+                    >
+                      {pending.isPending(`edit-collection:${col.id}`) ? 'Saving…' : 'Save changes'}
                     </button>
                   </div>
                 </form>

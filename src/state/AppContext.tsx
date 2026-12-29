@@ -1,4 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   assertValidInstanceHost,
   beginMastodonOAuth,
@@ -10,7 +19,8 @@ import {
   type StreamEventType,
 } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
-import { pathToRoute, routeToPath } from '../utils/routing';
+import { areRoutesEqual, pathToRoute, routeToKey, routeToPath } from '../utils/routing';
+import { createTimelineCache, type TimelineCache } from '../utils/timelineCache';
 import { clearRecentSearches } from '../utils/recentSearches';
 import { saveExploreSource } from '../utils/exploreSource';
 import {
@@ -265,6 +275,7 @@ export interface AppActionsContextValue {
   openComposer: (opts?: Omit<ComposerState, 'open'>) => void;
   closeComposer: () => void;
   bumpTimeline: () => void;
+  timelineCache: TimelineCache;
   notifyReplyCreated: (reply: Status, inReplyToId: string) => void;
   subscribeReplyCreated: (listener: (ev: ReplyCreatedEvent) => void) => () => void;
   refreshSidebarData: () => Promise<void>;
@@ -467,7 +478,120 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   routeRef.current = route;
   const inspectorStackRef = useRef<InspectorTarget[]>(inspectorStack);
   inspectorStackRef.current = inspectorStack;
+  const lightboxRef = useRef<LightboxState | null>(lightbox);
+  lightboxRef.current = lightbox;
   const ignoringPopRef = useRef(false);
+  const timelineCacheRef = useRef<TimelineCache>(createTimelineCache());
+  const historyEntrySeqRef = useRef(1);
+  const currentEntryIdRef = useRef<string>('h1');
+  const scrollByEntryIdRef = useRef<Map<string, number>>(new Map());
+  const routeScrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const pendingScrollRef = useRef<{ targetY: number; token: number } | null>(null);
+  const scrollTokenRef = useRef(0);
+  const [scrollRestoreTick, setScrollRestoreTick] = useState(0);
+
+  const scheduleScroll = useCallback((targetY: number) => {
+    pendingScrollRef.current = {
+      targetY: Math.max(0, Math.round(targetY)),
+      token: ++scrollTokenRef.current,
+    };
+    setScrollRestoreTick((t) => t + 1);
+  }, []);
+
+  const saveOutgoingScroll = useCallback((updateHistoryState = true) => {
+    const outgoingY = Math.max(0, Math.round(window.scrollY || 0));
+    const entryId = currentEntryIdRef.current;
+    scrollByEntryIdRef.current.set(entryId, outgoingY);
+    routeScrollPositionsRef.current.set(routeToKey(routeRef.current), outgoingY);
+    if (updateHistoryState) {
+      const currentState = window.history.state as {
+        solarium?: boolean;
+        solariumOverlay?: 'inspector' | 'lightbox';
+        entryId?: string;
+        scrollY?: number;
+        route?: RouteState;
+        inspectorStack?: InspectorTarget[];
+        lightbox?: boolean;
+      } | null;
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(
+        {
+          ...(currentState && typeof currentState === 'object' ? currentState : {}),
+          solarium: true,
+          entryId,
+          scrollY: outgoingY,
+          route: routeRef.current,
+          inspectorStack: inspectorStackRef.current,
+          lightbox: Boolean(lightboxRef.current),
+        },
+        '',
+        currentUrl,
+      );
+    }
+    return outgoingY;
+  }, []);
+
+  const resetSessionStateForNavigation = useCallback(
+    (nextRoute?: RouteState, replaceHistory = false) => {
+      timelineCacheRef.current.clear();
+      scrollByEntryIdRef.current.clear();
+      routeScrollPositionsRef.current.clear();
+      if (nextRoute && replaceHistory) {
+        const entryId = `h${++historyEntrySeqRef.current}`;
+        currentEntryIdRef.current = entryId;
+        window.history.replaceState(
+          {
+            solarium: true,
+            entryId,
+            scrollY: 0,
+            route: nextRoute,
+            inspectorStack: [],
+            lightbox: false,
+          },
+          '',
+          routeToPath(nextRoute),
+        );
+      }
+      scheduleScroll(0);
+    },
+    [scheduleScroll],
+  );
+
+  useLayoutEffect(() => {
+    const pending = pendingScrollRef.current;
+    if (!pending) return;
+    pendingScrollRef.current = null;
+    const { targetY } = pending;
+    window.scrollTo({ top: targetY, behavior: 'auto' });
+
+    if (targetY <= 0 || typeof window.requestAnimationFrame !== 'function') {
+      return;
+    }
+
+    let cancelled = false;
+    let userScrolled = false;
+    const onUserScroll = () => {
+      if (Math.abs(window.scrollY - targetY) > 1) {
+        userScrolled = true;
+      }
+    };
+    window.addEventListener('wheel', onUserScroll, { passive: true, once: true });
+    window.addEventListener('touchmove', onUserScroll, { passive: true, once: true });
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled || userScrolled) return;
+      if (Math.abs(window.scrollY - targetY) > 1) {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchmove', onUserScroll);
+    };
+  }, [scrollRestoreTick]);
 
   useEffect(() => {
     return () => {
@@ -633,6 +757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setUnreadNotifCount((c) => c + 1);
         }
       } else if (ev.type === 'filters_changed') {
+        timelineCacheRef.current.clear();
         setTimelineVersion((v) => v + 1);
       }
       for (const listener of userStreamListenersRef.current) {
@@ -650,11 +775,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Sync clean path URLs & browser Back/Forward (including mobile swipe-back on overlays)
   useEffect(() => {
+    const hadScrollRestoration = 'scrollRestoration' in window.history;
+    const prevScrollRestoration = hadScrollRestoration ? window.history.scrollRestoration : undefined;
+    if (hadScrollRestoration) {
+      try {
+        window.history.scrollRestoration = 'manual';
+      } catch {
+        // Ignore in restricted environments
+      }
+    }
+
     const hasOAuthParams = new URLSearchParams(window.location.search).has('code');
-    if (!hasOAuthParams && !window.history.state?.solarium) {
+    const existingState = window.history.state as {
+      solarium?: boolean;
+      entryId?: string;
+      scrollY?: number;
+      route?: RouteState;
+      inspectorStack?: InspectorTarget[];
+      lightbox?: boolean;
+    } | null;
+
+    if (existingState?.solarium && typeof existingState.entryId === 'string') {
+      currentEntryIdRef.current = existingState.entryId;
+    } else if (!hasOAuthParams && !existingState?.solarium) {
+      const entryId = `h${++historyEntrySeqRef.current}`;
+      currentEntryIdRef.current = entryId;
       const targetPath = routeToPath(routeRef.current);
       window.history.replaceState(
-        { solarium: true, route: routeRef.current, inspectorStack: [], lightbox: false },
+        {
+          solarium: true,
+          entryId,
+          scrollY: Math.max(0, Math.round(window.scrollY || 0)),
+          route: routeRef.current,
+          inspectorStack: [],
+          lightbox: false,
+        },
         '',
         targetPath,
       );
@@ -665,8 +820,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ignoringPopRef.current = false;
         return;
       }
+
+      const outgoingRoute = routeRef.current;
+      saveOutgoingScroll(false);
+
       const st = ev.state as {
         solarium?: boolean;
+        entryId?: string;
+        scrollY?: number;
         route?: RouteState;
         inspectorStack?: InspectorTarget[];
         lightbox?: boolean;
@@ -674,21 +835,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setMobileMenuOpen(false);
       setMobileSearchOpen(false);
+
+      let nextRoute: RouteState;
+      let targetY = 0;
+
       if (st?.solarium) {
+        const incomingEntryId =
+          typeof st.entryId === 'string' ? st.entryId : `h${++historyEntrySeqRef.current}`;
+        currentEntryIdRef.current = incomingEntryId;
+        nextRoute =
+          st.route ?? pathToRoute(window.location.pathname, sessionMode !== 'public', window.location.search);
         if (st.route) setRoute(st.route);
         setInspectorStack(Array.isArray(st.inspectorStack) ? st.inspectorStack : []);
         if (!st.lightbox) setLightbox(null);
+        if (scrollByEntryIdRef.current.has(incomingEntryId)) {
+          targetY = scrollByEntryIdRef.current.get(incomingEntryId) ?? 0;
+        } else if (typeof st.scrollY === 'number' && Number.isFinite(st.scrollY)) {
+          targetY = st.scrollY;
+        }
       } else {
         const authed = sessionMode !== 'public';
-        setRoute(pathToRoute(window.location.pathname, authed, window.location.search));
+        nextRoute = pathToRoute(window.location.pathname, authed, window.location.search);
+        currentEntryIdRef.current = `h${++historyEntrySeqRef.current}`;
+        setRoute(nextRoute);
         setInspectorStack([]);
         setLightbox(null);
+        targetY = 0;
+      }
+
+      if (!areRoutesEqual(outgoingRoute, nextRoute)) {
+        scheduleScroll(targetY);
       }
     };
 
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [sessionMode]);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (hadScrollRestoration && prevScrollRestoration) {
+        try {
+          window.history.scrollRestoration = prevScrollRestoration;
+        } catch {
+          // Ignore in restricted environments
+        }
+      }
+    };
+  }, [sessionMode, saveOutgoingScroll, scheduleScroll]);
 
   useEffect(() => {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
@@ -1038,14 +1229,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
         setActiveSessionId(id);
         setRoute({ view: 'home' });
-        window.history.replaceState({ solarium: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
+        resetSessionStateForNavigation({ view: 'home' }, true);
         setAuthModalOpen(false);
         announce(`Signed in as @${account.acct} on ${instance}`);
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'OAuth sign-in failed.');
       }
     })();
-  }, [announce]);
+  }, [announce, resetSessionStateForNavigation]);
 
   const startDemoSession = useCallback(async () => {
     const { DemoMastodonClient } = await import('../api/mockClient');
@@ -1067,11 +1258,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessions((prev) => [...prev.filter((s) => s.id !== session.id), session]);
     setActiveSessionId(session.id);
     setRoute({ view: 'home' });
-    window.history.replaceState({ solarium: true, route: { view: 'home' }, inspectorStack: [], lightbox: false }, '', '/');
+    resetSessionStateForNavigation({ view: 'home' }, true);
     setInspectorStack([]);
     setAuthModalOpen(false);
     announce('Launched interactive Mastodon 5.0 demo workspace');
-  }, [announce]);
+  }, [announce, resetSessionStateForNavigation]);
 
   const startPublicSession = useCallback(
     async (rawInstance: string) => {
@@ -1093,12 +1284,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSessions((prev) => [...prev.filter((s) => s.id !== id), session]);
       setActiveSessionId(id);
       setRoute({ view: 'local' });
-      window.history.replaceState({ solarium: true, route: { view: 'local' }, inspectorStack: [], lightbox: false }, '', '/local');
+      resetSessionStateForNavigation({ view: 'local' }, true);
       setInspectorStack([]);
       setAuthModalOpen(false);
       announce(`Browsing public timeline on ${instance}`);
     },
-    [announce],
+    [announce, resetSessionStateForNavigation],
   );
 
   const startOAuthFlow = useCallback(async (rawInstance: string, prompt?: 'login' | 'create') => {
@@ -1116,14 +1307,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDraftsModalOpen(false);
       const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
       setRoute(nextRoute);
-      window.history.replaceState(
-        { solarium: true, route: nextRoute, inspectorStack: [], lightbox: false },
-        '',
-        routeToPath(nextRoute),
-      );
+      resetSessionStateForNavigation(nextRoute, true);
       announce(`Switched to ${target.account ? `@${target.account.acct}` : target.instance}`);
     },
-    [sessions, announce],
+    [sessions, announce, resetSessionStateForNavigation],
   );
 
   const removeSession = useCallback(
@@ -1145,6 +1332,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearRecentSearches(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
+      const removingActive = activeSessionRef.current?.id === sessionId || activeSessionId === sessionId;
+      const remaining = sessions.filter((s) => s.id !== sessionId);
+      const fallback = remaining[0] ?? null;
+      if (removingActive) {
+        if (fallback) {
+          const nextRoute: RouteState = fallback.mode === 'public' ? { view: 'local' } : { view: 'home' };
+          setRoute(nextRoute);
+          resetSessionStateForNavigation(nextRoute, true);
+        } else {
+          resetSessionStateForNavigation(undefined, false);
+        }
+      } else {
+        timelineCacheRef.current.clearSession(sessionId);
+      }
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         if (activeSessionId === sessionId) {
@@ -1156,7 +1357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDraftsModalOpen(false);
       announce('Signed out of account');
     },
-    [sessions, activeSessionId, announce],
+    [sessions, activeSessionId, announce, resetSessionStateForNavigation],
   );
 
   const syncCurrentAccount = useCallback(
@@ -1240,26 +1441,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [client, sessionKey],
   );
 
-  const navigate = useCallback((next: RouteState) => {
-    setRoute(next);
-    setMobileMenuOpen(false);
-    setMobileSearchOpen(false);
-    setLightbox(null);
-    if (next.view === 'notifications') {
-      setUnreadNotifCount(0);
-    }
-    const nextPath = routeToPath(next);
-    const currentUrl = `${window.location.pathname}${window.location.search}`;
-    const currentState = window.history.state as { solarium?: boolean; solariumOverlay?: string } | null;
-    if (currentUrl !== nextPath || currentState?.solariumOverlay) {
-      window.history.pushState(
-        { solarium: true, route: next, inspectorStack: [], lightbox: false },
-        '',
-        nextPath,
-      );
-    }
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+  const navigate = useCallback(
+    (next: RouteState) => {
+      const prevRoute = routeRef.current;
+      const sameRoute = areRoutesEqual(prevRoute, next);
+      const nextPath = routeToPath(next);
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      const currentState = window.history.state as {
+        solarium?: boolean;
+        solariumOverlay?: string;
+      } | null;
+
+      saveOutgoingScroll(true);
+
+      setRoute(next);
+      setMobileMenuOpen(false);
+      setMobileSearchOpen(false);
+      setLightbox(null);
+      if (next.view === 'notifications') {
+        setUnreadNotifCount(0);
+      }
+
+      if (sameRoute) {
+        const key = routeToKey(next);
+        routeScrollPositionsRef.current.set(key, 0);
+        scrollByEntryIdRef.current.set(currentEntryIdRef.current, 0);
+        if (currentUrl !== nextPath || currentState?.solariumOverlay) {
+          const entryId = `h${++historyEntrySeqRef.current}`;
+          currentEntryIdRef.current = entryId;
+          window.history.pushState(
+            {
+              solarium: true,
+              entryId,
+              scrollY: 0,
+              route: next,
+              inspectorStack: [],
+              lightbox: false,
+            },
+            '',
+            nextPath,
+          );
+        } else {
+          window.history.replaceState(
+            {
+              solarium: true,
+              entryId: currentEntryIdRef.current,
+              scrollY: 0,
+              route: next,
+              inspectorStack: inspectorStackRef.current,
+              lightbox: false,
+            },
+            '',
+            currentUrl,
+          );
+        }
+        scheduleScroll(0);
+        return;
+      }
+
+      const nextKey = routeToKey(next);
+      const targetY = routeScrollPositionsRef.current.has(nextKey)
+        ? (routeScrollPositionsRef.current.get(nextKey) ?? 0)
+        : 0;
+
+      if (currentUrl !== nextPath || currentState?.solariumOverlay) {
+        const entryId = `h${++historyEntrySeqRef.current}`;
+        currentEntryIdRef.current = entryId;
+        scrollByEntryIdRef.current.set(entryId, targetY);
+        window.history.pushState(
+          {
+            solarium: true,
+            entryId,
+            scrollY: targetY,
+            route: next,
+            inspectorStack: [],
+            lightbox: false,
+          },
+          '',
+          nextPath,
+        );
+      }
+      scheduleScroll(targetY);
+    },
+    [saveOutgoingScroll, scheduleScroll],
+  );
 
   const openInspector = useCallback((target: InspectorTarget) => {
     setMobileMenuOpen(false);
@@ -1302,6 +1567,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         {
           solarium: true,
           solariumOverlay: 'inspector',
+          entryId: currentEntryIdRef.current,
+          scrollY: Math.max(0, Math.round(window.scrollY || 0)),
           route: routeRef.current,
           inspectorStack: next,
           lightbox: false,
@@ -1341,6 +1608,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const bumpTimeline = useCallback(() => {
+    timelineCacheRef.current.clear();
     setTimelineVersion((v) => v + 1);
   }, []);
 
@@ -1364,6 +1632,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       {
         solarium: true,
         solariumOverlay: 'lightbox',
+        entryId: currentEntryIdRef.current,
+        scrollY: Math.max(0, Math.round(window.scrollY || 0)),
         route: routeRef.current,
         inspectorStack: inspectorStackRef.current,
         lightbox: true,
@@ -1479,6 +1749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       openComposer,
       closeComposer,
       bumpTimeline,
+      timelineCache: timelineCacheRef.current,
       notifyReplyCreated,
       subscribeReplyCreated,
       refreshSidebarData,

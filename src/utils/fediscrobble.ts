@@ -105,6 +105,7 @@ const HREF_RE = /href=["'](https?:\/\/[^"']+)["']/i;
 const ANCHOR_TAG_RE = /<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["'][^>]*>/gi;
 const PLAIN_URL_RE = /(https?:\/\/[^\s<"']+)/gi;
 const USER_PATH_RE = /^\/(?:users\/|@)([^/?#]+)\/?$/;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]/;
 const MAX_CACHE_ENTRIES = 2000;
 
 const IPV4_DOTTED_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -295,6 +296,19 @@ function normalizeHostEntry(entry: string): string {
 	}
 }
 
+function decodeHandleSegment(raw: string): string | null {
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(raw);
+	} catch {
+		return null;
+	}
+	if (!decoded.trim() || CONTROL_CHAR_RE.test(decoded)) {
+		return null;
+	}
+	return decoded;
+}
+
 function extractUrlFromFieldValue(rawValue: string): string | null {
 	const hrefMatch = rawValue.match(HREF_RE);
 	if (hrefMatch?.[1]) return hrefMatch[1];
@@ -405,7 +419,8 @@ export function discoverFediScrobbleProfile(
 
 			if (!matchesHint) continue;
 
-			const handle = decodeURIComponent(pathMatch[1]);
+			const handle = decodeHandleSegment(pathMatch[1]);
+			if (!handle) continue;
 			return {
 				origin: parsed.origin,
 				handle,
@@ -430,7 +445,8 @@ export function discoverFediScrobbleProfile(
 			const matchesPrecedingLabel = BIO_LABEL_HINT_RE.test(candidate.precedingText);
 			if (!matchesHost && !matchesPrecedingLabel) continue;
 
-			const handle = decodeURIComponent(pathMatch[1]);
+			const handle = decodeHandleSegment(pathMatch[1]);
+			if (!handle) continue;
 			return {
 				origin: parsed.origin,
 				handle,

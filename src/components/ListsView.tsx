@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { usePendingActions } from '../state/usePendingActions';
 import { CollectionsView } from './CollectionsView';
 import { AccountName } from './RichText';
 
@@ -23,18 +24,18 @@ export const ListsView: React.FC = () => {
 
   const [filter, setFilter] = useState('');
   const [creating, setCreating] = useState(
-    () => route.view === 'lists' && Boolean(route.createList),
+    () => route?.view === 'lists' && Boolean(route.createList),
   );
 
   useEffect(() => {
-    if (route.view === 'lists' && route.createList) {
+    if (route?.view === 'lists' && route.createList) {
       setCreating(true);
     }
   }, [route]);
   const [title, setTitle] = useState('');
   const [repliesPolicy, setRepliesPolicy] = useState<List['replies_policy']>('list');
   const [exclusive, setExclusive] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const pending = usePendingActions();
 
   // Edit list state
   const [editingListId, setEditingListId] = useState<string | null>(null);
@@ -59,44 +60,45 @@ export const ListsView: React.FC = () => {
   const handleCreateList = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !title.trim()) return;
-    setSaving(true);
-    try {
-      const created = await client.createList({
-        title: title.trim(),
-        replies_policy: repliesPolicy,
-        exclusive,
-      });
-      setTitle('');
-      setRepliesPolicy('list');
-      setExclusive(false);
-      setCreating(false);
-      await refreshLists();
-      announce(`Created list “${created.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to create list');
-    } finally {
-      setSaving(false);
-    }
+    await pending.run('create-list', async () => {
+      try {
+        const created = await client.createList({
+          title: title.trim(),
+          replies_policy: repliesPolicy,
+          exclusive,
+        });
+        setTitle('');
+        setRepliesPolicy('list');
+        setExclusive(false);
+        setCreating(false);
+        await refreshLists();
+        announce(`Created list “${created.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to create list');
+      }
+    });
   };
 
   const handleDeleteList = async (list: List) => {
     if (!client?.isAuthenticated) return;
-    const confirmed = await confirm({
-      title: `Delete list “${list.title}”?`,
-      description: 'This list will be deleted. Accounts in it will remain followed.',
-      confirmLabel: 'Delete list',
-      tone: 'danger',
+    await pending.run(`delete-list:${list.id}`, async () => {
+      const confirmed = await confirm({
+        title: `Delete list “${list.title}”?`,
+        description: 'This list will be deleted. Accounts in it will remain followed.',
+        confirmLabel: 'Delete list',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.deleteList(list.id);
+        if (editingListId === list.id) setEditingListId(null);
+        if (membersListId === list.id) setMembersListId(null);
+        await refreshLists();
+        announce(`Deleted list “${list.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to delete list');
+      }
     });
-    if (!confirmed) return;
-    try {
-      await client.deleteList(list.id);
-      if (editingListId === list.id) setEditingListId(null);
-      if (membersListId === list.id) setMembersListId(null);
-      await refreshLists();
-      announce(`Deleted list “${list.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to delete list');
-    }
   };
 
   const startEditList = (list: List) => {
@@ -114,21 +116,20 @@ export const ListsView: React.FC = () => {
   const handleSaveEditList = async (e: React.SubmitEvent<HTMLFormElement>, listId: string) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !editTitle.trim()) return;
-    setSaving(true);
-    try {
-      const updated = await client.updateList(listId, {
-        title: editTitle.trim(),
-        replies_policy: editRepliesPolicy,
-        exclusive: editExclusive,
-      });
-      setEditingListId(null);
-      await refreshLists();
-      announce(`Updated list “${updated.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to update list');
-    } finally {
-      setSaving(false);
-    }
+    await pending.run(`edit-list:${listId}`, async () => {
+      try {
+        const updated = await client.updateList(listId, {
+          title: editTitle.trim(),
+          replies_policy: editRepliesPolicy,
+          exclusive: editExclusive,
+        });
+        setEditingListId(null);
+        await refreshLists();
+        announce(`Updated list “${updated.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to update list');
+      }
+    });
   };
 
   const toggleMembersPanel = async (listId: string) => {
@@ -164,26 +165,30 @@ export const ListsView: React.FC = () => {
 
   const handleAddMember = async (listId: string, acc: Account) => {
     if (!client) return;
-    try {
-      await client.addListAccounts(listId, [acc.id]);
-      setMembers((prev) => (prev.some((m) => m.id === acc.id) ? prev : [...prev, acc]));
-      setMemberQuery('');
-      setMemberResults([]);
-      announce(`Added @${acc.username} to list`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not add account to list');
-    }
+    await pending.run(`add-member:${listId}:${acc.id}`, async () => {
+      try {
+        await client.addListAccounts(listId, [acc.id]);
+        setMembers((prev) => (prev.some((m) => m.id === acc.id) ? prev : [...prev, acc]));
+        setMemberQuery('');
+        setMemberResults([]);
+        announce(`Added @${acc.username} to list`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not add account to list');
+      }
+    });
   };
 
   const handleRemoveMember = async (listId: string, acc: Account) => {
     if (!client) return;
-    try {
-      await client.removeListAccounts(listId, [acc.id]);
-      setMembers((prev) => prev.filter((m) => m.id !== acc.id));
-      announce(`Removed @${acc.username} from list`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not remove account from list');
-    }
+    await pending.run(`remove-member:${listId}:${acc.id}`, async () => {
+      try {
+        await client.removeListAccounts(listId, [acc.id]);
+        setMembers((prev) => prev.filter((m) => m.id !== acc.id));
+        announce(`Removed @${acc.username} from list`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not remove account from list');
+      }
+    });
   };
 
   const totalCount = lists.length + collections.length;
@@ -266,8 +271,13 @@ export const ListsView: React.FC = () => {
             <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || saving}>
-              {saving ? 'Creating…' : 'Create List'}
+            <button
+              type="submit"
+              className={`btn btn-primary btn-sm ${pending.isPending('create-list') ? 'is-pending' : ''}`.trim()}
+              disabled={!title.trim() || pending.isPending('create-list')}
+              aria-busy={pending.isPending('create-list') || undefined}
+            >
+              {pending.isPending('create-list') ? 'Creating…' : 'Create List'}
             </button>
           </div>
         </form>
@@ -358,8 +368,10 @@ export const ListsView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-icon"
+                          className={`btn btn-ghost btn-icon ${pending.isPending(`delete-list:${list.id}`) ? 'is-pending' : ''}`.trim()}
                           aria-label={`Delete list ${list.title}`}
+                          disabled={pending.isPending(`delete-list:${list.id}`)}
+                          aria-busy={pending.isPending(`delete-list:${list.id}`) || undefined}
                           onClick={() => void handleDeleteList(list)}
                         >
                           <Trash2 size={15} aria-hidden="true" />
@@ -418,8 +430,13 @@ export const ListsView: React.FC = () => {
                         <button type="button" className="btn btn-sm" onClick={() => setEditingListId(null)}>
                           Cancel
                         </button>
-                        <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !editTitle.trim()}>
-                          {saving ? 'Saving…' : 'Save changes'}
+                        <button
+                          type="submit"
+                          className={`btn btn-primary btn-sm ${pending.isPending(`edit-list:${list.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`edit-list:${list.id}`) || !editTitle.trim()}
+                          aria-busy={pending.isPending(`edit-list:${list.id}`) || undefined}
+                        >
+                          {pending.isPending(`edit-list:${list.id}`) ? 'Saving…' : 'Save changes'}
                         </button>
                       </div>
                     </form>
@@ -464,7 +481,9 @@ export const ListsView: React.FC = () => {
                                 </span>
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-primary"
+                                  className={`btn btn-sm btn-primary ${pending.isPending(`add-member:${list.id}:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                                  disabled={pending.isPending(`add-member:${list.id}:${acc.id}`)}
+                                  aria-busy={pending.isPending(`add-member:${list.id}:${acc.id}`) || undefined}
                                   onClick={() => void handleAddMember(list.id, acc)}
                                 >
                                   <UserPlus size={13} aria-hidden="true" />
@@ -497,8 +516,10 @@ export const ListsView: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-sm"
+                                className={`btn btn-ghost btn-sm ${pending.isPending(`remove-member:${list.id}:${acc.id}`) ? 'is-pending' : ''}`.trim()}
                                 aria-label={`Remove @${acc.username} from ${list.title}`}
+                                disabled={pending.isPending(`remove-member:${list.id}:${acc.id}`)}
+                                aria-busy={pending.isPending(`remove-member:${list.id}:${acc.id}`) || undefined}
                                 onClick={() => void handleRemoveMember(list.id, acc)}
                               >
                                 <UserMinus size={13} aria-hidden="true" />
