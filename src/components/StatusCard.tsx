@@ -881,7 +881,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               <div className="cw-banner" onClick={(e) => e.stopPropagation()}>
                 <span className="cw-label">
                   <AlertTriangle size={15} aria-hidden="true" />
-                  <span>CW: {localStatus.spoiler_text}</span>
+                  <span>Content warning: {localStatus.spoiler_text}</span>
                 </span>
                 <button
                   type="button"
@@ -934,7 +934,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                     </div>
                     {translation.spoiler_text && (
                       <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 4 }}>
-                        CW: {translation.spoiler_text}
+                        Content warning: {translation.spoiler_text}
                       </div>
                     )}
                     <RichText

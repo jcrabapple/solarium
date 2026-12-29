@@ -73,7 +73,7 @@ function TestPopoverHarness({
 
 async function launchDemo(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+  await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
@@ -221,7 +221,7 @@ describe('Popover dialog keyboard focus management in ComposerModal and ProfileR
     await waitFor(() => {
       expect(within(composerDialog).getByRole('searchbox', { name: /Search custom emojis/i })).toHaveFocus();
     });
-    const cwBtn = within(composerDialog).getByRole('button', { name: /^CW$/i });
+    const cwBtn = within(composerDialog).getByRole('button', { name: /^Content warning$/i });
     await user.click(cwBtn);
     expect(within(composerDialog).queryByRole('dialog', { name: /Custom emoji picker/i })).not.toBeInTheDocument();
     expect(emojiTrigger).not.toHaveFocus();

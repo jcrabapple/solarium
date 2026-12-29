@@ -87,7 +87,7 @@ export const SettingsPushPanel: React.FC = () => {
           };
         } else {
           if (!vapidKey) {
-            throw new Error('This Mastodon server does not advertise a Web Push VAPID key.');
+            throw new Error('Your server does not currently support browser notifications.');
           }
           subPayload = await subscribeBrowserPush(vapidKey);
         }
@@ -211,7 +211,7 @@ export const SettingsPushPanel: React.FC = () => {
             <div className="state-banner" style={{ margin: '0 0 12px' }} role="alert">
               <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
               <span>
-                This browser or context does not support Web Push (requires HTTPS and Service Worker + PushManager).
+                Browser notifications are not available here. Try opening Solarium over a secure (HTTPS) connection in a supported browser.
               </span>
             </div>
           )}
@@ -220,7 +220,7 @@ export const SettingsPushPanel: React.FC = () => {
             <div className="state-banner" style={{ margin: '0 0 12px' }} role="alert">
               <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
               <span>
-                This Mastodon server did not advertise a VAPID public key in instance configuration.
+                Your server has not enabled browser notifications yet. You can still check notifications directly inside Solarium.
               </span>
             </div>
           )}

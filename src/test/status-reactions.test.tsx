@@ -460,7 +460,7 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });

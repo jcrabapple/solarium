@@ -63,7 +63,7 @@ function makeDragTransfer({
 async function openComposerInDemo() {
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+  await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
@@ -601,7 +601,7 @@ describe('Composer clipboard paste and drag-and-drop media uploads', () => {
       'aria-pressed',
       'false',
     );
-    await user.click(within(dialog2).getByRole('button', { name: /^CW$/i }));
+    await user.click(within(dialog2).getByRole('button', { name: /^Content warning$/i }));
     await user.type(within(dialog2).getByLabelText(/Content warning/i), 'Movie ending');
     await user.type(textarea2, 'Plot discussion');
     await user.click(within(dialog2).getByRole('button', { name: /^Publish$/i }));

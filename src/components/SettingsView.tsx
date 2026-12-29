@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, Visibility } from '../api/types';
 import { FileUploadButton } from './FileUploadButton';
+import { LanguagePicker } from './LanguagePicker';
 import {
   useAppActions,
   useAppCore,
@@ -542,33 +543,32 @@ export const SettingsView: React.FC = () => {
                   <label htmlFor="pref-translate-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                     Translation target language
                   </label>
-                  <input
+                  <LanguagePicker
                     id="pref-translate-lang"
-                    type="text"
-                    className="input"
-                    placeholder="Auto (account/browser)"
-                    maxLength={8}
                     value={prefs.translationTargetLang}
-                    onChange={(e) => updatePrefs({ translationTargetLang: e.target.value })}
+                    onChange={(code) => updatePrefs({ translationTargetLang: code })}
+                    allowAuto
+                    autoLabel="Auto (account or browser)"
+                    dialogLabel="Select translation target language"
                   />
                 </div>
               </div>
             </section>
 
-            {/* FediScrobble Listening Pills */}
+            {/* Music listening status */}
             <section className="rail-section" style={{ marginTop: 0 }}>
               <h2 className="rail-section-title">
-                <span>FediScrobble Listening Pills</span>
+                <span>Music listening status</span>
                 <Music size={14} aria-hidden="true" />
               </h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.45 }}>
                 Shows what people were listening to when they posted, plus live Now Playing on profiles, using
-                FediScrobble links on their profile. Requests go directly to each author’s linked FediScrobble
-                server and are never sent for direct messages.
+                music tracker links on their profile. Requests go directly to each author’s linked music server
+                and are never sent for direct messages.
               </p>
 
               <div className="toggle-row">
-                <label htmlFor="pref-fediscrobble-enabled">Enable FediScrobble listening pills</label>
+                <label htmlFor="pref-fediscrobble-enabled">Show music listening status</label>
                 <button
                   id="pref-fediscrobble-enabled"
                   type="button"
@@ -582,7 +582,7 @@ export const SettingsView: React.FC = () => {
               {prefs.fediscrobbleEnabled && (
                 <>
                   <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-posts">Show listening pills on posts</label>
+                    <label htmlFor="pref-fediscrobble-posts">Show music status on posts</label>
                     <button
                       id="pref-fediscrobble-posts"
                       type="button"
@@ -655,7 +655,7 @@ export const SettingsView: React.FC = () => {
 
                   <div className="toggle-row">
                     <label htmlFor="pref-fediscrobble-verified-only">
-                      Only trust verified profile links (rel=&quot;me&quot;)
+                      Only trust verified profile links
                     </label>
                     <button
                       id="pref-fediscrobble-verified-only"
@@ -675,7 +675,7 @@ export const SettingsView: React.FC = () => {
             {/* Per-Server Overrides & Backup */}
             <section className="rail-section" style={{ marginTop: 0 }}>
               <h2 className="rail-section-title">
-                <span>Preferences Backup &amp; Per-Server Scope</span>
+                <span>Settings Backup &amp; Per-Server Options</span>
                 <Sliders size={14} aria-hidden="true" />
               </h2>
               {activeSession?.instance && (
@@ -705,7 +705,7 @@ export const SettingsView: React.FC = () => {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-sm" onClick={handleExportPrefs}>
                   <Download size={14} aria-hidden="true" />
-                  Export JSON
+                  Export settings
                 </button>
                 <FileUploadButton
                   className="btn btn-sm"
@@ -713,7 +713,7 @@ export const SettingsView: React.FC = () => {
                   onFilesSelected={(files) => void handleImportPrefs(files)}
                 >
                   <Upload size={14} aria-hidden="true" />
-                  Import JSON
+                  Import settings
                 </FileUploadButton>
                 <button
                   type="button"
@@ -862,14 +862,13 @@ export const SettingsView: React.FC = () => {
                   <label htmlFor="set-default-lang" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
                     Default post language
                   </label>
-                  <input
+                  <LanguagePicker
                     id="set-default-lang"
-                    type="text"
-                    className="input"
-                    placeholder="e.g. en"
-                    maxLength={8}
                     value={defaultLanguage}
-                    onChange={(e) => setDefaultLanguage(e.target.value)}
+                    onChange={setDefaultLanguage}
+                    allowAuto
+                    autoLabel="Auto (account or browser)"
+                    dialogLabel="Select default post language"
                   />
                 </div>
               </div>

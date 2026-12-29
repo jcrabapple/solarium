@@ -64,11 +64,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
         onClick={() => void runAction('demo')}
       >
         <Sparkles size={18} aria-hidden="true" />
-        <span>{busy === 'demo' ? 'Launching…' : 'Launch Interactive Mastodon 5.0 Demo'}</span>
+        <span>{busy === 'demo' ? 'Launching…' : 'Launch Interactive Demo'}</span>
       </button>
 
       <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', marginBottom: 16 }}>
-        — or connect to any real Mastodon instance —
+        — or connect to your Mastodon server —
       </div>
 
       <form
@@ -203,13 +203,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
               </div>
             </div>
             <div className="feature-pill">
-              <strong>Phanpy-Style Boosts Carousel</strong>
+              <strong>Grouped Boosts Carousel</strong>
               <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
                 Groups consecutive boosts into a scannable strip so original posts shine.
               </div>
             </div>
             <div className="feature-pill">
-              <strong>WCAG 2.2 AA/AAA Accessible</strong>
+              <strong>Built for Accessibility</strong>
               <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
                 Full keyboard nav, High-Contrast theme, ALT readers &amp; reduced motion.
               </div>

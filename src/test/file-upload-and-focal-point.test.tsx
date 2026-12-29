@@ -173,7 +173,7 @@ describe('Accessible file uploads and focal point controls in Solarium modals & 
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -231,13 +231,13 @@ describe('Accessible file uploads and focal point controls in Solarium modals & 
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /^Settings$/i }));
-    const importBtn = await screen.findByRole('button', { name: /Import JSON/i });
+    const importBtn = await screen.findByRole('button', { name: /Import settings/i });
     expect(importBtn.tagName).toBe('BUTTON');
 
     const jsonInput = document.querySelector('input[type="file"][accept="application/json,.json"]') as HTMLInputElement;
@@ -265,7 +265,7 @@ describe('Accessible file uploads and focal point controls in Solarium modals & 
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });

@@ -626,7 +626,7 @@ export const RightRail: React.FC = () => {
                           {hideForCw ? (
                             <div className="search-post-preview-cw">
                               <AlertTriangle size={12} aria-hidden="true" />
-                              <span className="search-post-excerpt">CW: {st.spoiler_text.trim()}</span>
+                              <span className="search-post-excerpt">Content warning: {st.spoiler_text.trim()}</span>
                             </div>
                           ) : (
                             <div className="search-post-excerpt">{fallbackExcerpt}</div>
