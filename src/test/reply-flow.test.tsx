@@ -89,7 +89,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     // Inline reply textarea at the bottom is populated and focused
     const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
-    const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
+    const textarea = within(inlineReplyRegion).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     // Mock scrollHeight on inspector body and right-rail to verify scroll-to-bottom
     const inspectorBody = threadRegion.querySelector('.inspector-body') as HTMLElement;
@@ -205,7 +205,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
       const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
       const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
-      const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
+      const textarea = within(inlineReplyRegion).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
       const rightRail = threadRegion.closest('.right-rail') as HTMLElement;
 
       await waitFor(() => {
@@ -247,7 +247,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReplyRegion = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
-    const textarea = within(inlineReplyRegion).getByRole('textbox') as HTMLTextAreaElement;
+    const textarea = within(inlineReplyRegion).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     // Before focusing the reply box, it stays empty so the Reply button remains disabled
     expect(textarea.value).toBe('');

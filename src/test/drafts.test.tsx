@@ -593,7 +593,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReply = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
-    const replyBox = within(inlineReply).getByRole('textbox') as HTMLTextAreaElement;
+    const replyBox = within(inlineReply).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     await waitFor(() => {
       expect(replyBox.value).toMatch(/^@[\w.@+-]+\s$/);
@@ -626,7 +626,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     await user.click(within(within(feed2).getAllByRole('article')[0]).getByRole('button', { name: /^Reply \d+$/i }));
     const threadRegion2 = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReply2 = await within(threadRegion2).findByRole('region', { name: /Reply to thread/i });
-    const replyBox2 = within(inlineReply2).getByRole('textbox') as HTMLTextAreaElement;
+    const replyBox2 = within(inlineReply2).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     await waitFor(() => {
       expect(replyBox2.value).toContain('Draft inline reply surviving reload');
@@ -1067,7 +1067,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
 
     const threadRegion = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReply = await within(threadRegion).findByRole('region', { name: /Reply to thread/i });
-    const replyBox = within(inlineReply).getByRole('textbox') as HTMLTextAreaElement;
+    const replyBox = within(inlineReply).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     await waitFor(() => {
       expect(replyBox.value).toMatch(/^@[\w.@+-]+\s$/);

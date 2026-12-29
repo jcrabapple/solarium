@@ -28,6 +28,9 @@
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
   --op-badge-bg: var(--accent);
   --op-badge-fg: var(--accent-fg);
+  --bg-option-active: var(--bg-surface-hover);
+  --mention-rel-pill-bg: var(--bg-surface);
+  --mention-rel-pill-fg: var(--accent-text);
 }
 
 @media (max-width: 820px) {

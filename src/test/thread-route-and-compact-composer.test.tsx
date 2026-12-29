@@ -325,7 +325,7 @@ describe('Thread routing & CompactComposer controls', () => {
     await user.click(within(firstCard).getByRole('button', { name: /^Reply \d+$/i }));
     const inspector = await screen.findByRole('region', { name: /Thread Inspector/i });
     const inlineReply = await within(inspector).findByRole('region', { name: /Reply to thread/i });
-    const replyBox = within(inlineReply).getByRole('textbox') as HTMLTextAreaElement;
+    const replyBox = within(inlineReply).getByRole('combobox', { name: /Reply/i }) as HTMLTextAreaElement;
 
     await waitFor(() => {
       expect(replyBox.value).toMatch(/^@[\w.@+-]+\s$/);
