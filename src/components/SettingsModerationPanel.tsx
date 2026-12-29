@@ -3,6 +3,7 @@ import { Globe, ShieldBan, VolumeX } from 'lucide-react';
 import type { Account, MutedAccount } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
+import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate } from '../utils/html';
 import { AccountName } from './RichText';
 import { ViewErrorState } from './ViewErrorState';
@@ -30,6 +31,7 @@ export const SettingsModerationPanel: React.FC = () => {
   const [domainsRetrying, setDomainsRetrying] = useState(false);
   const [domainInput, setDomainInput] = useState('');
   const [loading, setLoading] = useState(true);
+  const pending = usePendingActions();
 
   const load = useCallback(async () => {
     if (!client?.isAuthenticated) return;
@@ -120,82 +122,98 @@ export const SettingsModerationPanel: React.FC = () => {
 
   const handleLoadMoreMutes = useCallback(async () => {
     if (!client?.isAuthenticated || !mutesNext || mutesMoreLoading) return;
-    setMutesMoreLoading(true);
-    setMutesMoreError(null);
-    try {
-      const more = await client.getMutes({ max_id: mutesNext, limit: 40 });
-      setMutes((prev) => [...prev, ...more.items]);
-      setMutesNext(more.nextMaxId);
-    } catch (err) {
-      setMutesMoreError(extractErrorMessage(err, 'Failed to load more muted accounts'));
-    } finally {
-      setMutesMoreLoading(false);
-    }
-  }, [client, mutesNext, mutesMoreLoading]);
+    await pending.run('load-more-mutes', async () => {
+      setMutesMoreLoading(true);
+      setMutesMoreError(null);
+      try {
+        const more = await client.getMutes({ max_id: mutesNext, limit: 40 });
+        setMutes((prev) => [...prev, ...more.items]);
+        setMutesNext(more.nextMaxId);
+      } catch (err) {
+        const msg = extractErrorMessage(err, 'Failed to load more muted accounts');
+        setMutesMoreError(msg);
+        announce(msg);
+      } finally {
+        setMutesMoreLoading(false);
+      }
+    });
+  }, [client, mutesNext, mutesMoreLoading, pending, announce]);
 
   const handleLoadMoreBlocks = useCallback(async () => {
     if (!client?.isAuthenticated || !blocksNext || blocksMoreLoading) return;
-    setBlocksMoreLoading(true);
-    setBlocksMoreError(null);
-    try {
-      const more = await client.getBlocks({ max_id: blocksNext, limit: 40 });
-      setBlocks((prev) => [...prev, ...more.items]);
-      setBlocksNext(more.nextMaxId);
-    } catch (err) {
-      setBlocksMoreError(extractErrorMessage(err, 'Failed to load more blocked accounts'));
-    } finally {
-      setBlocksMoreLoading(false);
-    }
-  }, [client, blocksNext, blocksMoreLoading]);
+    await pending.run('load-more-blocks', async () => {
+      setBlocksMoreLoading(true);
+      setBlocksMoreError(null);
+      try {
+        const more = await client.getBlocks({ max_id: blocksNext, limit: 40 });
+        setBlocks((prev) => [...prev, ...more.items]);
+        setBlocksNext(more.nextMaxId);
+      } catch (err) {
+        const msg = extractErrorMessage(err, 'Failed to load more blocked accounts');
+        setBlocksMoreError(msg);
+        announce(msg);
+      } finally {
+        setBlocksMoreLoading(false);
+      }
+    });
+  }, [client, blocksNext, blocksMoreLoading, pending, announce]);
 
   if (!client?.isAuthenticated) return null;
 
   const handleUnblock = async (acc: Account) => {
-    try {
-      await client.blockAccount(acc.id, false);
-      setBlocks((prev) => prev.filter((a) => a.id !== acc.id));
-      bumpTimeline();
-      announce(`Unblocked @${acc.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to unblock account');
-    }
+    await pending.run(`unblock:${acc.id}`, async () => {
+      try {
+        await client.blockAccount(acc.id, false);
+        setBlocks((prev) => prev.filter((a) => a.id !== acc.id));
+        bumpTimeline();
+        announce(`Unblocked @${acc.acct}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to unblock account');
+      }
+    });
   };
 
   const handleUnmute = async (acc: MutedAccount) => {
-    try {
-      await client.muteAccount(acc.id, false);
-      setMutes((prev) => prev.filter((a) => a.id !== acc.id));
-      bumpTimeline();
-      announce(`Unmuted @${acc.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to unmute account');
-    }
+    await pending.run(`unmute:${acc.id}`, async () => {
+      try {
+        await client.muteAccount(acc.id, false);
+        setMutes((prev) => prev.filter((a) => a.id !== acc.id));
+        bumpTimeline();
+        announce(`Unmuted @${acc.acct}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to unmute account');
+      }
+    });
   };
 
   const handleBlockDomain = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = domainInput.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     if (!clean) return;
-    try {
-      await client.blockDomain(clean);
-      setDomains((prev) => (prev.includes(clean) ? prev : [clean, ...prev]));
-      setDomainInput('');
-      bumpTimeline();
-      announce(`Blocked domain ${clean}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to block domain');
-    }
+    await pending.run('block-domain', async () => {
+      try {
+        await client.blockDomain(clean);
+        setDomains((prev) => (prev.includes(clean) ? prev : [clean, ...prev]));
+        setDomainInput('');
+        bumpTimeline();
+        announce(`Blocked domain ${clean}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to block domain');
+      }
+    });
   };
 
   const handleUnblockDomain = async (domain: string) => {
-    try {
-      await client.unblockDomain(domain);
-      setDomains((prev) => prev.filter((d) => d !== domain));
-      bumpTimeline();
-      announce(`Unblocked domain ${domain}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to unblock domain');
-    }
+    await pending.run(`unblock-domain:${domain}`, async () => {
+      try {
+        await client.unblockDomain(domain);
+        setDomains((prev) => prev.filter((d) => d !== domain));
+        bumpTimeline();
+        announce(`Unblocked domain ${domain}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to unblock domain');
+      }
+    });
   };
 
   if (loading) {
@@ -245,7 +263,13 @@ export const SettingsModerationPanel: React.FC = () => {
                     </div>
                   </div>
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => void handleUnmute(acc)}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${pending.isPending(`unmute:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                  disabled={pending.isPending(`unmute:${acc.id}`)}
+                  aria-busy={pending.isPending(`unmute:${acc.id}`) || undefined}
+                  onClick={() => void handleUnmute(acc)}
+                >
                   Unmute
                 </button>
               </div>
@@ -261,11 +285,14 @@ export const SettingsModerationPanel: React.FC = () => {
             {mutesNext && (
               <button
                 type="button"
-                className="btn btn-sm"
-                disabled={mutesMoreLoading}
+                className={`btn btn-sm ${pending.isPending('load-more-mutes') || mutesMoreLoading ? 'is-pending' : ''}`.trim()}
+                disabled={pending.isPending('load-more-mutes') || mutesMoreLoading}
+                aria-busy={pending.isPending('load-more-mutes') || mutesMoreLoading || undefined}
                 onClick={() => void handleLoadMoreMutes()}
               >
-                {mutesMoreLoading ? 'Loading more muted accounts…' : 'Load more muted accounts'}
+                {pending.isPending('load-more-mutes') || mutesMoreLoading
+                  ? 'Loading more muted accounts…'
+                  : 'Load more muted accounts'}
               </button>
             )}
           </div>
@@ -306,7 +333,13 @@ export const SettingsModerationPanel: React.FC = () => {
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>@{acc.acct}</div>
                   </div>
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => void handleUnblock(acc)}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${pending.isPending(`unblock:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                  disabled={pending.isPending(`unblock:${acc.id}`)}
+                  aria-busy={pending.isPending(`unblock:${acc.id}`) || undefined}
+                  onClick={() => void handleUnblock(acc)}
+                >
                   Unblock
                 </button>
               </div>
@@ -322,11 +355,14 @@ export const SettingsModerationPanel: React.FC = () => {
             {blocksNext && (
               <button
                 type="button"
-                className="btn btn-sm"
-                disabled={blocksMoreLoading}
+                className={`btn btn-sm ${pending.isPending('load-more-blocks') || blocksMoreLoading ? 'is-pending' : ''}`.trim()}
+                disabled={pending.isPending('load-more-blocks') || blocksMoreLoading}
+                aria-busy={pending.isPending('load-more-blocks') || blocksMoreLoading || undefined}
                 onClick={() => void handleLoadMoreBlocks()}
               >
-                {blocksMoreLoading ? 'Loading more blocked accounts…' : 'Load more blocked accounts'}
+                {pending.isPending('load-more-blocks') || blocksMoreLoading
+                  ? 'Loading more blocked accounts…'
+                  : 'Load more blocked accounts'}
               </button>
             )}
           </div>
@@ -348,7 +384,12 @@ export const SettingsModerationPanel: React.FC = () => {
             value={domainInput}
             onChange={(e) => setDomainInput(e.target.value)}
           />
-          <button type="submit" className="btn btn-sm" disabled={!domainInput.trim()}>
+          <button
+            type="submit"
+            className={`btn btn-sm ${pending.isPending('block-domain') ? 'is-pending' : ''}`.trim()}
+            disabled={!domainInput.trim() || pending.isPending('block-domain')}
+            aria-busy={pending.isPending('block-domain') || undefined}
+          >
             Block domain
           </button>
         </form>
@@ -368,7 +409,13 @@ export const SettingsModerationPanel: React.FC = () => {
             {domains.map((dom) => (
               <div key={dom} className="profile-field-row">
                 <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>{dom}</span>
-                <button type="button" className="btn btn-sm" onClick={() => void handleUnblockDomain(dom)}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${pending.isPending(`unblock-domain:${dom}`) ? 'is-pending' : ''}`.trim()}
+                  disabled={pending.isPending(`unblock-domain:${dom}`)}
+                  aria-busy={pending.isPending(`unblock-domain:${dom}`) || undefined}
+                  onClick={() => void handleUnblockDomain(dom)}
+                >
                   Unblock
                 </button>
               </div>

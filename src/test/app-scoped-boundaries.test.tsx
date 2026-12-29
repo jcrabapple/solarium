@@ -68,7 +68,7 @@ describe('App scoped error boundaries integration', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -78,8 +78,9 @@ describe('App scoped error boundaries integration', () => {
     await user.type(quickCompose, 'Drafting notes on our Fediverse design tokens...');
     expect(quickCompose.value).toBe('Drafting notes on our Fediverse design tokens...');
 
-    // Trigger a crash inside TopicsView
+    // Trigger a crash inside TopicsView (expand Library first since Topics moved inside Library)
     crashTopics = true;
+    await user.click(screen.getByRole('button', { name: /Library/i }));
     await user.click(screen.getAllByRole('button', { name: /^Topics$/i })[0]);
 
     const alert = await screen.findByRole('alert');
@@ -106,7 +107,7 @@ describe('App scoped error boundaries integration', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -134,7 +135,7 @@ describe('App scoped error boundaries integration', () => {
     crashRightRail = true;
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();

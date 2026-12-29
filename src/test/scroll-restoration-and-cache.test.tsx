@@ -271,7 +271,7 @@ describe('History-keyed scroll restoration and timeline cache integration', () =
     const { unmount } = render(<App />);
 
     const demoBtn = await screen.findByRole('button', {
-      name: /Launch Interactive Mastodon 5.0 Demo/i,
+      name: /Try interactive demo/i,
     });
     await act(async () => {
       fireEvent.click(demoBtn);
@@ -322,7 +322,7 @@ describe('History-keyed scroll restoration and timeline cache integration', () =
   it('hydrates paginated timeline from cache without StatusSkeleton flash and restores scroll on return and active-nav re-click', async () => {
     render(<App />);
     const demoBtn = await screen.findByRole('button', {
-      name: /Launch Interactive Mastodon 5.0 Demo/i,
+      name: /Try interactive demo/i,
     });
     await act(async () => {
       fireEvent.click(demoBtn);
@@ -518,7 +518,7 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
   it('invalidates cache on manual refresh (resetting scroll to 0), filter toggle, filters_changed event, and sign-out', async () => {
     render(<App />);
     const demoBtn = await screen.findByRole('button', {
-      name: /Launch Interactive Mastodon 5.0 Demo/i,
+      name: /Try interactive demo/i,
     });
     await act(async () => {
       fireEvent.click(demoBtn);
@@ -568,9 +568,13 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     await act(async () => {
       fireEvent.click(signOutBtn);
     });
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
+    });
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }),
+        screen.getByRole('button', { name: /Try interactive demo/i }),
       ).toBeInTheDocument();
     });
     expect(window.scrollY).toBe(0);
@@ -621,6 +625,10 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     const signOutBtn = screen.getByRole('button', { name: /Sign out of solarium\.demo/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
+    });
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
     });
 
     await waitFor(() => {

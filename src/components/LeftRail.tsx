@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bookmark,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   Compass,
   FolderHeart,
   Globe,
@@ -13,6 +14,7 @@ import {
   List as ListIcon,
   LogOut,
   Mail,
+  PanelRight,
   PenSquare,
   Plus,
   Search,
@@ -63,19 +65,38 @@ export const LeftRail: React.FC = () => {
     setAuthModalOpen,
     setMobileMenuOpen,
     setMobileSearchOpen,
+    confirm,
   } = useAppActions();
   const { mobileMenuOpen } = useAppOverlays();
 
   const railRef = useRef<HTMLElement>(null);
+  const lensTriggerRef = useRef<HTMLButtonElement>(null);
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = mobileMenuOpen && isCompactViewport;
   useDialogFocusTrap(isDrawerDialogActive, railRef);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [lensOpen, setLensOpen] = useState(false);
-  const [spacesOpen, setSpacesOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [spacesOpenOverride, setSpacesOpenOverride] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const onOpenTimelineLens = () => {
+      setLensOpen(true);
+      window.setTimeout(() => {
+        lensTriggerRef.current?.scrollIntoView?.({ block: 'nearest' });
+        lensTriggerRef.current?.focus();
+      }, 20);
+    };
+    window.addEventListener('solarium:open-timeline-lens', onOpenTimelineLens);
+    return () => window.removeEventListener('solarium:open-timeline-lens', onOpenTimelineLens);
+  }, []);
   const authed = Boolean(activeSession?.mode !== 'public');
   const activeLensCount = [prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia].filter(Boolean).length;
+  const totalSpaces = lists.length + collections.length;
+  const spacesOpen = spacesOpenOverride ?? totalSpaces === 0;
+  const libraryRouteActive =
+    route.view === 'topics' || route.view === 'bookmarks' || route.view === 'favourites';
 
   const navItems = [
     ...(authed ? [{ id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const }] : []),
@@ -100,15 +121,15 @@ export const LeftRail: React.FC = () => {
     { id: 'local', label: 'Local', icon: Users, route: { view: 'local' } as const },
     { id: 'federated', label: 'Federated', icon: Globe, route: { view: 'federated' } as const },
     { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
-    { id: 'search', label: 'Search', icon: Search, route: { view: 'search' } as const },
     ...(authed
-      ? [
-          { id: 'topics', label: 'Topics', icon: Hash, route: { view: 'topics' } as const },
-          { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark, route: { view: 'bookmarks' } as const },
-          { id: 'favourites', label: 'Favourites', icon: Star, route: { view: 'favourites' } as const },
-        ]
+      ? [{ id: 'lists', label: 'Lists & Spaces', icon: ListIcon, route: { view: 'lists' } as const }]
       : []),
-    { id: 'settings', label: 'Settings', icon: Settings, route: { view: 'settings' } as const },
+  ];
+
+  const libraryItems = [
+    { id: 'topics', label: 'Topics', icon: Hash, route: { view: 'topics' } as const },
+    { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark, route: { view: 'bookmarks' } as const },
+    { id: 'favourites', label: 'Favourites', icon: Star, route: { view: 'favourites' } as const },
   ];
 
   return (
@@ -205,6 +226,7 @@ export const LeftRail: React.FC = () => {
       {/* Phanpy-inspired Timeline Lens Controls (collapsible, collapsed by default) */}
       <section className="rail-section is-collapsible" aria-label="Timeline view controls">
         <button
+          ref={lensTriggerRef}
           type="button"
           className="rail-collapse-btn"
           aria-expanded={lensOpen}
@@ -280,79 +302,159 @@ export const LeftRail: React.FC = () => {
         )}
       </section>
 
-      {/* Pinned Lists & Collections (collapsible, collapsed by default) */}
-      {(lists.length > 0 || collections.length > 0) && (
-        <section className="rail-section is-collapsible" aria-label="Lists and collections">
+      {/* Library: Topics, Bookmarks, Favourites (collapsible, collapsed by default) */}
+      {authed && (
+        <section className="rail-section is-collapsible" aria-label="Library">
+          <button
+            type="button"
+            className="rail-collapse-btn"
+            aria-expanded={libraryOpen}
+            aria-controls="left-rail-library"
+            onClick={() => setLibraryOpen((v) => !v)}
+          >
+            <span className="rail-collapse-stack">
+              <span className="rail-collapse-label">
+                <Bookmark size={13} aria-hidden="true" />
+                <span>Library</span>
+              </span>
+              {!libraryOpen && (
+                <span className="rail-collapse-subtitle">Topics, Bookmarks, Favourites</span>
+              )}
+            </span>
+            <span className="rail-collapse-meta">
+              {libraryRouteActive && !libraryOpen && (
+                <span className="rail-count-pill is-on" aria-hidden="true">•</span>
+              )}
+              {libraryOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            </span>
+          </button>
+
+          {libraryOpen && (
+            <div id="left-rail-library" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {libraryItems.map((item) => {
+                const Icon = item.icon;
+                const active = route.view === item.route.view;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="nav-item-btn"
+                    style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => navigate(item.route)}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Pinned Lists & Collections (permanently visible for signed-in users, expanded when empty) */}
+      {authed && (
+        <section className="rail-section is-collapsible" aria-label="Lists and Spaces">
           <button
             type="button"
             className="rail-collapse-btn"
             aria-expanded={spacesOpen}
             aria-controls="left-rail-spaces"
-            onClick={() => setSpacesOpen((v) => !v)}
+            onClick={() => setSpacesOpenOverride(!spacesOpen)}
           >
             <span className="rail-collapse-label">
               <ListIcon size={13} aria-hidden="true" />
               <span>Spaces</span>
             </span>
             <span className="rail-collapse-meta">
-              <span className="rail-count-pill">{lists.length + collections.length}</span>
+              {totalSpaces > 0 && <span className="rail-count-pill">{totalSpaces}</span>}
               {spacesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
             </span>
           </button>
 
           {spacesOpen && (
             <div id="left-rail-spaces" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {lists.slice(0, 6).map((list) => (
-                <button
-                  key={list.id}
-                  type="button"
-                  className="nav-item-btn"
-                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
-                  aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
-                  onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
-                >
-                  <ListIcon size={14} aria-hidden="true" />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {list.title}
-                  </span>
-                </button>
-              ))}
-              {collections.slice(0, 4).map((col) => (
-                <button
-                  key={col.id}
-                  type="button"
-                  className="nav-item-btn"
-                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
-                  onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
-                >
-                  <FolderHeart size={14} aria-hidden="true" />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {col.name}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className="nav-item-btn"
-                style={{
-                  padding: '6px 9px',
-                  fontSize: '0.82rem',
-                  color: 'var(--accent-text)',
-                  fontWeight: 600,
-                  marginTop: 2,
-                  borderTop: '1px solid var(--border-subtle)',
-                  borderRadius: '0 0 var(--radius-xs) var(--radius-xs)',
-                }}
-                aria-current={route.view === 'lists' ? 'page' : undefined}
-                onClick={() => navigate({ view: 'lists' })}
-              >
-                <span>
-                  {lists.length > 6 || collections.length > 4
-                    ? `See all (${lists.length + collections.length})…`
-                    : 'See all Spaces…'}
-                </span>
-                <ChevronRight size={14} style={{ marginLeft: 'auto' }} aria-hidden="true" />
-              </button>
+              {totalSpaces === 0 ? (
+                <div className="rail-spaces-empty">
+                  <p className="rail-spaces-empty-text">No lists or collections yet</p>
+                  <div className="rail-spaces-empty-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => navigate({ view: 'lists', createList: true })}
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                      New List
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-spaces-manage-link"
+                      onClick={() => navigate({ view: 'lists' })}
+                    >
+                      Manage Lists &amp; Spaces
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {lists.slice(0, 6).map((list) => (
+                    <button
+                      key={list.id}
+                      type="button"
+                      className="nav-item-btn"
+                      style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                      title="Open list timeline"
+                      aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
+                      onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+                    >
+                      <ListIcon size={14} aria-hidden="true" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {list.title}
+                      </span>
+                    </button>
+                  ))}
+                  {collections.slice(0, 4).map((col) => (
+                    <button
+                      key={col.id}
+                      type="button"
+                      className="nav-item-btn"
+                      style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                      title="Opens in right inspector"
+                      onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
+                    >
+                      <FolderHeart size={14} aria-hidden="true" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {col.name}
+                      </span>
+                      <span className="sr-only"> (opens in inspector)</span>
+                      <PanelRight size={13} className="space-inspector-cue" aria-hidden="true" />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="nav-item-btn"
+                    style={{
+                      padding: '6px 9px',
+                      fontSize: '0.82rem',
+                      color: 'var(--accent-text)',
+                      fontWeight: 600,
+                      marginTop: 2,
+                      borderTop: '1px solid var(--border-subtle)',
+                      borderRadius: '0 0 var(--radius-xs) var(--radius-xs)',
+                    }}
+                    aria-current={route.view === 'lists' ? 'page' : undefined}
+                    onClick={() => navigate({ view: 'lists' })}
+                  >
+                    <span>
+                      {lists.length > 6 || collections.length > 4
+                        ? `Manage Lists & Spaces (${totalSpaces})…`
+                        : 'Manage Lists & Spaces'}
+                    </span>
+                    <ChevronRight size={14} style={{ marginLeft: 'auto' }} aria-hidden="true" />
+                  </button>
+                </>
+              )}
             </div>
           )}
         </section>
@@ -392,7 +494,7 @@ export const LeftRail: React.FC = () => {
                 aria-label="Switch or add account"
                 onClick={() => setSwitcherOpen((v) => !v)}
               >
-                <Plus size={16} aria-hidden="true" />
+                <ChevronsUpDown size={16} aria-hidden="true" />
               </button>
             </div>
             <div className="account-stats">
@@ -440,7 +542,21 @@ export const LeftRail: React.FC = () => {
                   className="btn btn-ghost btn-icon"
                   style={{ width: 26, height: 26 }}
                   aria-label={`Sign out of ${s.instance}`}
-                  onClick={() => removeSession(s.id)}
+                  onClick={async () => {
+                    const label = s.account ? `@${s.account.acct}` : s.instance;
+                    const confirmed = await confirm({
+                      title: `Sign out of ${label}?`,
+                      description:
+                        s.mode === 'oauth'
+                          ? 'This will remove the saved session from this browser. You can sign back in at any time.'
+                          : 'This will remove this session from your account switcher.',
+                      confirmLabel: 'Sign out',
+                      tone: 'danger',
+                    });
+                    if (!confirmed) return;
+                    removeSession(s.id);
+                    setSwitcherOpen(false);
+                  }}
                 >
                   <LogOut size={13} aria-hidden="true" />
                 </button>
@@ -461,8 +577,17 @@ export const LeftRail: React.FC = () => {
         )}
       </div>
 
-      {/* Compact About Solarium footer link */}
+      {/* Compact Settings & About Solarium footer links */}
       <div className="rail-about-footer">
+        <button
+          type="button"
+          className="rail-about-trigger"
+          aria-current={route.view === 'settings' && route.tab !== 'about' ? 'page' : undefined}
+          onClick={() => navigate({ view: 'settings', tab: 'preferences' })}
+        >
+          <Settings size={13} aria-hidden="true" />
+          <span>Settings</span>
+        </button>
         <button
           type="button"
           className="rail-about-trigger"

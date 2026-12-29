@@ -1,26 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Accessibility,
+  AlertCircle,
   Bell,
   CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Download,
   ExternalLink,
   FileText,
   GitCommitHorizontal,
   Info,
+  Loader2,
   Music,
   Palette,
   RotateCcw,
-  Save,
   Server,
-  ShieldCheck,
   Sliders,
+  SlidersHorizontal,
   Sun,
   Upload,
   UserCog,
 } from 'lucide-react';
-import type { QuoteApprovalPolicy, Visibility } from '../api/types';
+import type { CredentialAccount, QuoteApprovalPolicy, UserAccountPreferences, Visibility } from '../api/types';
+import { THEME_OPTIONS } from '../constants/themes';
+import { BOOST_VISIBILITY_OPTIONS, VISIBILITY_OPTIONS } from '../constants/visibility';
 import { FileUploadButton } from './FileUploadButton';
+import { LanguagePicker } from './LanguagePicker';
 import {
   useAppActions,
   useAppCore,
@@ -29,7 +36,6 @@ import {
   type DefaultNotifTab,
   type FontScale,
   type NewPostsBehavior,
-  type ThemeMode,
   type TimeFormatMode,
 } from '../state/AppContext';
 import { APP_COMMIT, GITHUB_REPO_URL, getCommitUrl } from '../utils/buildInfo';
@@ -38,6 +44,43 @@ import { SettingsModerationPanel } from './SettingsModerationPanel';
 import { SettingsPushPanel } from './SettingsPushPanel';
 
 type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about';
+
+interface AccountServerPrefs {
+  defaultPrivacy: Visibility;
+  defaultSensitive: boolean;
+  defaultLanguage: string;
+  quotePolicy: QuoteApprovalPolicy;
+  locked: boolean;
+  discoverable: boolean;
+  indexable: boolean;
+  hideCollections: boolean;
+}
+
+function deriveAccountServerPrefs(
+  currentAccount: CredentialAccount | null,
+  serverPreferences: UserAccountPreferences | null,
+): AccountServerPrefs {
+  return {
+    defaultPrivacy:
+      (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
+      currentAccount?.source?.privacy ??
+      'public',
+    defaultSensitive: Boolean(
+      serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive,
+    ),
+    defaultLanguage: String(
+      serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? '',
+    ),
+    quotePolicy:
+      (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
+      currentAccount?.source?.quote_policy ??
+      'public',
+    locked: Boolean(currentAccount?.locked),
+    discoverable: currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true,
+    indexable: currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true,
+    hideCollections: Boolean(currentAccount?.source?.hide_collections),
+  };
+}
 
 const SettingsDraftsButton: React.FC = () => {
   const { draftCount } = useAppOverlays();
@@ -82,6 +125,7 @@ export const SettingsView: React.FC = () => {
     resetPrefs,
     setEditProfileOpen,
     setScheduledModalOpen,
+    setMobileMenuOpen,
     announce,
     confirm,
   } = useAppActions();
@@ -90,10 +134,11 @@ export const SettingsView: React.FC = () => {
     route.view === 'settings' && route.tab ? route.tab : 'preferences',
   );
   const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
+  const [fediScrobbleOpen, setFediScrobbleOpen] = useState<boolean>(() => Boolean(prefs.fediscrobbleEnabled));
 
   useEffect(() => {
-    if (route.view === 'settings' && route.tab) {
-      setTab(route.tab);
+    if (route.view === 'settings') {
+      setTab(route.tab ?? 'preferences');
     }
   }, [route]);
 
@@ -101,83 +146,150 @@ export const SettingsView: React.FC = () => {
     tabRefs.current[tab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [tab]);
 
-  const [defaultPrivacy, setDefaultPrivacy] = useState<Visibility>(
-    (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
-      currentAccount?.source?.privacy ??
-      'public',
-  );
-  const [defaultSensitive, setDefaultSensitive] = useState<boolean>(
-    Boolean(serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive),
-  );
-  const [defaultLanguage, setDefaultLanguage] = useState<string>(
-    String(serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? ''),
-  );
-  const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
-    (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
-      currentAccount?.source?.quote_policy ??
-      'public',
-  );
-  const [locked, setLocked] = useState(Boolean(currentAccount?.locked));
-  const [discoverable, setDiscoverable] = useState(
-    currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true,
-  );
-  const [indexable, setIndexable] = useState(
-    currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true,
-  );
-  const [hideCollections, setHideCollections] = useState(
-    Boolean(currentAccount?.source?.hide_collections),
-  );
-  const [saving, setSaving] = useState(false);
+  const initialAccountPrefs = deriveAccountServerPrefs(currentAccount, serverPreferences);
+  const [accountPrefs, setAccountPrefs] = useState<AccountServerPrefs>(initialAccountPrefs);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  // Re-sync when credentials or server preferences load/change
+  const committedAccountPrefsRef = useRef<AccountServerPrefs>(initialAccountPrefs);
+  const latestAccountPrefsRef = useRef<AccountServerPrefs>(initialAccountPrefs);
+  const lastFailedSnapshotRef = useRef<AccountServerPrefs | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
+  const inFlightCountRef = useRef(0);
+  const mountedRef = useRef(true);
+  const clientRef = useRef(client);
+  clientRef.current = client;
+
+  // Re-sync when credentials or server preferences load/change externally
   useEffect(() => {
-    setDefaultPrivacy(
-      (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
-        currentAccount?.source?.privacy ??
-        'public',
-    );
-    setDefaultSensitive(
-      Boolean(serverPreferences?.['posting:default:sensitive'] ?? currentAccount?.source?.sensitive),
-    );
-    setDefaultLanguage(
-      String(serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? ''),
-    );
-    setQuotePolicy(
-      (serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
-        currentAccount?.source?.quote_policy ??
-        'public',
-    );
-    setLocked(Boolean(currentAccount?.locked));
-    setDiscoverable(currentAccount?.source?.discoverable ?? currentAccount?.discoverable ?? true);
-    setIndexable(currentAccount?.source?.indexable ?? currentAccount?.indexable ?? true);
-    setHideCollections(Boolean(currentAccount?.source?.hide_collections));
+    if (saveTimerRef.current !== null || inFlightCountRef.current > 0) return;
+    const derived = deriveAccountServerPrefs(currentAccount, serverPreferences);
+    committedAccountPrefsRef.current = derived;
+    latestAccountPrefsRef.current = derived;
+    setAccountPrefs(derived);
   }, [currentAccount, serverPreferences]);
 
-  const handleSaveServerPrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!client?.isAuthenticated) return;
-    setSaving(true);
-    try {
-      const updated = await client.updateCredentials({
-        locked,
-        discoverable,
-        indexable,
-        hide_collections: hideCollections,
-        source: {
-          privacy: defaultPrivacy,
-          sensitive: defaultSensitive,
-          language: defaultLanguage.trim(),
-          quote_policy: quotePolicy,
-        },
-      });
-      syncCurrentAccount(updated);
-      announce('Saved account preferences');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to save server preferences');
-    } finally {
-      setSaving(false);
+  const commitServerPrefs = useCallback(
+    async (snapshot: AccountServerPrefs) => {
+      const activeClient = clientRef.current;
+      if (!activeClient?.isAuthenticated) return;
+      const seq = ++saveSeqRef.current;
+      inFlightCountRef.current += 1;
+      if (mountedRef.current) {
+        setSyncStatus('saving');
+        setSyncError(null);
+      }
+      try {
+        const updated = await activeClient.updateCredentials({
+          locked: snapshot.locked,
+          discoverable: snapshot.discoverable,
+          indexable: snapshot.indexable,
+          hide_collections: snapshot.hideCollections,
+          source: {
+            privacy: snapshot.defaultPrivacy,
+            sensitive: snapshot.defaultSensitive,
+            language: snapshot.defaultLanguage.trim(),
+            quote_policy: snapshot.quotePolicy,
+          },
+        });
+        syncCurrentAccount(updated);
+        if (seq === saveSeqRef.current) {
+          const normalized: AccountServerPrefs = {
+            ...snapshot,
+            defaultLanguage: snapshot.defaultLanguage.trim(),
+          };
+          committedAccountPrefsRef.current = normalized;
+          lastFailedSnapshotRef.current = null;
+          if (mountedRef.current) {
+            setSyncStatus('saved');
+            setSyncError(null);
+          }
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to save account preferences';
+        if (seq === saveSeqRef.current) {
+          lastFailedSnapshotRef.current = snapshot;
+          latestAccountPrefsRef.current = committedAccountPrefsRef.current;
+          if (mountedRef.current) {
+            setAccountPrefs(committedAccountPrefsRef.current);
+            setSyncStatus('error');
+            setSyncError(message);
+          }
+          announce(`Failed to save account preferences: ${message}`);
+        }
+      } finally {
+        inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+      }
+    },
+    [syncCurrentAccount, announce],
+  );
+
+  const flushPendingServerPrefs = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      void commitServerPrefs(latestAccountPrefsRef.current);
     }
-  };
+  }, [commitServerPrefs]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void commitServerPrefs(latestAccountPrefsRef.current);
+      }
+    };
+  }, [commitServerPrefs]);
+
+  const scheduleServerPrefsSave = useCallback(
+    (patch: Partial<AccountServerPrefs>, delayMs = 400) => {
+      if (!clientRef.current?.isAuthenticated) return;
+      const next: AccountServerPrefs = { ...latestAccountPrefsRef.current, ...patch };
+      latestAccountPrefsRef.current = next;
+      setAccountPrefs(next);
+      setSyncStatus('saving');
+      setSyncError(null);
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void commitServerPrefs(latestAccountPrefsRef.current);
+      }, delayMs);
+    },
+    [commitServerPrefs],
+  );
+
+  const handleRetryServerPrefs = useCallback(() => {
+    const failed = lastFailedSnapshotRef.current;
+    if (!failed) return;
+    latestAccountPrefsRef.current = failed;
+    setAccountPrefs(failed);
+    void commitServerPrefs(failed);
+  }, [commitServerPrefs]);
+
+  const handleSelectTab = useCallback(
+    (nextTab: SettingsTab) => {
+      if (tab === 'account' && nextTab !== 'account') {
+        flushPendingServerPrefs();
+      }
+      setTab(nextTab);
+    },
+    [tab, flushPendingServerPrefs],
+  );
+
+  const handleOpenTimelineLens = useCallback(() => {
+    if (window.innerWidth <= 1180) {
+      setMobileMenuOpen(true);
+    }
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('solarium:open-timeline-lens'));
+    }, 0);
+  }, [setMobileMenuOpen]);
 
   const handleExportPrefs = () => {
     const json = exportPrefsJson();
@@ -253,7 +365,7 @@ export const SettingsView: React.FC = () => {
           if (nextIdx !== null) {
             e.preventDefault();
             const nextTab = tabs[nextIdx][0];
-            setTab(nextTab);
+            handleSelectTab(nextTab);
             tabRefs.current[nextTab]?.focus();
           }
         }}
@@ -271,7 +383,7 @@ export const SettingsView: React.FC = () => {
             aria-controls={`settings-panel-${id}`}
             tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
-            onClick={() => setTab(id)}
+            onClick={() => handleSelectTab(id)}
           >
             {label}
           </button>
@@ -296,16 +408,7 @@ export const SettingsView: React.FC = () => {
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>Theme</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      ['sunroom', 'Sunroom Dusk (Default)'],
-                      ['sunroom-light', 'Sunroom Daylight'],
-                      ['dark', 'Deep Ink Dark'],
-                      ['light', 'Warm Paper Light'],
-                      ['high-contrast', 'High Contrast (AAA)'],
-                      ['system', 'Match System'],
-                    ] as Array<[ThemeMode, string]>
-                  ).map(([mode, label]) => (
+                  {THEME_OPTIONS.map(({ mode, label, icon: Icon }) => (
                     <button
                       key={mode}
                       type="button"
@@ -313,7 +416,8 @@ export const SettingsView: React.FC = () => {
                       aria-pressed={prefs.theme === mode}
                       onClick={() => updatePrefs({ theme: mode })}
                     >
-                      {label}
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -435,17 +539,6 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
               <div className="toggle-row">
-                <label htmlFor="pref-confirm-boost">Confirm before boosting a post</label>
-                <button
-                  id="pref-confirm-boost"
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.confirmBeforeBoost}
-                  className="switch-btn"
-                  onClick={() => updatePrefs({ confirmBeforeBoost: !prefs.confirmBeforeBoost })}
-                />
-              </div>
-              <div className="toggle-row">
                 <label htmlFor="pref-autoplay-gifs">Autoplay animated GIFs</label>
                 <button
                   id="pref-autoplay-gifs"
@@ -456,6 +549,68 @@ export const SettingsView: React.FC = () => {
                   onClick={() => updatePrefs({ autoplayGifs: !prefs.autoplayGifs })}
                 />
               </div>
+              <div className="toggle-row">
+                <label htmlFor="pref-always-translate">Always offer Translate button (even for untagged posts)</label>
+                <button
+                  id="pref-always-translate"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.alwaysOfferTranslate}
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ alwaysOfferTranslate: !prefs.alwaysOfferTranslate })}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+                <div>
+                  <label htmlFor="pref-time-format" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Timestamp format
+                  </label>
+                  <select
+                    id="pref-time-format"
+                    className="select"
+                    value={prefs.timeFormat}
+                    onChange={(e) => updatePrefs({ timeFormat: e.target.value as TimeFormatMode })}
+                  >
+                    <option value="relative">Relative (5m, 2h)</option>
+                    <option value="24h">Absolute 24-hour</option>
+                    <option value="12h">Absolute 12-hour</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="pref-translate-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                    Translation target language
+                  </label>
+                  <LanguagePicker
+                    id="pref-translate-lang"
+                    value={prefs.translationTargetLang}
+                    onChange={(code) => updatePrefs({ translationTargetLang: code })}
+                    allowAuto
+                    autoLabel="Auto (account or browser)"
+                    dialogLabel="Select translation target language"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Timeline Behavior */}
+            <section className="rail-section" style={{ marginTop: 0 }}>
+              <div className="rail-section-title" style={{ alignItems: 'center' }}>
+                <h2 style={{ margin: 0, fontSize: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit' }}>
+                  Timeline Behavior
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ fontSize: '0.74rem', textTransform: 'none', letterSpacing: 0, color: 'var(--accent-text)' }}
+                  onClick={handleOpenTimelineLens}
+                >
+                  <SlidersHorizontal size={13} aria-hidden="true" />
+                  <span>Open Timeline Lens</span>
+                </button>
+              </div>
+
               <div className="toggle-row">
                 <label htmlFor="pref-infinite-scroll">Infinite scroll on timelines</label>
                 <button
@@ -479,14 +634,14 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
               <div className="toggle-row">
-                <label htmlFor="pref-always-translate">Always offer Translate button (even for untagged posts)</label>
+                <label htmlFor="pref-confirm-boost">Confirm before boosting a post</label>
                 <button
-                  id="pref-always-translate"
+                  id="pref-confirm-boost"
                   type="button"
                   role="switch"
-                  aria-checked={prefs.alwaysOfferTranslate}
+                  aria-checked={prefs.confirmBeforeBoost}
                   className="switch-btn"
-                  onClick={() => updatePrefs({ alwaysOfferTranslate: !prefs.alwaysOfferTranslate })}
+                  onClick={() => updatePrefs({ confirmBeforeBoost: !prefs.confirmBeforeBoost })}
                 />
               </div>
 
@@ -501,25 +656,11 @@ export const SettingsView: React.FC = () => {
                     value={prefs.defaultBoostVisibility}
                     onChange={(e) => updatePrefs({ defaultBoostVisibility: e.target.value as Visibility })}
                   >
-                    <option value="public">Public</option>
-                    <option value="unlisted">Quiet public (Unlisted)</option>
-                    <option value="private">Followers only</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="pref-time-format" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                    Timestamp format
-                  </label>
-                  <select
-                    id="pref-time-format"
-                    className="select"
-                    value={prefs.timeFormat}
-                    onChange={(e) => updatePrefs({ timeFormat: e.target.value as TimeFormatMode })}
-                  >
-                    <option value="relative">Relative (5m, 2h)</option>
-                    <option value="24h">Absolute 24-hour</option>
-                    <option value="12h">Absolute 12-hour</option>
+                    {BOOST_VISIBILITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -537,145 +678,153 @@ export const SettingsView: React.FC = () => {
                     <option value="auto">Insert automatically</option>
                   </select>
                 </div>
-
-                <div>
-                  <label htmlFor="pref-translate-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                    Translation target language
-                  </label>
-                  <input
-                    id="pref-translate-lang"
-                    type="text"
-                    className="input"
-                    placeholder="Auto (account/browser)"
-                    maxLength={8}
-                    value={prefs.translationTargetLang}
-                    onChange={(e) => updatePrefs({ translationTargetLang: e.target.value })}
-                  />
-                </div>
               </div>
             </section>
 
-            {/* FediScrobble Listening Pills */}
-            <section className="rail-section" style={{ marginTop: 0 }}>
-              <h2 className="rail-section-title">
-                <span>FediScrobble Listening Pills</span>
-                <Music size={14} aria-hidden="true" />
-              </h2>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.45 }}>
-                Shows what people were listening to when they posted, plus live Now Playing on profiles, using
-                FediScrobble links on their profile. Requests go directly to each author’s linked FediScrobble
-                server and are never sent for direct messages.
-              </p>
-
-              <div className="toggle-row">
-                <label htmlFor="pref-fediscrobble-enabled">Enable FediScrobble listening pills</label>
-                <button
-                  id="pref-fediscrobble-enabled"
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.fediscrobbleEnabled}
-                  className="switch-btn"
-                  onClick={() => updatePrefs({ fediscrobbleEnabled: !prefs.fediscrobbleEnabled })}
-                />
-              </div>
-
-              {prefs.fediscrobbleEnabled && (
-                <>
-                  <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-posts">Show listening pills on posts</label>
-                    <button
-                      id="pref-fediscrobble-posts"
-                      type="button"
-                      role="switch"
-                      aria-checked={prefs.fediscrobbleShowOnPosts}
-                      className="switch-btn"
-                      onClick={() => updatePrefs({ fediscrobbleShowOnPosts: !prefs.fediscrobbleShowOnPosts })}
-                    />
-                  </div>
-
-                  {prefs.fediscrobbleShowOnPosts && (
-                    <div className="toggle-row">
-                      <label htmlFor="pref-fediscrobble-original-only">
-                        Only show on new posts (hide on replies and quote posts)
-                      </label>
-                      <button
-                        id="pref-fediscrobble-original-only"
-                        type="button"
-                        role="switch"
-                        aria-checked={prefs.fediscrobbleOriginalPostsOnly}
-                        className="switch-btn"
-                        onClick={() =>
-                          updatePrefs({ fediscrobbleOriginalPostsOnly: !prefs.fediscrobbleOriginalPostsOnly })
-                        }
-                      />
-                    </div>
+            {/* Music listening status (collapsible; collapsed by default when disabled) */}
+            <section className="rail-section is-collapsible" style={{ marginTop: 0 }}>
+              <button
+                type="button"
+                className="rail-collapse-btn"
+                aria-expanded={fediScrobbleOpen}
+                aria-controls="settings-fediscrobble-body"
+                onClick={() => setFediScrobbleOpen((open) => !open)}
+              >
+                <span className="rail-collapse-label">
+                  <Music size={14} aria-hidden="true" />
+                  <span>Music listening status</span>
+                </span>
+                <span className="rail-collapse-meta">
+                  <span className={`rail-count-pill ${prefs.fediscrobbleEnabled ? 'is-on' : ''}`}>
+                    {prefs.fediscrobbleEnabled ? 'On' : 'Off'}
+                  </span>
+                  {fediScrobbleOpen ? (
+                    <ChevronDown size={14} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={14} aria-hidden="true" />
                   )}
+                </span>
+              </button>
+
+              {fediScrobbleOpen && (
+                <div id="settings-fediscrobble-body" className="rail-collapse-body" style={{ paddingTop: 12 }}>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.45 }}>
+                    Shows what people were listening to when they posted, plus live Now Playing on profiles, using
+                    music tracker links on their profile. Requests go directly to each author’s linked music server
+                    and are never sent for direct messages.
+                  </p>
 
                   <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-profiles">Show live “Listening now” on profiles</label>
+                    <label htmlFor="pref-fediscrobble-enabled">Show music listening status</label>
                     <button
-                      id="pref-fediscrobble-profiles"
+                      id="pref-fediscrobble-enabled"
                       type="button"
                       role="switch"
-                      aria-checked={prefs.fediscrobbleShowOnProfiles}
+                      aria-checked={prefs.fediscrobbleEnabled}
                       className="switch-btn"
-                      onClick={() =>
-                        updatePrefs({ fediscrobbleShowOnProfiles: !prefs.fediscrobbleShowOnProfiles })
-                      }
+                      onClick={() => updatePrefs({ fediscrobbleEnabled: !prefs.fediscrobbleEnabled })}
                     />
                   </div>
 
-                  <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-artwork">Show album cover artwork</label>
-                    <button
-                      id="pref-fediscrobble-artwork"
-                      type="button"
-                      role="switch"
-                      aria-checked={prefs.fediscrobbleShowArtwork}
-                      className="switch-btn"
-                      onClick={() => updatePrefs({ fediscrobbleShowArtwork: !prefs.fediscrobbleShowArtwork })}
-                    />
-                  </div>
+                  {prefs.fediscrobbleEnabled && (
+                    <>
+                      <div className="toggle-row">
+                        <label htmlFor="pref-fediscrobble-posts">Show music status on posts</label>
+                        <button
+                          id="pref-fediscrobble-posts"
+                          type="button"
+                          role="switch"
+                          aria-checked={prefs.fediscrobbleShowOnPosts}
+                          className="switch-btn"
+                          onClick={() => updatePrefs({ fediscrobbleShowOnPosts: !prefs.fediscrobbleShowOnPosts })}
+                        />
+                      </div>
 
-                  <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-following-only">
-                      Only show for accounts I follow (and myself)
-                    </label>
-                    <button
-                      id="pref-fediscrobble-following-only"
-                      type="button"
-                      role="switch"
-                      aria-checked={prefs.fediscrobbleFollowingOnly}
-                      className="switch-btn"
-                      onClick={() =>
-                        updatePrefs({ fediscrobbleFollowingOnly: !prefs.fediscrobbleFollowingOnly })
-                      }
-                    />
-                  </div>
+                      {prefs.fediscrobbleShowOnPosts && (
+                        <div className="toggle-row">
+                          <label htmlFor="pref-fediscrobble-original-only">
+                            Only show on new posts (hide on replies and quote posts)
+                          </label>
+                          <button
+                            id="pref-fediscrobble-original-only"
+                            type="button"
+                            role="switch"
+                            aria-checked={prefs.fediscrobbleOriginalPostsOnly}
+                            className="switch-btn"
+                            onClick={() =>
+                              updatePrefs({ fediscrobbleOriginalPostsOnly: !prefs.fediscrobbleOriginalPostsOnly })
+                            }
+                          />
+                        </div>
+                      )}
 
-                  <div className="toggle-row">
-                    <label htmlFor="pref-fediscrobble-verified-only">
-                      Only trust verified profile links (rel=&quot;me&quot;)
-                    </label>
-                    <button
-                      id="pref-fediscrobble-verified-only"
-                      type="button"
-                      role="switch"
-                      aria-checked={prefs.fediscrobbleRequireVerified}
-                      className="switch-btn"
-                      onClick={() =>
-                        updatePrefs({ fediscrobbleRequireVerified: !prefs.fediscrobbleRequireVerified })
-                      }
-                    />
-                  </div>
-                </>
+                      <div className="toggle-row">
+                        <label htmlFor="pref-fediscrobble-profiles">Show live “Listening now” on profiles</label>
+                        <button
+                          id="pref-fediscrobble-profiles"
+                          type="button"
+                          role="switch"
+                          aria-checked={prefs.fediscrobbleShowOnProfiles}
+                          className="switch-btn"
+                          onClick={() =>
+                            updatePrefs({ fediscrobbleShowOnProfiles: !prefs.fediscrobbleShowOnProfiles })
+                          }
+                        />
+                      </div>
+
+                      <div className="toggle-row">
+                        <label htmlFor="pref-fediscrobble-artwork">Show album cover artwork</label>
+                        <button
+                          id="pref-fediscrobble-artwork"
+                          type="button"
+                          role="switch"
+                          aria-checked={prefs.fediscrobbleShowArtwork}
+                          className="switch-btn"
+                          onClick={() => updatePrefs({ fediscrobbleShowArtwork: !prefs.fediscrobbleShowArtwork })}
+                        />
+                      </div>
+
+                      <div className="toggle-row">
+                        <label htmlFor="pref-fediscrobble-following-only">
+                          Only show for accounts I follow (and myself)
+                        </label>
+                        <button
+                          id="pref-fediscrobble-following-only"
+                          type="button"
+                          role="switch"
+                          aria-checked={prefs.fediscrobbleFollowingOnly}
+                          className="switch-btn"
+                          onClick={() =>
+                            updatePrefs({ fediscrobbleFollowingOnly: !prefs.fediscrobbleFollowingOnly })
+                          }
+                        />
+                      </div>
+
+                      <div className="toggle-row">
+                        <label htmlFor="pref-fediscrobble-verified-only">
+                          Only trust verified profile links
+                        </label>
+                        <button
+                          id="pref-fediscrobble-verified-only"
+                          type="button"
+                          role="switch"
+                          aria-checked={prefs.fediscrobbleRequireVerified}
+                          className="switch-btn"
+                          onClick={() =>
+                            updatePrefs({ fediscrobbleRequireVerified: !prefs.fediscrobbleRequireVerified })
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </section>
 
             {/* Per-Server Overrides & Backup */}
             <section className="rail-section" style={{ marginTop: 0 }}>
               <h2 className="rail-section-title">
-                <span>Preferences Backup &amp; Per-Server Scope</span>
+                <span>Settings Backup &amp; Per-Server Options</span>
                 <Sliders size={14} aria-hidden="true" />
               </h2>
               {activeSession?.instance && (
@@ -705,7 +854,7 @@ export const SettingsView: React.FC = () => {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-sm" onClick={handleExportPrefs}>
                   <Download size={14} aria-hidden="true" />
-                  Export JSON
+                  Export settings
                 </button>
                 <FileUploadButton
                   className="btn btn-sm"
@@ -713,7 +862,7 @@ export const SettingsView: React.FC = () => {
                   onFilesSelected={(files) => void handleImportPrefs(files)}
                 >
                   <Upload size={14} aria-hidden="true" />
-                  Import JSON
+                  Import settings
                 </FileUploadButton>
                 <button
                   type="button"
@@ -829,16 +978,55 @@ export const SettingsView: React.FC = () => {
               </div>
             </section>
 
-            {/* Server-Synced Account & Posting Defaults */}
-            <form
-              onSubmit={handleSaveServerPrefs}
+            {/* Server-Synced Account & Posting Defaults (auto-saved immediately) */}
+            <section
               className="rail-section"
               style={{ marginTop: 0, display: 'flex', flexDirection: 'column', gap: 12 }}
+              aria-label="Posting and account controls"
             >
-              <h2 className="rail-section-title">
-                <span>Posting &amp; Account Controls</span>
-                <ShieldCheck size={14} aria-hidden="true" />
-              </h2>
+              <div className="rail-section-title" style={{ marginBottom: 0 }}>
+                <h2 style={{ margin: 0, fontSize: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit' }}>
+                  Posting &amp; Account Controls
+                </h2>
+                <span
+                  className={`settings-sync-status ${syncStatus === 'error' ? 'is-error' : ''}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {syncStatus === 'saving' ? (
+                    <>
+                      <Loader2 size={13} className="spin-icon" aria-hidden="true" />
+                      <span>Saving…</span>
+                    </>
+                  ) : syncStatus === 'error' ? (
+                    <>
+                      <AlertCircle size={13} aria-hidden="true" />
+                      <span>Save failed</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check size={13} aria-hidden="true" />
+                      <span>All changes saved</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {syncStatus === 'error' && syncError && (
+                <div className="settings-sync-error" role="alert">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <AlertCircle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+                    <span>Couldn’t save changes: {syncError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleRetryServerPrefs}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
@@ -848,13 +1036,16 @@ export const SettingsView: React.FC = () => {
                   <select
                     id="set-default-privacy"
                     className="select"
-                    value={defaultPrivacy}
-                    onChange={(e) => setDefaultPrivacy(e.target.value as Visibility)}
+                    value={accountPrefs.defaultPrivacy}
+                    onChange={(e) =>
+                      scheduleServerPrefsSave({ defaultPrivacy: e.target.value as Visibility })
+                    }
                   >
-                    <option value="public">Public</option>
-                    <option value="unlisted">Quiet public (Unlisted)</option>
-                    <option value="private">Followers only</option>
-                    <option value="direct">Mentioned only</option>
+                    {VISIBILITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -862,14 +1053,13 @@ export const SettingsView: React.FC = () => {
                   <label htmlFor="set-default-lang" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
                     Default post language
                   </label>
-                  <input
+                  <LanguagePicker
                     id="set-default-lang"
-                    type="text"
-                    className="input"
-                    placeholder="e.g. en"
-                    maxLength={8}
-                    value={defaultLanguage}
-                    onChange={(e) => setDefaultLanguage(e.target.value)}
+                    value={accountPrefs.defaultLanguage}
+                    onChange={(code) => scheduleServerPrefsSave({ defaultLanguage: code }, 0)}
+                    allowAuto
+                    autoLabel="Auto (account or browser)"
+                    dialogLabel="Select default post language"
                   />
                 </div>
               </div>
@@ -881,8 +1071,10 @@ export const SettingsView: React.FC = () => {
                 <select
                   id="set-quote-policy"
                   className="select"
-                  value={quotePolicy}
-                  onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                  value={accountPrefs.quotePolicy}
+                  onChange={(e) =>
+                    scheduleServerPrefsSave({ quotePolicy: e.target.value as QuoteApprovalPolicy })
+                  }
                 >
                   <option value="public">Anyone can quote my public posts</option>
                   <option value="followers">Only followers can quote</option>
@@ -896,9 +1088,11 @@ export const SettingsView: React.FC = () => {
                   id="set-sensitive"
                   type="button"
                   role="switch"
-                  aria-checked={defaultSensitive}
+                  aria-checked={accountPrefs.defaultSensitive}
                   className="switch-btn"
-                  onClick={() => setDefaultSensitive((v) => !v)}
+                  onClick={() =>
+                    scheduleServerPrefsSave({ defaultSensitive: !accountPrefs.defaultSensitive })
+                  }
                 />
               </div>
               <div className="toggle-row">
@@ -907,9 +1101,9 @@ export const SettingsView: React.FC = () => {
                   id="set-locked"
                   type="button"
                   role="switch"
-                  aria-checked={locked}
+                  aria-checked={accountPrefs.locked}
                   className="switch-btn"
-                  onClick={() => setLocked((v) => !v)}
+                  onClick={() => scheduleServerPrefsSave({ locked: !accountPrefs.locked })}
                 />
               </div>
               <div className="toggle-row">
@@ -918,9 +1112,11 @@ export const SettingsView: React.FC = () => {
                   id="set-discoverable"
                   type="button"
                   role="switch"
-                  aria-checked={discoverable}
+                  aria-checked={accountPrefs.discoverable}
                   className="switch-btn"
-                  onClick={() => setDiscoverable((v) => !v)}
+                  onClick={() =>
+                    scheduleServerPrefsSave({ discoverable: !accountPrefs.discoverable })
+                  }
                 />
               </div>
               <div className="toggle-row">
@@ -929,9 +1125,9 @@ export const SettingsView: React.FC = () => {
                   id="set-indexable"
                   type="button"
                   role="switch"
-                  aria-checked={indexable}
+                  aria-checked={accountPrefs.indexable}
                   className="switch-btn"
-                  onClick={() => setIndexable((v) => !v)}
+                  onClick={() => scheduleServerPrefsSave({ indexable: !accountPrefs.indexable })}
                 />
               </div>
               {capabilities.collections && (
@@ -941,20 +1137,15 @@ export const SettingsView: React.FC = () => {
                     id="set-hide-collections"
                     type="button"
                     role="switch"
-                    aria-checked={hideCollections}
+                    aria-checked={accountPrefs.hideCollections}
                     className="switch-btn"
-                    onClick={() => setHideCollections((v) => !v)}
+                    onClick={() =>
+                      scheduleServerPrefsSave({ hideCollections: !accountPrefs.hideCollections })
+                    }
                   />
                 </div>
               )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                  <Save size={14} aria-hidden="true" />
-                  {saving ? 'Saving…' : 'Save server preferences'}
-                </button>
-              </div>
-            </form>
+            </section>
 
             {serverOrigin && (
               <section className="rail-section" style={{ marginTop: 0 }}>

@@ -451,7 +451,10 @@ describe('Inline retry states across secondary views and modals', () => {
       .mockRejectedValueOnce(new Error('Search failed'))
       .mockResolvedValueOnce([searchMatch]);
 
-    setupAppMocks({ getListAccounts, searchAccounts }, { lists: [list] });
+    setupAppMocks(
+      { getListAccounts, searchAccounts, getCollections: vi.fn().mockResolvedValue([]) },
+      { lists: [list] },
+    );
 
     render(<ListsView />);
 

@@ -9,7 +9,6 @@ import {
   useAppUnread,
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
@@ -49,6 +48,9 @@ const SettingsView = lazy(() =>
 );
 const LazyOverlayModalsHost = lazy(() =>
   import('./components/OverlayModalsHost').then((m) => ({ default: m.OverlayModalsHost })),
+);
+const ConfirmDialog = lazy(() =>
+  import('./components/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })),
 );
 
 const ViewLoadingFallback: React.FC = () => (
@@ -602,12 +604,22 @@ const SolariumWorkspace: React.FC = () => {
   );
 };
 
+const ConfirmDialogHost: React.FC = () => {
+  const { confirmDialog } = useAppOverlays();
+  if (!confirmDialog) return null;
+  return (
+    <Suspense fallback={null}>
+      <ConfirmDialog />
+    </Suspense>
+  );
+};
+
 export const App: React.FC = () => (
   <ErrorBoundary>
     <AppProvider>
       <GlobalKeyboardShortcuts />
       <SolariumWorkspace />
-      <ConfirmDialog />
+      <ConfirmDialogHost />
       <FeedbackAnnouncer />
     </AppProvider>
   </ErrorBoundary>
