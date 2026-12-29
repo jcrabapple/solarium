@@ -503,6 +503,8 @@ export interface TimelineQueryOptions {
   /** Mastodon 5.0 timeline exclusions */
   exclude_reblogs?: boolean;
   exclude_replies?: boolean;
+  /** Optional AbortSignal for cancelling in-flight timeline requests */
+  signal?: AbortSignal;
 }
 
 export interface AuthSession {
