@@ -12,8 +12,6 @@ import {
   Moon,
   Pin,
   Search,
-  Send,
-  Smile,
   Sun,
   TrendingUp,
   X,
@@ -24,13 +22,12 @@ import {
   RestMastodonClient,
   type IMastodonClient,
 } from '../api/client';
-import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
+import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays, type ThemeMode } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
-import { useDraftAutosave } from '../state/useDraftAutosave';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
-import { countMastodonCharacters, formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
+import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
   clearRecentSearches,
@@ -41,17 +38,13 @@ import {
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
-import { MentionTextarea } from './MentionTextarea';
+import { CompactComposer, type CompactComposerHandle } from './CompactComposer';
 import { AccountName } from './RichText';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
-);
-
-const QuickEmojiPickerPopover = lazy(() =>
-  import('./QuickEmojiPickerPopover').then((m) => ({ default: m.QuickEmojiPickerPopover })),
 );
 
 const InspectorLoadingFallback: React.FC = () => (
@@ -61,13 +54,6 @@ const InspectorLoadingFallback: React.FC = () => (
     </div>
   </section>
 );
-
-const VISIBILITY_LABELS: Record<Visibility, string> = {
-  public: 'Public',
-  unlisted: 'Unlisted',
-  private: 'Followers',
-  direct: 'Direct',
-};
 
 const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
   const { draftCount } = useAppOverlays();
@@ -92,7 +78,7 @@ const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
 };
 
 export const RightRail: React.FC = () => {
-  const { activeSession, client, capabilities, currentAccount, prefs } = useAppCore();
+  const { activeSession, client, currentAccount, prefs } = useAppCore();
   const {
     updatePrefs,
     openInspector,
@@ -119,11 +105,7 @@ export const RightRail: React.FC = () => {
   const [searchRetryTick, setSearchRetryTick] = useState(0);
   const [searching, setSearching] = useState(false);
 
-  const [quickSending, setQuickSending] = useState(false);
-  const [quickEmojiOpen, setQuickEmojiOpen] = useState(false);
-  const quickTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const quickEmojiWrapRef = useRef<HTMLDivElement>(null);
-  const quickEmojiTriggerRef = useRef<HTMLButtonElement>(null);
+  const quickComposerRef = useRef<CompactComposerHandle>(null);
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
@@ -274,94 +256,6 @@ export const RightRail: React.FC = () => {
   };
 
   const defaultVisibility: Visibility = currentAccount?.source?.privacy ?? 'public';
-  const defaultQuotePolicy: QuoteApprovalPolicy =
-    defaultVisibility === 'private' || defaultVisibility === 'direct'
-      ? 'nobody'
-      : (currentAccount?.source?.quote_policy ?? 'public');
-
-  const isAuthed = Boolean(client?.isAuthenticated && activeSessionId);
-
-  const {
-    text: quickText,
-    handleUserChange: handleQuickTextChange,
-    clearDraft: clearQuickDraft,
-    flushDraft: flushQuickDraft,
-  } = useDraftAutosave({
-    enabled: isAuthed,
-    sessionId: activeSessionId,
-    draftId: QUICK_DRAFT_ID,
-    origin: 'right-rail',
-    clearTextOnContextChange: true,
-    buildDraft: ({ text, sessionId, draftId, createdAt, updatedAt }) => ({
-      id: draftId,
-      sessionId,
-      surface: 'quick',
-      text,
-      spoilerText: '',
-      showCW: false,
-      visibility: defaultVisibility,
-      quotePolicy: defaultQuotePolicy,
-      language: currentAccount?.source?.language ?? '',
-      sensitiveMedia: false,
-      media: [],
-      poll: null,
-      scheduleOpen: false,
-      scheduledAt: '',
-      replyTo: null,
-      quoteStatus: null,
-      directTo: null,
-      createdAt,
-      updatedAt,
-    }),
-    saveDeps: [defaultVisibility, defaultQuotePolicy, currentAccount?.source?.language],
-  });
-
-  const insertQuickEmoji = (token: string, isCustom: boolean) => {
-    const el = quickTextareaRef.current;
-    if (el) {
-      const start = el.selectionStart ?? quickText.length;
-      const end = el.selectionEnd ?? quickText.length;
-      const before = quickText.slice(0, start);
-      const after = quickText.slice(end);
-      const padBefore = isCustom && before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-      const padAfter = isCustom && (after.length === 0 || !/^\s/.test(after)) ? ' ' : '';
-      const nextText = `${before}${padBefore}${token}${padAfter}${after}`;
-      const nextCaret = before.length + padBefore.length + token.length + padAfter.length;
-      handleQuickTextChange(nextText);
-      setQuickEmojiOpen(false);
-      window.setTimeout(() => {
-        el.focus();
-        el.setSelectionRange(nextCaret, nextCaret);
-      }, 0);
-    } else {
-      const padBefore = isCustom && quickText.length > 0 && !/\s$/.test(quickText) ? ' ' : '';
-      handleQuickTextChange(`${quickText}${padBefore}${token}${isCustom ? ' ' : ''}`);
-      setQuickEmojiOpen(false);
-    }
-  };
-
-  const handleQuickPost = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!client?.isAuthenticated || !quickText.trim() || remaining < 0) return;
-    setQuickSending(true);
-    try {
-      await client.createStatus({
-        status: quickText.trim(),
-        visibility: defaultVisibility,
-        quote_approval_policy: defaultQuotePolicy,
-      });
-      await clearQuickDraft();
-      bumpTimeline();
-      announce('Post published');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to publish post');
-    } finally {
-      setQuickSending(false);
-    }
-  };
-
-  const remaining =
-    capabilities.maxCharacters - countMastodonCharacters(quickText, capabilities.charactersReservedPerUrl);
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
@@ -659,7 +553,7 @@ export const RightRail: React.FC = () => {
                   <RightRailDraftsButton
                     onOpen={() => {
                       const openDrafts = async () => {
-                        await flushQuickDraft();
+                        await quickComposerRef.current?.flushDraft();
                         setMobileSearchOpen(false);
                         setDraftsModalOpen(true);
                       };
@@ -671,12 +565,24 @@ export const RightRail: React.FC = () => {
                     className="btn-ghost"
                     style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
                     onClick={() => {
-                      const transferred = quickText;
-                      void clearQuickDraft();
-                      openComposer({
-                        initialText: transferred || undefined,
-                        fromTransfer: Boolean(transferred.trim()),
-                      });
+                      const transfer = async () => {
+                        await quickComposerRef.current?.flushDraft();
+                        const payload = quickComposerRef.current?.getTransferPayload();
+                        if (!payload) {
+                          openComposer();
+                          return;
+                        }
+                        openComposer({
+                          initialText: payload.text || undefined,
+                          initialSpoiler: payload.showCW ? payload.spoilerText : undefined,
+                          initialShowCW: payload.showCW,
+                          initialVisibility: payload.visibility,
+                          initialMedia: payload.media,
+                          fromTransfer: payload.hasContent,
+                          sourceDraftId: payload.hasContent ? payload.draftId : null,
+                        });
+                      };
+                      void transfer();
                     }}
                   >
                     <Expand size={12} aria-hidden="true" />
@@ -684,55 +590,25 @@ export const RightRail: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <form onSubmit={handleQuickPost} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label htmlFor="quick-compose-input" className="sr-only">
-                  Write a quick post
-                </label>
-                <MentionTextarea
-                  id="quick-compose-input"
-                  inputRef={quickTextareaRef}
-                  className="textarea"
-                  style={{ minHeight: 74 }}
-                  placeholder="Share something thoughtful… (@ to mention, : for emoji)"
-                  value={quickText}
-                  onChange={handleQuickTextChange}
-                />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <div className="emoji-picker-wrap" ref={quickEmojiWrapRef}>
-                      <button
-                        ref={quickEmojiTriggerRef}
-                        type="button"
-                        className="btn btn-ghost btn-icon quick-emoji-btn"
-                        aria-haspopup="dialog"
-                        aria-expanded={quickEmojiOpen}
-                        aria-label="Insert emoji"
-                        title="Insert emoji (or type :shortcode:)"
-                        onClick={() => setQuickEmojiOpen((v) => !v)}
-                      >
-                        <Smile size={15} aria-hidden="true" />
-                      </button>
-                      {quickEmojiOpen && (
-                        <Suspense fallback={null}>
-                          <QuickEmojiPickerPopover
-                            wrapperRef={quickEmojiWrapRef}
-                            triggerRef={quickEmojiTriggerRef}
-                            onSelect={insertQuickEmoji}
-                            onClose={() => setQuickEmojiOpen(false)}
-                          />
-                        </Suspense>
-                      )}
-                    </div>
-                    <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                      {VISIBILITY_LABELS[defaultVisibility]} • {remaining} left
-                    </span>
-                  </div>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!quickText.trim() || remaining < 0 || quickSending}>
-                    <Send size={13} aria-hidden="true" />
-                    {quickSending ? 'Posting…' : 'Publish'}
-                  </button>
-                </div>
-              </form>
+              <CompactComposer
+                ref={quickComposerRef}
+                inputId="quick-compose-input"
+                ariaLabel="Write a quick post"
+                placeholder="Share something thoughtful… (@ to mention, : for emoji)"
+                submitLabel="Publish"
+                submittingLabel="Posting…"
+                surface="quick"
+                draftId={QUICK_DRAFT_ID}
+                origin="right-rail"
+                defaultVisibility={defaultVisibility}
+                minHeight={74}
+                clearTextOnContextChange
+                compactVisibilityIcon={false}
+                onPublished={() => {
+                  bumpTimeline();
+                  announce('Post published');
+                }}
+              />
             </section>
           )}
 

@@ -38,7 +38,7 @@ describe('formatDocumentTitle & routeToTitle', () => {
     expect(formatDocumentTitle('   ')).toBe(APP_TITLE);
   });
 
-  it('maps all 15 RouteState variants to descriptive titles', () => {
+  it('maps all 16 RouteState variants to descriptive titles', () => {
     const cases: Array<[RouteState, string]> = [
       [{ view: 'home' }, 'Home — Solarium'],
       [{ view: 'notifications' }, 'Notifications — Solarium'],
@@ -54,12 +54,17 @@ describe('formatDocumentTitle & routeToTitle', () => {
       [{ view: 'topics' }, 'Topics — Solarium'],
       [{ view: 'tag', tag: 'Accessibility' }, '#Accessibility — Solarium'],
       [{ view: 'profile', accountId: 'acc-1' }, 'Profile — Solarium'],
+      [{ view: 'thread', statusId: 'st-1' }, 'Thread — Solarium'],
       [{ view: 'settings' }, 'Settings — Solarium'],
     ];
 
     for (const [route, expected] of cases) {
       expect(routeToTitle(route)).toBe(expected);
     }
+
+    expect(
+      routeToTitle({ view: 'thread', statusId: 'st-1' }, { threadAuthor: 'Elena Rostova' }),
+    ).toBe('Thread by Elena Rostova — Solarium');
   });
 
   it('handles dynamic search queries, empty/whitespace queries, and long query truncation', () => {

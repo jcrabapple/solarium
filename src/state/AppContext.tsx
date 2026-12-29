@@ -17,6 +17,7 @@ import {
   countDrafts,
   deleteDraftsForSession,
   subscribeDraftChanges,
+  type DraftMediaItem,
   type DraftRecord,
 } from '../utils/drafts';
 import type {
@@ -95,6 +96,7 @@ export type RouteState =
   | { view: 'topics' }
   | { view: 'tag'; tag: string }
   | { view: 'profile'; accountId: string }
+  | { view: 'thread'; statusId: string }
   | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about' };
 
 export type ReactionsTab = 'reblogs' | 'favourites';
@@ -126,6 +128,8 @@ export interface ComposerState {
   initialVisibility?: Visibility;
   initialText?: string;
   initialSpoiler?: string;
+  initialShowCW?: boolean;
+  initialMedia?: DraftMediaItem[];
   initialQuotePolicy?: QuoteApprovalPolicy;
   initialPoll?: {
     options: string[];
@@ -135,6 +139,7 @@ export interface ComposerState {
   redraftNotice?: string | null;
   draft?: DraftRecord | null;
   fromTransfer?: boolean;
+  sourceDraftId?: string | null;
 }
 
 export interface StreamEvent {
@@ -245,6 +250,7 @@ export interface AppCoreContextValue {
   prefs: UserPreferences;
   hasServerPrefOverride: boolean;
   route: RouteState;
+  previousRoute: RouteState | null;
   timelineVersion: number;
   authError: string | null;
 }
@@ -396,6 +402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const authed = active ? active.mode !== 'public' : true;
     return pathToRoute(window.location.pathname, authed, window.location.search);
   });
+  const [previousRoute, setPreviousRoute] = useState<RouteState | null>(null);
   const [inspectorStack, setInspectorStack] = useState<InspectorTarget[]>([]);
   const [composer, setComposer] = useState<ComposerState>({ open: false });
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
@@ -1241,6 +1248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const navigate = useCallback((next: RouteState) => {
+    if (routeRef.current.view !== 'thread' && next.view === 'thread') {
+      setPreviousRoute(routeRef.current);
+    }
     setRoute(next);
     setMobileMenuOpen(false);
     setMobileSearchOpen(false);
@@ -1438,6 +1448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prefs,
       hasServerPrefOverride,
       route,
+      previousRoute,
       timelineVersion,
       authError,
     }),
@@ -1457,6 +1468,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prefs,
       hasServerPrefOverride,
       route,
+      previousRoute,
       timelineVersion,
       authError,
     ],

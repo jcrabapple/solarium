@@ -420,10 +420,17 @@ export const ComposerModal: React.FC = () => {
       const first = segmentToDraftThreadItem(targetSegments[0]);
       const threadItems =
         targetSegments.length > 1 ? targetSegments.map(segmentToDraftThreadItem) : undefined;
+      const activeId = activeDraftIdRef.current;
+      const surface: DraftRecord['surface'] =
+        activeId === 'quick'
+          ? 'quick'
+          : activeId.startsWith('inline-reply:')
+            ? 'inline-reply'
+            : 'composer';
       return {
-        id: activeDraftIdRef.current,
+        id: activeId,
         sessionId: activeSessionId,
-        surface: 'composer',
+        surface,
         text: first.text,
         spoilerText: first.spoilerText,
         showCW: first.showCW,
@@ -742,11 +749,12 @@ export const ComposerModal: React.FC = () => {
       initialScheduledAtRef.current = canSchedule ? restored.scheduledAt : '';
       composerReadyRef.current = true;
     } else {
-      const newDraftId = createComposerDraftId();
+      const sourceDraftId = composer.sourceDraftId?.trim() || null;
+      const newDraftId = sourceDraftId ?? createComposerDraftId();
       const now = Date.now();
       activeDraftIdRef.current = newDraftId;
       draftCreatedAtRef.current = now;
-      hasSavedDraftRef.current = false;
+      hasSavedDraftRef.current = Boolean(sourceDraftId);
       setRestoredReplyTo(null);
       setRestoredQuoteStatus(null);
       setRestoredDirectTo(null);
@@ -774,6 +782,8 @@ export const ComposerModal: React.FC = () => {
 
       const startText = composer.initialText ?? mentionPrefix;
       const startSpoiler = composer.initialSpoiler ?? composer.replyTo?.spoiler_text ?? '';
+      const startShowCW = composer.initialShowCW ?? Boolean(startSpoiler);
+      const startMedia = composer.initialMedia ? cloneDraftMedia(composer.initialMedia) : [];
       const startVisibility: Visibility =
         composer.initialVisibility ??
         (composer.directTo ? 'direct' : undefined) ??
@@ -786,8 +796,9 @@ export const ComposerModal: React.FC = () => {
       const firstSeg = createEmptySegment({
         text: startText,
         spoilerText: startSpoiler,
-        showCW: Boolean(startSpoiler),
+        showCW: startShowCW,
         sensitiveMedia: defaultSensitive,
+        media: startMedia,
         showPoll: hasInitPoll,
         pollOptions: hasInitPoll
           ? composer.initialPoll!.options.slice(0, capabilities.maxPollOptions)
@@ -808,13 +819,14 @@ export const ComposerModal: React.FC = () => {
       setAltConfirmOpen(false);
       setActiveFocusId(null);
 
-      const baselineSeg = composer.fromTransfer ? { ...firstSeg, text: mentionPrefix } : firstSeg;
+      const baselineSeg =
+        composer.fromTransfer && !sourceDraftId ? { ...firstSeg, text: mentionPrefix } : firstSeg;
       initialSegmentsSnapshotRef.current = serializeSegmentsForDirtyCheck([baselineSeg]);
       initialScheduleOpenRef.current = false;
       initialScheduledAtRef.current = '';
       composerReadyRef.current = true;
 
-      if (composer.fromTransfer && startText.trim() && activeSessionId) {
+      if (composer.fromTransfer && !sourceDraftId && startText.trim() && activeSessionId) {
         hasSavedDraftRef.current = true;
         void saveDraft({
           id: newDraftId,
@@ -822,12 +834,12 @@ export const ComposerModal: React.FC = () => {
           surface: 'composer',
           text: startText,
           spoilerText: startSpoiler,
-          showCW: Boolean(startSpoiler),
+          showCW: startShowCW,
           visibility: startVisibility,
           quotePolicy: startQuotePolicy,
           language: defaultLanguage,
           sensitiveMedia: defaultSensitive,
-          media: [],
+          media: startMedia,
           poll: null,
           scheduleOpen: false,
           scheduledAt: '',

@@ -538,7 +538,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
       expect(reloadedQuickInput.value).toBe('Persisted quick compose text');
     });
 
-    // Click "Full editor" -> transfers text and clears Quick Compose draft so no duplicate remains
+    // Click "Full editor" -> transfers text without clearing Quick Compose or creating a duplicate
     const quickSection = reloadedQuickInput.closest('section')!;
     await user.click(within(quickSection).getByRole('button', { name: /Full editor/i }));
 
@@ -546,12 +546,36 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     expect((within(dialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement).value).toBe(
       'Persisted quick compose text',
     );
-    expect(reloadedQuickInput.value).toBe('');
+    expect(reloadedQuickInput.value).toBe('Persisted quick compose text');
 
     await waitFor(async () => {
-      expect(await getDraft('demo:solarium.demo', QUICK_DRAFT_ID)).toBeNull();
-      // Only the single transferred composer draft exists
+      const quickDraft = await getDraft('demo:solarium.demo', QUICK_DRAFT_ID);
+      expect(quickDraft?.text).toBe('Persisted quick compose text');
+      // Only the single shared draft exists (no duplicate created)
       expect(await countDrafts('demo:solarium.demo')).toBe(1);
+    });
+
+    // Closing the full editor without publishing preserves the Quick Compose draft
+    await user.click(within(dialog).getByRole('button', { name: /Close composer/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    });
+    expect(reloadedQuickInput.value).toBe('Persisted quick compose text');
+    expect((await getDraft('demo:solarium.demo', QUICK_DRAFT_ID))?.text).toBe(
+      'Persisted quick compose text',
+    );
+
+    // Reopening Full editor and publishing clears the source Quick Compose draft
+    await user.click(within(quickSection).getByRole('button', { name: /Full editor/i }));
+    const dialog2 = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.click(within(dialog2).getByRole('button', { name: /^Publish$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    });
+    await waitFor(async () => {
+      expect(reloadedQuickInput.value).toBe('');
+      expect(await getDraft('demo:solarium.demo', QUICK_DRAFT_ID)).toBeNull();
+      expect(await countDrafts('demo:solarium.demo')).toBe(0);
     });
   }, 15_000);
 
