@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { RestMastodonClient, createAbortError, type IMastodonClient } from '../api/client';
 import { DemoMastodonClient } from '../api/mockClient';
-import type { Tag } from '../api/types';
+import type { Account, Tag } from '../api/types';
 import {
   MentionTextarea,
   findActiveHashtag,
@@ -13,6 +13,7 @@ import {
   type HashtagCandidate,
 } from '../components/MentionTextarea';
 import * as AppContextModule from '../state/AppContext';
+import { AppProvider, useApp } from '../state/AppContext';
 import {
   buildHashtagDirectory,
   formatHashtagUsage,
@@ -58,6 +59,16 @@ describe('Hashtag autocomplete helpers', () => {
       end: 17,
       query: 'Mastodon5',
     });
+    expect(findActiveHashtag('hello,#tag', 10)).toEqual({
+      start: 6,
+      end: 10,
+      query: 'tag',
+    });
+    expect(findActiveHashtag('hello.#tag', 10)).toEqual({
+      start: 6,
+      end: 10,
+      query: 'tag',
+    });
     expect(findActiveHashtag('Quote "#Indie_Web', 17)).toEqual({
       start: 7,
       end: 17,
@@ -81,6 +92,8 @@ describe('Hashtag autocomplete helpers', () => {
     expect(findActiveHashtag('foo#bar', 7)).toBeNull();
     expect(findActiveHashtag('Learning C#', 11)).toBeNull();
     expect(findActiveHashtag('#Design ', 8)).toBeNull();
+    expect(findActiveHashtag('#123', 4)).toBeNull();
+    expect(findActiveHashtag('hello #123', 10)).toBeNull();
   });
 
   it('merges case-insensitively and ranks prefix > followed > trending > weekly usage, capped at 7', () => {
@@ -373,5 +386,216 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
     expect(ta.value).toBe('#xyz');
 
     unmount();
+  });
+
+  it('ignores suggestion-acceptance keys during IME composition', async () => {
+    const client = new RestMastodonClient('mastodon.example', 'token-123');
+    const elena = {
+      id: 'acc-elena',
+      username: 'elena',
+      acct: 'elena@example.social',
+      display_name: 'Elena Rostova',
+      avatar: '',
+      avatar_static: '',
+      emojis: [],
+    } as unknown as Account;
+
+    vi.spyOn(AppContextModule, 'useAppCore').mockReturnValue({
+      client: client as IMastodonClient,
+      mentionDirectory: [{ account: elena, following: true, followedBy: false }],
+      customEmojis: [],
+      tagDirectory: [] as HashtagCandidate[],
+    } as unknown as ReturnType<typeof AppContextModule.useAppCore>);
+    vi.spyOn(AppContextModule, 'useAppActions').mockReturnValue({
+      ensureCustomEmojis: vi.fn().mockResolvedValue([]),
+      ensureTagDirectory: vi.fn().mockResolvedValue([]),
+    } as unknown as ReturnType<typeof AppContextModule.useAppActions>);
+
+    const Harness: React.FC = () => {
+      const [val, setVal] = useState('@el');
+      return <MentionTextarea value={val} onChange={setVal} ariaLabel="ime-input" />;
+    };
+
+    render(<Harness />);
+    const ta = screen.getByLabelText('ime-input') as HTMLTextAreaElement;
+    expect(screen.getByRole('listbox', { name: 'Mention suggestions' })).toBeInTheDocument();
+
+    const composing = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composing, 'isComposing', { value: true });
+    fireEvent(ta, composing);
+    expect(ta.value).toBe('@el');
+
+    const legacyIme = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      code: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(legacyIme, 'keyCode', { value: 229 });
+    fireEvent(ta, legacyIme);
+    expect(ta.value).toBe('@el');
+
+    // A normal Enter outside composition still accepts the suggestion.
+    fireEvent.keyDown(ta, { key: 'Enter', code: 'Enter' });
+    expect(ta.value).toBe('@elena@example.social ');
+  });
+
+  it('clears stale remote hashtag suggestions while the next query debounces or fails', async () => {
+    vi.useFakeTimers();
+    const client = new RestMastodonClient('mastodon.example', 'token-123');
+
+    vi.spyOn(AppContextModule, 'useAppCore').mockReturnValue({
+      client: client as IMastodonClient,
+      mentionDirectory: [],
+      customEmojis: [],
+      tagDirectory: [] as HashtagCandidate[],
+    } as unknown as ReturnType<typeof AppContextModule.useAppCore>);
+    vi.spyOn(AppContextModule, 'useAppActions').mockReturnValue({
+      ensureCustomEmojis: vi.fn().mockResolvedValue([]),
+      ensureTagDirectory: vi.fn().mockResolvedValue([]),
+    } as unknown as ReturnType<typeof AppContextModule.useAppActions>);
+
+    let releaseSecond: ((value: { accounts: Account[]; statuses: []; hashtags: Tag[] }) => void) | null =
+      null;
+    let failSecond = false;
+
+    vi.spyOn(client, 'search').mockImplementation((q) => {
+      if (q === 'dev') {
+        return Promise.resolve({
+          accounts: [],
+          statuses: [],
+          hashtags: [makeTag('DevTools', { uses: '164', accounts: '73' })],
+        });
+      }
+      return new Promise((resolve, reject) => {
+        releaseSecond = (value) => {
+          if (failSecond) reject(new Error('Search offline'));
+          else resolve(value);
+        };
+      });
+    });
+
+    const Harness: React.FC = () => {
+      const [val, setVal] = useState('');
+      return <MentionTextarea value={val} onChange={setVal} ariaLabel="stale-input" />;
+    };
+
+    render(<Harness />);
+    const ta = screen.getByLabelText('stale-input') as HTMLTextAreaElement;
+
+    fireEvent.change(ta, { target: { value: '#dev', selectionStart: 4 } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(130);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('option', { name: /#DevTools/i })).toBeInTheDocument();
+
+    // Query changes to #devt (still prefix-matching DevTools); stale result must vanish
+    // immediately rather than lingering through the debounce window.
+    fireEvent.change(ta, { target: { value: '#devt', selectionStart: 5 } });
+    expect(screen.queryByRole('option', { name: /#DevTools/i })).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(140);
+    });
+    expect(screen.queryByRole('option', { name: /#DevTools/i })).toBeNull();
+
+    await act(async () => {
+      releaseSecond?.({
+        accounts: [],
+        statuses: [],
+        hashtags: [makeTag('DevTime', { uses: '20', accounts: '10' })],
+      });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('option', { name: /#DevTime/i })).toBeInTheDocument();
+
+    // A failing next query clears the previous result as well.
+    fireEvent.change(ta, { target: { value: '#devx', selectionStart: 5 } });
+    expect(screen.queryByRole('option', { name: /#DevTime/i })).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(140);
+    });
+    failSecond = true;
+    await act(async () => {
+      releaseSecond?.({ accounts: [], statuses: [], hashtags: [] });
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('option', { name: /#DevTime/i })).toBeNull();
+  });
+
+  it('keeps failed or empty tag directories retryable and drops the cache on removeSession', async () => {
+    const followedSpy = vi.spyOn(DemoMastodonClient.prototype, 'getFollowedTags');
+    const trendingSpy = vi.spyOn(DemoMastodonClient.prototype, 'getTrendingTags');
+    followedSpy
+      .mockRejectedValueOnce(new Error('followed offline'))
+      .mockResolvedValueOnce([]);
+    trendingSpy
+      .mockRejectedValueOnce(new Error('trending offline'))
+      .mockResolvedValueOnce([]);
+
+    let ctx: ReturnType<typeof useApp> | null = null;
+    const Probe: React.FC = () => {
+      ctx = useApp();
+      return null;
+    };
+    render(
+      <AppProvider>
+        <Probe />
+      </AppProvider>,
+    );
+
+    await act(async () => {
+      await ctx!.startDemoSession();
+    });
+
+    let result: HashtagCandidate[] = [];
+    await act(async () => {
+      result = await ctx!.ensureTagDirectory();
+    });
+    expect(result).toEqual([]);
+    expect(followedSpy).toHaveBeenCalledTimes(1);
+    expect(trendingSpy).toHaveBeenCalledTimes(1);
+
+    // Composite "both succeeded empty" also must not poison the cache.
+    await act(async () => {
+      result = await ctx!.ensureTagDirectory();
+    });
+    expect(result).toEqual([]);
+    expect(followedSpy).toHaveBeenCalledTimes(2);
+    expect(trendingSpy).toHaveBeenCalledTimes(2);
+
+    // Third attempt hits the real demo tags and is now cached.
+    await act(async () => {
+      result = await ctx!.ensureTagDirectory();
+    });
+    expect(result.length).toBeGreaterThan(0);
+    expect(followedSpy).toHaveBeenCalledTimes(3);
+    expect(trendingSpy).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await ctx!.ensureTagDirectory();
+    });
+    expect(followedSpy).toHaveBeenCalledTimes(3);
+    expect(trendingSpy).toHaveBeenCalledTimes(3);
+
+    // removeSession clears the tag directory cache and in-flight entries.
+    act(() => {
+      ctx!.removeSession('demo:solarium.demo');
+    });
+    await act(async () => {
+      await ctx!.startDemoSession();
+    });
+    await act(async () => {
+      result = await ctx!.ensureTagDirectory();
+    });
+    expect(result.length).toBeGreaterThan(0);
+    expect(followedSpy).toHaveBeenCalledTimes(4);
+    expect(trendingSpy).toHaveBeenCalledTimes(4);
   });
 });

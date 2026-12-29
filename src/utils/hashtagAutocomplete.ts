@@ -51,9 +51,11 @@ export function summarizeTagHistory(tag: Pick<Tag, 'history'>): { uses: number; 
  */
 export function findActiveHashtag(text: string, caret: number): ActiveHashtag | null {
   const before = text.slice(0, caret);
-  const match = before.match(/(^|[\s([{"'])#([\p{L}\p{M}\p{N}_]*)$/u);
+  const match = before.match(/(^|[\s([{"',;:!?)\]}>.])#([\p{L}\p{M}\p{N}_]*)$/u);
   if (!match) return null;
   const query = match[2] ?? '';
+  // Hashtags cannot be all digits (e.g. `#123`).
+  if (query.length > 0 && /^\d+$/u.test(query)) return null;
   const start = caret - query.length - 1; // index of '#'
   return { start, end: caret, query };
 }

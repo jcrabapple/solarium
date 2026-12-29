@@ -135,6 +135,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const pendingCaretRef = useRef<number | null>(null);
   const ensuredCustomEmojisForClientRef = useRef<object | null>(null);
   const ensuredTagDirectoryForClientRef = useRef<object | null>(null);
+  const attemptedTagDirectoryRef = useRef<{ client: object; tokenStart: number } | null>(null);
 
   useEffect(() => {
     hashtagSearchCacheRef.current.clear();
@@ -175,15 +176,32 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
 
   // Lazily load followed + trending hashtag directory on the first '#' trigger per session
   useEffect(() => {
-    if (!activeHashtag) return;
-    if (
-      client &&
-      ensureTagDirectory &&
-      ensuredTagDirectoryForClientRef.current !== client
-    ) {
-      ensuredTagDirectoryForClientRef.current = client;
-      void ensureTagDirectory();
+    if (!activeHashtag) {
+      attemptedTagDirectoryRef.current = null;
+      return;
     }
+    if (!client || !ensureTagDirectory) return;
+    if (ensuredTagDirectoryForClientRef.current === client) return;
+    const attempted = attemptedTagDirectoryRef.current;
+    if (
+      attempted &&
+      attempted.client === client &&
+      attempted.tokenStart === activeHashtag.start
+    ) {
+      return;
+    }
+    attemptedTagDirectoryRef.current = { client, tokenStart: activeHashtag.start };
+    void ensureTagDirectory()
+      .then((result) => {
+        // Only remember success for the session; an empty/failed directory stays retryable
+        // on the next hashtag token.
+        if (result.length > 0) {
+          ensuredTagDirectoryForClientRef.current = client;
+        }
+      })
+      .catch(() => {
+        // Leave ensured unset so a later token can retry.
+      });
   }, [activeHashtag, client, ensureTagDirectory]);
 
   // Lazily load standard Unicode emojis and server custom emojis only when the user types `:shortcode`
@@ -286,6 +304,10 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
       return;
     }
 
+    // Drop results from the previous query immediately so stale tags never display
+    // while debouncing or if the new search fails.
+    setRemoteHashtagMatches([]);
+
     latestHashtagQueryRef.current = q;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -302,6 +324,9 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           setRemoteHashtagMatches(result);
         } catch (err) {
           if (controller.signal.aborted || isAbortError(err)) return;
+          if (latestHashtagQueryRef.current === q) {
+            setRemoteHashtagMatches([]);
+          }
         }
       })();
     }, 130);
@@ -492,6 +517,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           }
         }}
         onKeyDown={(e) => {
+          // Never hijack Enter/Tab/Arrow keys while an IME composition is active.
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (!showMenu) return;
           if (e.key === 'ArrowDown') {
             e.preventDefault();

@@ -1211,25 +1211,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return existing;
     }
     const sessionGen = sessionGenRef.current;
-    const followedPromise = client.isAuthenticated
-      ? client.getFollowedTags().catch(() => [] as Tag[])
-      : Promise.resolve([] as Tag[]);
-    const trendingPromise = client.getTrendingTags().catch(() => [] as Tag[]);
-
-    const req = Promise.all([followedPromise, trendingPromise])
-      .then(([followed, trending]) => {
-        const merged = buildHashtagDirectory(followed, trending);
-        tagDirectoryCacheRef.current.set(key, merged);
-        tagDirectoryInFlightRef.current.delete(key);
-        if (sessionGenRef.current === sessionGen) {
-          setTagDirectory(merged);
+    const req = (async () => {
+      try {
+        const [followedResult, trendingResult] = await Promise.allSettled([
+          client.isAuthenticated
+            ? client.getFollowedTags()
+            : Promise.resolve([] as Tag[]),
+          client.getTrendingTags(),
+        ]);
+        if (sessionGenRef.current !== sessionGen) {
+          return [] as HashtagCandidate[];
         }
+        const followed =
+          followedResult.status === 'fulfilled' ? followedResult.value : ([] as Tag[]);
+        const trending =
+          trendingResult.status === 'fulfilled' ? trendingResult.value : ([] as Tag[]);
+        const merged = buildHashtagDirectory(followed, trending);
+        // Only cache a real result: an empty/failed directory must stay retryable.
+        if (merged.length > 0) {
+          tagDirectoryCacheRef.current.set(key, merged);
+        }
+        setTagDirectory(merged);
         return merged;
-      })
-      .catch(() => {
-        tagDirectoryInFlightRef.current.delete(key);
+      } catch {
         return [] as HashtagCandidate[];
-      });
+      } finally {
+        tagDirectoryInFlightRef.current.delete(key);
+      }
+    })();
 
     tagDirectoryInFlightRef.current.set(key, req);
     return req;
@@ -1391,6 +1400,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      tagDirectoryCacheRef.current.delete(sessionId);
+      tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
       const removingActive = activeSessionRef.current?.id === sessionId || activeSessionId === sessionId;
