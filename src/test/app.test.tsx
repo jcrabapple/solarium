@@ -26,7 +26,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
 
     // Verify Timeline Lens, Spaces, and Trending widgets start collapsed by default and expand on click
     const lensToggle = screen.getByRole('button', { name: /Timeline Lens/i });
-    const spacesToggle = screen.getByRole('button', { name: /Spaces/i });
+    const spacesToggle = screen.getByRole('button', { name: /^Spaces/i });
     const trendingToggle = screen.getByRole('button', { name: /Trending/i });
     expect(lensToggle).toHaveAttribute('aria-expanded', 'false');
     expect(spacesToggle).toHaveAttribute('aria-expanded', 'false');

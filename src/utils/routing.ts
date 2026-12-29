@@ -48,7 +48,7 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
     case 'favourites':
       return formatDocumentTitle('Favourites');
     case 'lists':
-      return formatDocumentTitle('Lists');
+      return formatDocumentTitle('Lists & Spaces');
     case 'list': {
       const rawTitle =
         route.title?.trim() ||

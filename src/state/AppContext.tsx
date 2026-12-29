@@ -90,7 +90,7 @@ export type RouteState =
   | { view: 'search'; query?: string; tab?: SearchTab }
   | { view: 'bookmarks' }
   | { view: 'favourites' }
-  | { view: 'lists' }
+  | { view: 'lists'; createList?: boolean }
   | { view: 'list'; listId: string; title?: string }
   | { view: 'topics' }
   | { view: 'tag'; tag: string }
