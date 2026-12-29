@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FolderHeart, PanelRight, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CardSkeleton } from './Skeleton';
+import { ViewErrorState } from './ViewErrorState';
 
 interface CollectionsViewProps {
   embedded?: boolean;
@@ -18,8 +20,6 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
 }) => {
   const { client, currentAccount, capabilities } = useAppCore();
   const { openInspector, refreshCollections, announce, confirm } = useAppActions();
-  const [items, setItems] = useState<Collection[]>([]);
-  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -33,28 +33,26 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   const [editDiscoverable, setEditDiscoverable] = useState(true);
   const pending = usePendingActions();
 
-  const load = useCallback(async () => {
-    if (!client) return;
-    if (!capabilities.collections || !currentAccount?.id) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const list = await client.getCollections(currentAccount.id);
-      setItems(list);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load collections');
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [client, capabilities.collections, currentAccount?.id, announce]);
+  const canLoadCollections = Boolean(client && capabilities.collections && currentAccount?.id);
+  const collectionsState = useAsyncViewState<Collection[]>(
+    async () => {
+      if (!client || !capabilities.collections || !currentAccount?.id) return [];
+      return client.getCollections(currentAccount.id);
+    },
+    [client, capabilities.collections, currentAccount?.id],
+    {
+      enabled: canLoadCollections,
+      fallbackError: 'Failed to load collections',
+      initialData: [],
+    },
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const items = canLoadCollections ? (collectionsState.data ?? []) : [];
+  const loading = canLoadCollections && collectionsState.loading;
+  const loadError = canLoadCollections ? collectionsState.error : null;
+  const setItems = (updater: (prev: Collection[]) => Collection[]) => {
+    collectionsState.setData((prev) => updater(prev ?? []));
+  };
 
   const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -285,6 +283,8 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
 
       {loading ? (
         <CardSkeleton count={3} variant="card" lines={3} label="Loading collections" />
+      ) : loadError ? (
+        <ViewErrorState message={loadError} onRetry={collectionsState.retry} />
       ) : visibleItems.length === 0 ? (
         <div className="empty-state" style={flush ? { padding: '24px 12px' } : undefined}>
           {items.length === 0

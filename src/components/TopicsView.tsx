@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   BookmarkCheck,
   Check,
   Hash,
@@ -12,11 +11,13 @@ import {
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
+import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar, getActiveLensFilters } from './ActiveFilterBar';
 
 function topicsDefaultKey(sessionId: string): string {
@@ -43,13 +44,16 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
 
 export const TopicsView: React.FC = () => {
   const { client, activeSession, prefs, timelineVersion } = useAppCore();
-  const { updatePrefs, announce } = useAppActions();
+  const { updatePrefs, announce, navigate } = useAppActions();
   const sessionId = activeSession?.id ?? null;
+  const authed = activeSession?.mode !== 'public';
 
   const [followedTags, setFollowedTags] = useState<Tag[]>([]);
   const [savedDefault, setSavedDefault] = useState<string[] | null>(() => loadSavedDefaultTags(sessionId));
   const [enabledTags, setEnabledTags] = useState<string[]>([]);
   const [tagsLoaded, setTagsLoaded] = useState(false);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [tagsRetryTick, setTagsRetryTick] = useState(0);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
@@ -59,7 +63,7 @@ export const TopicsView: React.FC = () => {
   const [pages, setPages] = useState<Status[][]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
   const statuses = useMemo(() => pages.flat(), [pages]);
   const loadSeqRef = useRef(0);
   const hasLoadedOnceRef = useRef(false);
@@ -102,11 +106,17 @@ export const TopicsView: React.FC = () => {
 
   useDialogFocusTrap(filtersOpen, filterModalRef);
 
-  // Load followed tags once per session
+  const retryLoadTags = useCallback(() => {
+    setTagsRetryTick((t) => t + 1);
+  }, []);
+
+  // Load followed tags once per session (or when retried)
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
     setTagsLoaded(false);
+    setTagsError(null);
+    setTimelineError(null);
     setLoading(true);
     const storedDefault = loadSavedDefaultTags(sessionId);
     setSavedDefault(storedDefault);
@@ -127,32 +137,40 @@ export const TopicsView: React.FC = () => {
           const trending = await client.getTrendingTags().catch(() => []);
           if (!cancelled) setTrendingSuggestions(trending.slice(0, 6));
         }
+        setTagsLoaded(true);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load followed hashtags');
-      } finally {
-        if (!cancelled) setTagsLoaded(true);
+        if (!cancelled) {
+          setTagsError(
+            extractErrorMessage(
+              err,
+              'We couldn’t reach your followed hashtags right now. Your drafts and other views are unaffected.',
+            ),
+          );
+          setLoading(false);
+        }
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [client, sessionId]);
+  }, [client, sessionId, tagsRetryTick]);
 
   const enabledKey = useMemo(() => [...enabledTags].sort().join(','), [enabledTags]);
 
   const loadStatuses = useCallback(
     async (maxId?: string) => {
-      if (!client || !tagsLoaded) return;
+      if (!client || !tagsLoaded || tagsError) return;
       if (enabledTags.length === 0) {
         setPages([]);
+        setTimelineError(null);
         setLoading(false);
         return;
       }
       const seq = ++loadSeqRef.current;
       if (maxId) setLoadingMore(true);
       else setLoading(true);
-      setError(null);
+      setTimelineError(null);
       try {
         const res = await client.getTopicsTimeline(enabledTags, {
           max_id: maxId,
@@ -169,7 +187,7 @@ export const TopicsView: React.FC = () => {
         });
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
-        setError(err instanceof Error ? err.message : 'Unable to load topics timeline');
+        setTimelineError(extractErrorMessage(err, 'Unable to load topics timeline'));
       } finally {
         if (loadSeqRef.current === seq) {
           setLoading(false);
@@ -178,11 +196,11 @@ export const TopicsView: React.FC = () => {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [client, tagsLoaded, enabledKey, prefs.onlyMedia],
+    [client, tagsLoaded, tagsError, enabledKey, prefs.onlyMedia],
   );
 
   useEffect(() => {
-    if (!tagsLoaded) return;
+    if (!tagsLoaded || tagsError) return;
     const delay = filtersOpen && hasLoadedOnceRef.current ? 300 : 0;
     if (delay === 0) {
       void loadStatuses();
@@ -192,7 +210,7 @@ export const TopicsView: React.FC = () => {
       void loadStatuses();
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [loadStatuses, timelineVersion, tagsLoaded, filtersOpen]);
+  }, [loadStatuses, timelineVersion, tagsLoaded, tagsError, filtersOpen]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -293,6 +311,8 @@ export const TopicsView: React.FC = () => {
         prev.some((t) => t.name.toLowerCase() === lower) ? prev : [tag, ...prev],
       );
       setEnabledTags((prev) => (prev.includes(lower) ? prev : [lower, ...prev]));
+      setTagsError(null);
+      setTagsLoaded(true);
       setNewTagInput('');
       announce(`Followed #${tag.name}`);
     } catch (err) {
@@ -324,8 +344,11 @@ export const TopicsView: React.FC = () => {
     announce('Cleared all timeline filters');
   };
 
-  const subtitle =
-    followedTags.length === 0
+  const subtitle = tagsError
+    ? activeSession?.instance
+      ? `Followed hashtags on ${activeSession.instance}`
+      : 'Followed hashtags'
+    : followedTags.length === 0
       ? 'Follow hashtags to build your Topics feed'
       : enabledTags.length === followedTags.length
         ? `All ${followedTags.length} followed hashtags`
@@ -357,7 +380,13 @@ export const TopicsView: React.FC = () => {
           <button
             type="button"
             className="btn btn-sm btn-icon"
-            onClick={() => void loadStatuses()}
+            onClick={() => {
+              if (tagsError) {
+                retryLoadTags();
+              } else {
+                void loadStatuses();
+              }
+            }}
             disabled={loading}
             aria-label="Refresh topics timeline"
           >
@@ -539,15 +568,28 @@ export const TopicsView: React.FC = () => {
         }
       />
 
-      {error && (
-        <div className="state-banner" role="alert">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+      {timelineError && entries.length > 0 && (
+        <ViewErrorState
+          variant="banner"
+          message={timelineError}
+          onRetry={() => void loadStatuses(statuses[statuses.length - 1]?.id)}
+        />
       )}
 
       {loading ? (
         <StatusSkeleton count={3} label="Loading topics" />
+      ) : tagsError ? (
+        <ViewErrorState
+          layout="centered"
+          title="Topics could not load"
+          message={tagsError}
+          retryLabel="Retry"
+          onRetry={retryLoadTags}
+          secondaryAction={{
+            label: 'Return to Home',
+            onClick: () => navigate(authed ? { view: 'home' } : { view: 'local' }),
+          }}
+        />
       ) : followedTags.length === 0 ? (
         <div className="empty-state">
           <p style={{ margin: 0, fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -608,6 +650,12 @@ export const TopicsView: React.FC = () => {
             Enable all followed hashtags
           </button>
         </div>
+      ) : timelineError && entries.length === 0 ? (
+        <ViewErrorState
+          title="Could not load topics timeline"
+          message={timelineError}
+          onRetry={() => void loadStatuses()}
+        />
       ) : entries.length === 0 ? (
         <div className="empty-state">
           {activeLensCount > 0 ? (

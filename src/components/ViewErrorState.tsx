@@ -6,7 +6,12 @@ export interface ViewErrorStateProps {
   title?: string;
   onRetry?: () => void;
   retryLabel?: string;
+  secondaryAction?: {
+    label: string;
+    onClick: () => void;
+  };
   variant?: 'panel' | 'banner';
+  layout?: 'default' | 'centered';
   compact?: boolean;
 }
 
@@ -15,7 +20,9 @@ export const ViewErrorState: React.FC<ViewErrorStateProps> = ({
   title,
   onRetry,
   retryLabel = 'Retry',
+  secondaryAction,
   variant = 'panel',
+  layout = 'default',
   compact = false,
 }) => {
   if (variant === 'banner') {
@@ -40,6 +47,43 @@ export const ViewErrorState: React.FC<ViewErrorStateProps> = ({
           </button>
         )}
       </div>
+    );
+  }
+
+  if (layout === 'centered') {
+    return (
+      <section className="error-boundary-panel" role="alert">
+        <div className="error-boundary-card">
+          <div className="error-boundary-badge">
+            <AlertCircle size={20} aria-hidden="true" />
+          </div>
+          {title && <h2 className="error-boundary-title">{title}</h2>}
+          <p className="error-boundary-description">{message}</p>
+          {(onRetry || secondaryAction) && (
+            <div className="error-boundary-actions">
+              {onRetry && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onRetry}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  {retryLabel}
+                </button>
+              )}
+              {secondaryAction && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={secondaryAction.onClick}
+                >
+                  {secondaryAction.label}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
     );
   }
 

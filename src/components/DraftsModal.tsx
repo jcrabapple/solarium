@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart2,
   CalendarClock,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   deleteDraft,
   deleteDraftsForSession,
@@ -23,6 +24,7 @@ import {
 import { formatFullDate, formatRelativeTime } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { CardSkeleton } from './Skeleton';
+import { ViewErrorState } from './ViewErrorState';
 
 function describeDraftContext(draft: DraftRecord): {
   label: string;
@@ -67,35 +69,31 @@ export const DraftsModal: React.FC = () => {
   const { draftsModalOpen, confirmDialog } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
 
-  const [items, setItems] = useState<DraftRecord[]>([]);
-  const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useDialogFocusTrap(draftsModalOpen, cardRef);
 
   const sessionId = activeSession?.id ?? null;
 
-  const load = useCallback(async () => {
-    if (!sessionId || !client?.isAuthenticated) {
-      setItems([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const records = await listDrafts(sessionId);
-      setItems(records);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load drafts');
-    } finally {
-      setLoading(false);
-    }
-  }, [sessionId, client?.isAuthenticated, announce]);
+  const draftsState = useAsyncViewState<DraftRecord[]>(
+    async () => {
+      if (!sessionId || !client?.isAuthenticated) return [];
+      return listDrafts(sessionId);
+    },
+    [sessionId, client?.isAuthenticated],
+    {
+      enabled: draftsModalOpen && Boolean(sessionId && client?.isAuthenticated),
+      fallbackError: 'Failed to load drafts',
+      initialData: [],
+    },
+  );
 
-  useEffect(() => {
-    if (draftsModalOpen) {
-      void load();
-    }
-  }, [draftsModalOpen, load]);
+  const items = draftsState.data ?? [];
+  const loading = draftsState.loading;
+  const loadError = draftsState.error;
+  const setItems = (next: DraftRecord[] | ((prev: DraftRecord[]) => DraftRecord[])) => {
+    draftsState.setData((prev) => (typeof next === 'function' ? next(prev ?? []) : next));
+  };
 
   useEffect(() => {
     if (!draftsModalOpen) return;
@@ -206,6 +204,8 @@ export const DraftsModal: React.FC = () => {
 
         {loading ? (
           <CardSkeleton count={3} variant="card" lines={2} label="Loading drafts" />
+        ) : loadError ? (
+          <ViewErrorState message={loadError} onRetry={draftsState.retry} />
         ) : items.length === 0 ? (
           <div className="empty-state" style={{ padding: '28px 12px' }}>
             No saved drafts for this account. Unfinished posts and replies are auto-saved here locally.

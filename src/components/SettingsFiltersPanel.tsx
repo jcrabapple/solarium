@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { FilterAction, FilterContext, FilterV2 } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate } from '../utils/html';
+import { ViewErrorState } from './ViewErrorState';
 
 const ALL_CONTEXTS: Array<[FilterContext, string]> = [
   ['home', 'Home & Lists'],
@@ -25,8 +27,6 @@ const EXPIRATION_OPTIONS: Array<[string, string]> = [
 export const SettingsFiltersPanel: React.FC = () => {
   const { client } = useAppCore();
   const { bumpTimeline, announce, confirm } = useAppActions();
-  const [filters, setFilters] = useState<FilterV2[]>([]);
-  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -39,22 +39,25 @@ export const SettingsFiltersPanel: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  const load = useCallback(async () => {
-    if (!client?.isAuthenticated) return;
-    setLoading(true);
-    try {
-      const list = await client.getFilters();
-      setFilters(list);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load filters');
-    } finally {
-      setLoading(false);
-    }
-  }, [client, announce]);
+  const filtersState = useAsyncViewState<FilterV2[]>(
+    async () => {
+      if (!client?.isAuthenticated) return [];
+      return client.getFilters();
+    },
+    [client],
+    {
+      enabled: Boolean(client?.isAuthenticated),
+      fallbackError: 'Failed to load filters',
+      initialData: [],
+    },
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const filters = filtersState.data ?? [];
+  const loading = filtersState.loading;
+  const loadError = filtersState.error;
+  const setFilters = (updater: (prev: FilterV2[]) => FilterV2[]) => {
+    filtersState.setData((prev) => updater(prev ?? []));
+  };
 
   if (!client?.isAuthenticated) return null;
 
@@ -321,6 +324,13 @@ export const SettingsFiltersPanel: React.FC = () => {
 
       {loading ? (
         <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading filters…</div>
+      ) : loadError ? (
+        <ViewErrorState
+          variant="banner"
+          compact
+          message={loadError}
+          onRetry={filtersState.retry}
+        />
       ) : filters.length === 0 ? (
         <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
           No content filters configured yet.

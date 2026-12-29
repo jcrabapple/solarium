@@ -13,7 +13,7 @@ import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
-import { formatDocumentTitle, routeToTitle } from './utils/routing';
+import { formatDocumentTitle, routeToPath, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 import { useCompactViewport } from './utils/useCompactViewport';
@@ -46,26 +46,8 @@ const ListsView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
-const ComposerModal = lazy(() =>
-  import('./components/ComposerModal').then((m) => ({ default: m.ComposerModal })),
-);
-const EditProfileModal = lazy(() =>
-  import('./components/EditProfileModal').then((m) => ({ default: m.EditProfileModal })),
-);
-const MediaLightbox = lazy(() =>
-  import('./components/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
-);
-const ReportModal = lazy(() =>
-  import('./components/ReportModal').then((m) => ({ default: m.ReportModal })),
-);
-const ScheduledPostsModal = lazy(() =>
-  import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
-);
-const DraftsModal = lazy(() =>
-  import('./components/DraftsModal').then((m) => ({ default: m.DraftsModal })),
-);
-const ShortcutsModal = lazy(() =>
-  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
+const LazyOverlayModalsHost = lazy(() =>
+  import('./components/OverlayModalsHost').then((m) => ({ default: m.OverlayModalsHost })),
 );
 const ConfirmDialog = lazy(() =>
   import('./components/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })),
@@ -262,49 +244,24 @@ const OverlayModalsHost: React.FC = () => {
     authModalOpen,
   } = useAppOverlays();
 
+  const hasOverlayModal =
+    composer.open ||
+    editProfileOpen ||
+    Boolean(reportTarget) ||
+    scheduledModalOpen ||
+    draftsModalOpen ||
+    Boolean(lightbox) ||
+    shortcutsOpen ||
+    authModalOpen;
+
+  if (!hasOverlayModal) return null;
+
   return (
-    <>
-      {composer.open && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ComposerModal />
-        </Suspense>
-      )}
-      {editProfileOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <EditProfileModal />
-        </Suspense>
-      )}
-      {reportTarget && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ReportModal />
-        </Suspense>
-      )}
-      {scheduledModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ScheduledPostsModal />
-        </Suspense>
-      )}
-      {draftsModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <DraftsModal />
-        </Suspense>
-      )}
-      {lightbox && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <MediaLightbox />
-        </Suspense>
-      )}
-      {shortcutsOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ShortcutsModal />
-        </Suspense>
-      )}
-      {authModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <AuthScreen isModal />
-        </Suspense>
-      )}
-    </>
+    <ErrorBoundary variant="modal" resetKeys={[hasOverlayModal]}>
+      <Suspense fallback={<ModalLoadingFallback />}>
+        <LazyOverlayModalsHost />
+      </Suspense>
+    </ErrorBoundary>
   );
 };
 
@@ -458,6 +415,26 @@ const SolariumWorkspace: React.FC = () => {
   }
 
   const authed = activeSession.mode !== 'public';
+  const routeResetKey = routeToPath(route);
+  const viewLabel =
+    route.view === 'tag'
+      ? `#${route.tag}`
+      : ({
+          home: 'Home',
+          local: 'Local Timeline',
+          federated: 'Federated Timeline',
+          bookmarks: 'Bookmarks',
+          favourites: 'Favourites',
+          lists: 'Lists',
+          list: 'List',
+          notifications: 'Notifications',
+          messages: 'Messages',
+          topics: 'Topics',
+          explore: 'Explore',
+          search: 'Search',
+          profile: 'Profile',
+          settings: 'Settings',
+        }[route.view] ?? 'This view');
 
   const renderCenter = () => {
     switch (route.view) {
@@ -535,10 +512,27 @@ const SolariumWorkspace: React.FC = () => {
             <MobileSearchButton />
           </div>
 
-          <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          <ErrorBoundary
+            variant="panel"
+            title={`${viewLabel} could not load`}
+            description="We couldn’t display this view right now. Your drafts and other views are unaffected."
+            resetKeys={[routeResetKey, activeSession.id]}
+            onReturnHome={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+          >
+            <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          </ErrorBoundary>
         </main>
 
-        <RightRail />
+        <ErrorBoundary
+          variant="panel"
+          containerAs="aside"
+          containerClassName="right-rail"
+          title="Sidebar could not load"
+          description="We couldn’t render the utility rail right now. Your timeline and navigation are unaffected."
+          resetKeys={[activeSession.id, routeResetKey]}
+        >
+          <RightRail />
+        </ErrorBoundary>
       </div>
 
       {/* Mobile Bottom Navigation */}

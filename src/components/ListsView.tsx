@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CollectionsView } from './CollectionsView';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
   list: 'Replies within list',
@@ -47,8 +49,21 @@ export const ListsView: React.FC = () => {
   const [membersListId, setMembersListId] = useState<string | null>(null);
   const [members, setMembers] = useState<Account[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
   const [memberQuery, setMemberQuery] = useState('');
   const [memberResults, setMemberResults] = useState<Account[]>([]);
+  const [memberSearchError, setMemberSearchError] = useState<string | null>(null);
+  const membersSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const searchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current);
+      }
+    };
+  }, []);
 
   const q = filter.trim().toLowerCase();
 
@@ -132,35 +147,95 @@ export const ListsView: React.FC = () => {
     });
   };
 
+  const clearPendingMemberSearch = useCallback(() => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    searchSeqRef.current += 1;
+  }, []);
+
+  const loadMembers = useCallback(
+    async (listId: string) => {
+      if (!client) return;
+      const seq = ++membersSeqRef.current;
+      setLoadingMembers(true);
+      setMembersError(null);
+      try {
+        const accs = await client.getListAccounts(listId);
+        if (membersSeqRef.current !== seq) return;
+        setMembers(accs);
+      } catch (err) {
+        if (membersSeqRef.current !== seq) return;
+        setMembersError(extractErrorMessage(err, 'Could not load list members'));
+      } finally {
+        if (membersSeqRef.current === seq) {
+          setLoadingMembers(false);
+        }
+      }
+    },
+    [client],
+  );
+
   const toggleMembersPanel = async (listId: string) => {
+    clearPendingMemberSearch();
     if (membersListId === listId) {
+      membersSeqRef.current += 1;
       setMembersListId(null);
+      setMembersError(null);
+      setMemberSearchError(null);
       return;
     }
     setEditingListId(null);
     setMembersListId(listId);
+    setMembers([]);
+    setMembersError(null);
     setMemberQuery('');
     setMemberResults([]);
-    if (!client) return;
-    setLoadingMembers(true);
-    try {
-      const accs = await client.getListAccounts(listId);
-      setMembers(accs);
-    } catch {
-      setMembers([]);
-    } finally {
-      setLoadingMembers(false);
-    }
+    setMemberSearchError(null);
+    await loadMembers(listId);
   };
 
-  const handleSearchMembers = async (q: string) => {
-    setMemberQuery(q);
-    if (!client || !q.trim()) {
+  const runSearchMembers = useCallback(
+    async (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (!client || !trimmed) {
+        searchSeqRef.current += 1;
+        setMemberResults([]);
+        setMemberSearchError(null);
+        return;
+      }
+      const seq = ++searchSeqRef.current;
+      setMemberSearchError(null);
+      try {
+        const found = await client.searchAccounts(trimmed, { following: true, limit: 6 });
+        if (searchSeqRef.current !== seq) return;
+        setMemberResults(found);
+      } catch (err) {
+        if (searchSeqRef.current !== seq) return;
+        setMemberResults([]);
+        setMemberSearchError(extractErrorMessage(err, 'Could not search followed accounts'));
+      }
+    },
+    [client],
+  );
+
+  const handleSearchMembers = (nextQuery: string) => {
+    setMemberQuery(nextQuery);
+    setMemberSearchError(null);
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    if (!client || !nextQuery.trim()) {
+      searchSeqRef.current += 1;
       setMemberResults([]);
       return;
     }
-    const found = await client.searchAccounts(q, { following: true, limit: 6 });
-    setMemberResults(found);
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
+      void runSearchMembers(nextQuery);
+    }, 200);
   };
 
   const handleAddMember = async (listId: string, acc: Account) => {
@@ -463,9 +538,17 @@ export const ListsView: React.FC = () => {
                           placeholder="Search followed accounts to add…"
                           aria-label={`Add account to ${list.title}`}
                           value={memberQuery}
-                          onChange={(e) => void handleSearchMembers(e.target.value)}
+                          onChange={(e) => handleSearchMembers(e.target.value)}
                         />
                       </div>
+                      {memberSearchError && (
+                        <ViewErrorState
+                          variant="banner"
+                          compact
+                          message={memberSearchError}
+                          onRetry={() => void runSearchMembers(memberQuery)}
+                        />
+                      )}
                       {memberResults.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {memberResults
@@ -495,6 +578,13 @@ export const ListsView: React.FC = () => {
                       )}
                       {loadingMembers ? (
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Loading members…</div>
+                      ) : membersError ? (
+                        <ViewErrorState
+                          variant="banner"
+                          compact
+                          message={membersError}
+                          onRetry={() => void loadMembers(list.id)}
+                        />
                       ) : members.length === 0 ? (
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                           No accounts in this list yet. Search followed accounts above to add them.
