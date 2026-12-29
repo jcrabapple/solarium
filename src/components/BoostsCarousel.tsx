@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Hash, MessageCircle, Quote, Repeat2, Star } from 'lucide-react';
 import type { Status } from '../api/types';
 import { formatRelativeTime } from '../utils/html';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
 import { StatusActionButton } from './StatusActionButton';
@@ -20,8 +20,8 @@ interface BoostSlideProps {
 }
 
 const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onStatusChange }) => {
-  const { client, capabilities, prefs } = useAppCore();
-  const { navigate, openInspector, openComposer, announce, confirm } = useAppActions();
+  const { client, capabilities } = useAppSession();
+  const { navigate, openInspector, openComposer, announce, confirm, getPrefs } = useAppActions();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
 
   useEffect(() => {
@@ -45,23 +45,28 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
     onStatusChange?.(item.reblog ? { ...item, reblog: unwrapped } : unwrapped);
   };
 
-  const { isPending, handleBoost, handleFav } = useOptimisticStatusActions({
+  const { isPending, performBoost, handleFav } = useOptimisticStatusActions({
     status: orig,
     client,
     syncUpdate,
     announce,
-    confirmBoost:
-      prefs?.confirmBeforeBoost && confirm
-        ? (sourceStatus) =>
-            confirm({
-              title: 'Boost post?',
-              description: `Boost this post by @${sourceStatus.account.acct} to your followers?`,
-              confirmLabel: 'Boost post',
-              tone: 'default',
-            })
-        : undefined,
-    defaultBoostVisibility: prefs?.defaultBoostVisibility,
+    confirmBoost: confirm
+      ? (sourceStatus) => {
+          if (!getPrefs?.().confirmBeforeBoost) return true;
+          return confirm({
+            title: 'Boost post?',
+            description: `Boost this post by @${sourceStatus.account.acct} to your followers?`,
+            confirmLabel: 'Boost post',
+            tone: 'default',
+          });
+        }
+      : undefined,
   });
+
+  const handleBoost = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void performBoost(getPrefs?.().defaultBoostVisibility);
+  };
 
   const authorLabel = orig.account.display_name || orig.account.username;
 

@@ -20,6 +20,10 @@ vi.mock('../state/AppContext', async (importOriginal) => {
     ...actual,
     useApp: () => useResolved(actual.useApp),
     useAppCore: () => useResolved(actual.useAppCore),
+    useAppSession: () => useResolved(actual.useAppSession),
+    useAppDirectory: () => useResolved(actual.useAppDirectory),
+    useAppPrefs: () => useResolved(actual.useAppPrefs),
+    useAppNavigation: () => useResolved(actual.useAppNavigation),
     useAppActions: () => useResolved(actual.useAppActions),
     useAppOverlays: () => useResolved(actual.useAppOverlays),
   };

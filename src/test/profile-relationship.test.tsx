@@ -15,6 +15,10 @@ vi.mock('../state/AppContext', async (importOriginal) => {
     ...actual,
     useApp: () => mockUseApp(),
     useAppCore: () => mockUseApp(),
+    useAppSession: () => mockUseApp(),
+    useAppDirectory: () => mockUseApp(),
+    useAppPrefs: () => mockUseApp(),
+    useAppNavigation: () => mockUseApp(),
     useAppActions: () => mockUseApp(),
     useAppOverlays: () => mockUseApp(),
   };

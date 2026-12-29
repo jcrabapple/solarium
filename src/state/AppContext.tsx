@@ -246,6 +246,37 @@ function legacyServerPrefsKey(instance: string): string {
   return `solis:prefs:server:${instance}`;
 }
 
+export interface AppSessionContextValue {
+  sessions: AuthSession[];
+  activeSession: AuthSession | null;
+  client: IMastodonClient | null;
+  instanceInfo: InstanceV2 | null;
+  capabilities: MastodonCapabilities;
+  capabilitiesReady: boolean;
+  currentAccount: CredentialAccount | null;
+  serverPreferences: UserAccountPreferences | null;
+  authError: string | null;
+}
+
+export interface AppDirectoryContextValue {
+  lists: List[];
+  collections: Collection[];
+  customEmojis: CustomEmoji[];
+  mentionDirectory: MentionCandidate[];
+  followingAccountIds: ReadonlySet<string>;
+}
+
+export interface AppPrefsContextValue {
+  prefs: UserPreferences;
+  hasServerPrefOverride: boolean;
+}
+
+export interface AppNavigationContextValue {
+  route: RouteState;
+  previousRoute: RouteState | null;
+  timelineVersion: number;
+}
+
 export interface AppCoreContextValue {
   sessions: AuthSession[];
   activeSession: AuthSession | null;
@@ -276,6 +307,7 @@ export interface AppActionsContextValue {
   exportPrefsJson: () => string;
   importPrefsJson: (raw: string) => void;
   resetPrefs: () => void;
+  getPrefs: () => UserPreferences;
   navigate: (next: RouteState) => void;
   openInspector: (target: InspectorTarget) => void;
   backInspector: () => void;
@@ -347,7 +379,10 @@ export type AppContextValue = AppCoreContextValue &
   AppUnreadContextValue &
   AppOverlaysContextValue;
 
-const AppCoreContext = createContext<AppCoreContextValue | null>(null);
+const AppSessionContext = createContext<AppSessionContextValue | null>(null);
+const AppDirectoryContext = createContext<AppDirectoryContextValue | null>(null);
+const AppPrefsContext = createContext<AppPrefsContextValue | null>(null);
+const AppNavigationContext = createContext<AppNavigationContextValue | null>(null);
 const AppActionsContext = createContext<AppActionsContextValue | null>(null);
 const AppFeedbackContext = createContext<AppFeedbackContextValue | null>(null);
 const AppUnreadContext = createContext<AppUnreadContextValue | null>(null);
@@ -630,12 +665,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null,
     [sessions, activeSessionId],
   );
+  const sessionsRef = useRef<AuthSession[]>(sessions);
+  sessionsRef.current = sessions;
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
   const activeSessionRef = useRef<AuthSession | null>(activeSession);
   activeSessionRef.current = activeSession;
 
   const sessionKey = activeSession?.id ?? null;
   const sessionMode = activeSession?.mode ?? null;
   const sessionInstance = activeSession?.instance ?? null;
+  const sessionInstanceRef = useRef<string | null>(sessionInstance);
+  sessionInstanceRef.current = sessionInstance;
   const sessionToken = activeSession?.accessToken ?? null;
 
   const instanceInfo =
@@ -673,6 +714,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [globalPrefs, serverPrefsOverride],
   );
+  const globalPrefsRef = useRef<UserPreferences>(globalPrefs);
+  globalPrefsRef.current = globalPrefs;
+  const serverPrefsOverrideRef = useRef<Partial<UserPreferences> | null>(serverPrefsOverride);
+  serverPrefsOverrideRef.current = serverPrefsOverride;
+  const prefsRef = useRef<UserPreferences>(prefs);
+  prefsRef.current = prefs;
 
   const hasServerPrefOverride = serverPrefsOverride !== null;
 
@@ -1395,7 +1442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const switchSession = useCallback(
     (sessionId: string) => {
-      const target = sessions.find((s) => s.id === sessionId);
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
       if (!target) return;
       setActiveSessionId(sessionId);
       setInspectorStack([]);
@@ -1405,12 +1452,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetSessionStateForNavigation(nextRoute, true);
       announce(`Switched to ${target.account ? `@${target.account.acct}` : target.instance}`);
     },
-    [sessions, announce, resetSessionStateForNavigation],
+    [announce, resetSessionStateForNavigation],
   );
 
   const removeSession = useCallback(
     (sessionId: string) => {
-      const target = sessions.find((s) => s.id === sessionId);
+      const currentSessions = sessionsRef.current;
+      const currentActiveSessionId = activeSessionIdRef.current;
+      const target = currentSessions.find((s) => s.id === sessionId);
       if (
         target?.mode === 'oauth' &&
         target.accessToken &&
@@ -1427,8 +1476,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearRecentSearches(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
-      const removingActive = activeSessionRef.current?.id === sessionId || activeSessionId === sessionId;
-      const remaining = sessions.filter((s) => s.id !== sessionId);
+      const removingActive =
+        activeSessionRef.current?.id === sessionId || currentActiveSessionId === sessionId;
+      const remaining = currentSessions.filter((s) => s.id !== sessionId);
       const fallback = remaining[0] ?? null;
       if (removingActive) {
         if (fallback) {
@@ -1443,7 +1493,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
-        if (activeSessionId === sessionId) {
+        if (currentActiveSessionId === sessionId) {
           setActiveSessionId(next[0]?.id ?? null);
         }
         return next;
@@ -1452,7 +1502,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDraftsModalOpen(false);
       announce('Signed out of account');
     },
-    [sessions, activeSessionId, announce, resetSessionStateForNavigation],
+    [announce, resetSessionStateForNavigation],
   );
 
   const syncCurrentAccount = useCallback(
@@ -1488,63 +1538,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [sessionKey],
   );
 
-  const updatePrefs = useCallback(
-    (patch: Partial<UserPreferences>) => {
-      if (serverPrefsOverride !== null) {
-        setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...patch }));
-      } else {
-        setGlobalPrefs((prev) => ({ ...prev, ...patch }));
-      }
-    },
-    [serverPrefsOverride],
-  );
+  const updatePrefs = useCallback((patch: Partial<UserPreferences>) => {
+    if (serverPrefsOverrideRef.current !== null) {
+      setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...patch }));
+    } else {
+      setGlobalPrefs((prev) => ({ ...prev, ...patch }));
+    }
+  }, []);
 
-  const setServerPrefOverrideEnabled = useCallback(
-    (enabled: boolean) => {
-      if (!sessionInstance) return;
-      if (enabled) {
-        const snapshot: Partial<UserPreferences> = { ...globalPrefs, ...(serverPrefsOverride ?? {}) };
-        setServerPrefsOverride(snapshot);
-        localStorage.setItem(serverPrefsKey(sessionInstance), JSON.stringify(snapshot));
-      } else {
-        setServerPrefsOverride(null);
-        localStorage.removeItem(serverPrefsKey(sessionInstance));
-      }
-    },
-    [sessionInstance, globalPrefs, serverPrefsOverride],
-  );
+  const setServerPrefOverrideEnabled = useCallback((enabled: boolean) => {
+    const instance = sessionInstanceRef.current;
+    if (!instance) return;
+    if (enabled) {
+      const snapshot: Partial<UserPreferences> = {
+        ...globalPrefsRef.current,
+        ...(serverPrefsOverrideRef.current ?? {}),
+      };
+      setServerPrefsOverride(snapshot);
+      localStorage.setItem(serverPrefsKey(instance), JSON.stringify(snapshot));
+    } else {
+      setServerPrefsOverride(null);
+      localStorage.removeItem(serverPrefsKey(instance));
+    }
+  }, []);
 
-  const exportPrefsJson = useCallback(() => JSON.stringify(prefs, null, 2), [prefs]);
+  const exportPrefsJson = useCallback(() => JSON.stringify(prefsRef.current, null, 2), []);
 
-  const importPrefsJson = useCallback(
-    (raw: string) => {
-      const parsed = JSON.parse(raw) as Partial<UserPreferences>;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Invalid preferences JSON');
+  const getPrefs = useCallback(() => prefsRef.current, []);
+
+  const importPrefsJson = useCallback((raw: string) => {
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid preferences JSON');
+    }
+    const allowedKeys = new Set(Object.keys(DEFAULT_PREFS));
+    const clean: Partial<UserPreferences> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (allowedKeys.has(k)) {
+        (clean as Record<string, unknown>)[k] = v;
       }
-      const allowedKeys = new Set(Object.keys(DEFAULT_PREFS));
-      const clean: Partial<UserPreferences> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (allowedKeys.has(k)) {
-          (clean as Record<string, unknown>)[k] = v;
-        }
-      }
-      if (serverPrefsOverride !== null) {
-        setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...clean }));
-      } else {
-        setGlobalPrefs((prev) => ({ ...prev, ...clean }));
-      }
-    },
-    [serverPrefsOverride],
-  );
+    }
+    if (serverPrefsOverrideRef.current !== null) {
+      setServerPrefsOverride((prev) => ({ ...(prev ?? {}), ...clean }));
+    } else {
+      setGlobalPrefs((prev) => ({ ...prev, ...clean }));
+    }
+  }, []);
 
   const resetPrefs = useCallback(() => {
-    if (serverPrefsOverride !== null && sessionInstance) {
+    const instance = sessionInstanceRef.current;
+    if (serverPrefsOverrideRef.current !== null && instance) {
       setServerPrefsOverride(null);
-      localStorage.removeItem(serverPrefsKey(sessionInstance));
+      localStorage.removeItem(serverPrefsKey(instance));
     }
     setGlobalPrefs(DEFAULT_PREFS);
-  }, [serverPrefsOverride, sessionInstance]);
+  }, []);
 
   const markNotificationsRead = useCallback(
     (latestId?: string) => {
@@ -1810,7 +1858,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthError(null);
   }, []);
 
-  const coreValue = useMemo<AppCoreContextValue>(
+  const followingAccountIds = useMemo<ReadonlySet<string>>(() => {
+    const ids = new Set<string>();
+    for (const entry of mentionDirectory) {
+      if (entry.following) {
+        ids.add(entry.account.id);
+      }
+    }
+    return ids;
+  }, [mentionDirectory]);
+
+  const sessionValue = useMemo<AppSessionContextValue>(
     () => ({
       sessions,
       activeSession,
@@ -1820,15 +1878,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
-      lists,
-      collections,
-      customEmojis,
-      mentionDirectory,
-      prefs,
-      hasServerPrefOverride,
-      route,
-      previousRoute,
-      timelineVersion,
       authError,
     }),
     [
@@ -1840,17 +1889,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+      authError,
+    ],
+  );
+
+  const directoryValue = useMemo<AppDirectoryContextValue>(
+    () => ({
       lists,
       collections,
       customEmojis,
       mentionDirectory,
+      followingAccountIds,
+    }),
+    [lists, collections, customEmojis, mentionDirectory, followingAccountIds],
+  );
+
+  const prefsValue = useMemo<AppPrefsContextValue>(
+    () => ({
       prefs,
       hasServerPrefOverride,
+    }),
+    [prefs, hasServerPrefOverride],
+  );
+
+  const navigationValue = useMemo<AppNavigationContextValue>(
+    () => ({
       route,
       previousRoute,
       timelineVersion,
-      authError,
-    ],
+    }),
+    [route, previousRoute, timelineVersion],
   );
 
   const actionsValue = useMemo<AppActionsContextValue>(
@@ -1863,6 +1931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       exportPrefsJson,
       importPrefsJson,
       resetPrefs,
+      getPrefs,
       navigate,
       openInspector,
       backInspector,
@@ -1909,6 +1978,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       exportPrefsJson,
       importPrefsJson,
       resetPrefs,
+      getPrefs,
       navigate,
       openInspector,
       backInspector,
@@ -1999,21 +2069,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppActionsContext.Provider value={actionsValue}>
-      <AppCoreContext.Provider value={coreValue}>
-        <AppOverlaysContext.Provider value={overlaysValue}>
-          <AppUnreadContext.Provider value={unreadValue}>
-            <AppFeedbackContext.Provider value={feedbackValue}>{children}</AppFeedbackContext.Provider>
-          </AppUnreadContext.Provider>
-        </AppOverlaysContext.Provider>
-      </AppCoreContext.Provider>
+      <AppSessionContext.Provider value={sessionValue}>
+        <AppDirectoryContext.Provider value={directoryValue}>
+          <AppPrefsContext.Provider value={prefsValue}>
+            <AppNavigationContext.Provider value={navigationValue}>
+              <AppOverlaysContext.Provider value={overlaysValue}>
+                <AppUnreadContext.Provider value={unreadValue}>
+                  <AppFeedbackContext.Provider value={feedbackValue}>{children}</AppFeedbackContext.Provider>
+                </AppUnreadContext.Provider>
+              </AppOverlaysContext.Provider>
+            </AppNavigationContext.Provider>
+          </AppPrefsContext.Provider>
+        </AppDirectoryContext.Provider>
+      </AppSessionContext.Provider>
     </AppActionsContext.Provider>
   );
 };
 
-export function useAppCore(): AppCoreContextValue {
-  const ctx = useContext(AppCoreContext);
-  if (!ctx) throw new Error('useAppCore must be used inside AppProvider');
+export function useAppSession(): AppSessionContextValue {
+  const ctx = useContext(AppSessionContext);
+  if (!ctx) throw new Error('useAppSession must be used inside AppProvider');
   return ctx;
+}
+
+export function useAppDirectory(): AppDirectoryContextValue {
+  const ctx = useContext(AppDirectoryContext);
+  if (!ctx) throw new Error('useAppDirectory must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppPrefs(): AppPrefsContextValue {
+  const ctx = useContext(AppPrefsContext);
+  if (!ctx) throw new Error('useAppPrefs must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppNavigation(): AppNavigationContextValue {
+  const ctx = useContext(AppNavigationContext);
+  if (!ctx) throw new Error('useAppNavigation must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppCore(): AppCoreContextValue {
+  const session = useContext(AppSessionContext);
+  const directory = useContext(AppDirectoryContext);
+  const prefsCtx = useContext(AppPrefsContext);
+  const navigation = useContext(AppNavigationContext);
+  if (!session || !directory || !prefsCtx || !navigation) {
+    throw new Error('useAppCore must be used inside AppProvider');
+  }
+  return useMemo(
+    () => ({
+      ...session,
+      lists: directory.lists,
+      collections: directory.collections,
+      customEmojis: directory.customEmojis,
+      mentionDirectory: directory.mentionDirectory,
+      ...prefsCtx,
+      ...navigation,
+    }),
+    [session, directory, prefsCtx, navigation],
+  );
 }
 
 export function useAppActions(): AppActionsContextValue {
@@ -2042,26 +2158,36 @@ export function useAppOverlays(): AppOverlaysContextValue {
 
 /**
  * @deprecated For production components, subscribe to the narrowest split hook instead
- * (`useAppCore`, `useAppActions`, `useAppFeedback`, `useAppUnread`, or `useAppOverlays`)
- * so unrelated feedback, unread, or overlay updates do not trigger subtree re-renders.
+ * (`useAppSession`, `useAppDirectory`, `useAppPrefs`, `useAppNavigation`, `useAppCore`,
+ * `useAppActions`, `useAppFeedback`, `useAppUnread`, or `useAppOverlays`)
+ * so unrelated updates do not trigger subtree re-renders.
  */
 export function useApp(): AppContextValue {
-  const core = useContext(AppCoreContext);
+  const session = useContext(AppSessionContext);
+  const directory = useContext(AppDirectoryContext);
+  const prefsCtx = useContext(AppPrefsContext);
+  const navigation = useContext(AppNavigationContext);
   const actions = useContext(AppActionsContext);
   const feedback = useContext(AppFeedbackContext);
   const unread = useContext(AppUnreadContext);
   const overlays = useContext(AppOverlaysContext);
-  if (!core || !actions || !feedback || !unread || !overlays) {
+  if (!session || !directory || !prefsCtx || !navigation || !actions || !feedback || !unread || !overlays) {
     throw new Error('useApp must be used inside AppProvider');
   }
   return useMemo(
     () => ({
-      ...core,
+      ...session,
+      lists: directory.lists,
+      collections: directory.collections,
+      customEmojis: directory.customEmojis,
+      mentionDirectory: directory.mentionDirectory,
+      ...prefsCtx,
+      ...navigation,
       ...actions,
       ...feedback,
       ...unread,
       ...overlays,
     }),
-    [core, actions, feedback, unread, overlays],
+    [session, directory, prefsCtx, navigation, actions, feedback, unread, overlays],
   );
 }
