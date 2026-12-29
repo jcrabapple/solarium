@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, Volume2 } from 'lucide-react';
 import type { MediaAttachment } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { ResilientImage } from './ResilientImage';
 
 interface MediaGridProps {
   attachments: MediaAttachment[];
@@ -21,6 +22,7 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
   const { openLightbox } = useAppActions();
   const [revealed, setRevealed] = useState(!sensitive);
   const [activeAltId, setActiveAltId] = useState<string | null>(null);
+  const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
 
   if (!attachments.length) return null;
 
@@ -52,71 +54,90 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
   return (
     <div>
       <div className={gridClass} role="group" aria-label={`Media attachments (${attachments.length})`}>
-        {attachments.map((att, idx) => (
-          <div key={att.id} className="media-tile">
-            {att.type === 'video' || att.type === 'gifv' ? (
-              <video
-                src={att.url}
-                poster={att.preview_url ?? undefined}
-                controls
-                autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
-                loop={att.type === 'gifv'}
-                muted={att.type === 'gifv'}
-                aria-label={att.description || 'Video attachment'}
-              />
-            ) : att.type === 'audio' ? (
-              <div
-                style={{
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 16,
-                  gap: 10,
-                }}
-              >
-                <Volume2 size={28} aria-hidden="true" />
-                <audio src={att.url} controls style={{ width: '100%' }} />
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="media-open-btn"
-                aria-label={
-                  att.description
-                    ? `Open image ${idx + 1}: ${att.description}`
-                    : `Open image ${idx + 1} (no alt text provided)`
-                }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openLightbox(attachments, idx);
-                }}
-              >
-                <img
-                  src={att.preview_url || att.url}
-                  alt={att.description || 'Image without alt description'}
-                  loading="lazy"
-                  style={{ objectPosition: focalPosition(att) }}
+        {attachments.map((att, idx) => {
+          const isFailed = Boolean(failedTiles[att.id]);
+          const hasAlt = Boolean(att.description);
+          return (
+            <div
+              key={att.id}
+              className={`media-tile${hasAlt ? ' has-alt' : ''}${isFailed ? ' is-error' : ''}`}
+            >
+              {att.type === 'video' || att.type === 'gifv' ? (
+                <video
+                  src={att.url}
+                  poster={att.preview_url ?? undefined}
+                  controls
+                  autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
+                  loop={att.type === 'gifv'}
+                  muted={att.type === 'gifv'}
+                  aria-label={att.description || 'Video attachment'}
                 />
-              </button>
-            )}
+              ) : att.type === 'audio' ? (
+                <div
+                  style={{
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 16,
+                    gap: 10,
+                  }}
+                >
+                  <Volume2 size={28} aria-hidden="true" />
+                  <audio src={att.url} controls style={{ width: '100%' }} />
+                </div>
+              ) : (
+                <>
+                  <ResilientImage
+                    src={att.preview_url || att.url}
+                    alt={att.description || 'Image without alt description'}
+                    loading="lazy"
+                    className="media-tile-img-shell"
+                    imgStyle={{ objectPosition: focalPosition(att) }}
+                    fallbackLabel="Image unavailable"
+                    retryLabel={`Retry loading image ${idx + 1}`}
+                    onStatusChange={(status) => {
+                      const nextError = status === 'error';
+                      setFailedTiles((prev) =>
+                        prev[att.id] === nextError ? prev : { ...prev, [att.id]: nextError },
+                      );
+                    }}
+                  />
+                  {!isFailed && (
+                    <button
+                      type="button"
+                      className="media-open-btn"
+                      aria-label={
+                        att.description
+                          ? `Open image ${idx + 1}: ${att.description}`
+                          : `Open image ${idx + 1} (no alt text provided)`
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openLightbox(attachments, idx);
+                      }}
+                    />
+                  )}
+                </>
+              )}
 
-            {att.description && (
-              <button
-                type="button"
-                className="alt-badge-btn"
-                aria-expanded={activeAltId === att.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveAltId((prev) => (prev === att.id ? null : att.id));
-                }}
-              >
-                ALT<span className="sr-only"> description for attachment {idx + 1}</span>
-              </button>
-            )}
-          </div>
-        ))}
+              {hasAlt && (
+                <button
+                  type="button"
+                  className="alt-badge-btn"
+                  aria-expanded={activeAltId === att.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveAltId((prev) => (prev === att.id ? null : att.id));
+                  }}
+                >
+                  ALT<span className="sr-only"> description for attachment {idx + 1}</span>
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {prefs.alwaysShowAltText
