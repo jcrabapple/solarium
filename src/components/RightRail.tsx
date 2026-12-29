@@ -13,8 +13,6 @@ import {
   Keyboard,
   Pin,
   Search,
-  Send,
-  Smile,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -24,15 +22,13 @@ import {
   RestMastodonClient,
   type IMastodonClient,
 } from '../api/client';
-import type { QuoteApprovalPolicy, SearchResult, Tag, TrendLink, Visibility } from '../api/types';
+import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { THEME_OPTIONS, getThemeOption } from '../constants/themes';
-import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
-import { useDraftAutosave } from '../state/useDraftAutosave';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
-import { countMastodonCharacters, formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
+import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
   clearRecentSearches,
@@ -43,17 +39,13 @@ import {
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
-import { MentionTextarea } from './MentionTextarea';
+import { CompactComposer, type CompactComposerHandle } from './CompactComposer';
 import { AccountName } from './RichText';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
-);
-
-const QuickEmojiPickerPopover = lazy(() =>
-  import('./QuickEmojiPickerPopover').then((m) => ({ default: m.QuickEmojiPickerPopover })),
 );
 
 const InspectorLoadingFallback: React.FC = () => (
@@ -87,7 +79,7 @@ const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
 };
 
 export const RightRail: React.FC = () => {
-  const { activeSession, client, capabilities, currentAccount, serverPreferences, prefs } = useAppCore();
+  const { activeSession, client, currentAccount, serverPreferences, prefs } = useAppCore();
   const {
     updatePrefs,
     openInspector,
@@ -115,17 +107,9 @@ export const RightRail: React.FC = () => {
   const [searchRetryTick, setSearchRetryTick] = useState(0);
   const [searching, setSearching] = useState(false);
 
-  const [quickSending, setQuickSending] = useState(false);
-  const [quickEmojiOpen, setQuickEmojiOpen] = useState(false);
-  const [quickVisOpen, setQuickVisOpen] = useState(false);
+  const quickComposerRef = useRef<CompactComposerHandle>(null);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [themeMenuAbove, setThemeMenuAbove] = useState(false);
-  const quickTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const quickEmojiWrapRef = useRef<HTMLDivElement>(null);
-  const quickEmojiTriggerRef = useRef<HTMLButtonElement>(null);
-  const quickVisWrapRef = useRef<HTMLDivElement>(null);
-  const quickVisTriggerRef = useRef<HTMLButtonElement>(null);
-  const quickVisItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const themeMenuWrapRef = useRef<HTMLDivElement>(null);
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
   const themeItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -282,119 +266,6 @@ export const RightRail: React.FC = () => {
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
     currentAccount?.source?.privacy ??
     'public';
-  const [quickVisibility, setQuickVisibility] = useState<Visibility>(defaultVisibility);
-  const quickVisibilityOverrideRef = useRef(false);
-
-  useEffect(() => {
-    quickVisibilityOverrideRef.current = false;
-    setQuickVisibility(defaultVisibility);
-  }, [activeSessionId]);
-
-  useEffect(() => {
-    if (!quickVisibilityOverrideRef.current) {
-      setQuickVisibility(defaultVisibility);
-    }
-  }, [defaultVisibility]);
-
-  const effectiveQuickQuotePolicy: QuoteApprovalPolicy =
-    quickVisibility === 'private' || quickVisibility === 'direct'
-      ? 'nobody'
-      : ((serverPreferences?.['posting:default:quote_policy'] as QuoteApprovalPolicy | undefined) ??
-        currentAccount?.source?.quote_policy ??
-        'public');
-
-  const isAuthed = Boolean(client?.isAuthenticated && activeSessionId);
-
-  const {
-    text: quickText,
-    handleUserChange: handleQuickTextChange,
-    clearDraft: clearQuickDraft,
-    flushDraft: flushQuickDraft,
-  } = useDraftAutosave({
-    enabled: isAuthed,
-    sessionId: activeSessionId,
-    draftId: QUICK_DRAFT_ID,
-    origin: 'right-rail',
-    clearTextOnContextChange: true,
-    buildDraft: ({ text, sessionId, draftId, createdAt, updatedAt }) => ({
-      id: draftId,
-      sessionId,
-      surface: 'quick',
-      text,
-      spoilerText: '',
-      showCW: false,
-      visibility: quickVisibility,
-      quotePolicy: effectiveQuickQuotePolicy,
-      language: String(
-        serverPreferences?.['posting:default:language'] ?? currentAccount?.source?.language ?? '',
-      ),
-      sensitiveMedia: false,
-      media: [],
-      poll: null,
-      scheduleOpen: false,
-      scheduledAt: '',
-      replyTo: null,
-      quoteStatus: null,
-      directTo: null,
-      createdAt,
-      updatedAt,
-    }),
-    saveDeps: [
-      quickVisibility,
-      effectiveQuickQuotePolicy,
-      serverPreferences?.['posting:default:language'],
-      currentAccount?.source?.language,
-    ],
-  });
-
-  const insertQuickEmoji = (token: string, isCustom: boolean) => {
-    const el = quickTextareaRef.current;
-    if (el) {
-      const start = el.selectionStart ?? quickText.length;
-      const end = el.selectionEnd ?? quickText.length;
-      const before = quickText.slice(0, start);
-      const after = quickText.slice(end);
-      const padBefore = isCustom && before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-      const padAfter = isCustom && (after.length === 0 || !/^\s/.test(after)) ? ' ' : '';
-      const nextText = `${before}${padBefore}${token}${padAfter}${after}`;
-      const nextCaret = before.length + padBefore.length + token.length + padAfter.length;
-      handleQuickTextChange(nextText);
-      setQuickEmojiOpen(false);
-      window.setTimeout(() => {
-        el.focus();
-        el.setSelectionRange(nextCaret, nextCaret);
-      }, 0);
-    } else {
-      const padBefore = isCustom && quickText.length > 0 && !/\s$/.test(quickText) ? ' ' : '';
-      handleQuickTextChange(`${quickText}${padBefore}${token}${isCustom ? ' ' : ''}`);
-      setQuickEmojiOpen(false);
-    }
-  };
-
-  const handleQuickPost = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!client?.isAuthenticated || !quickText.trim() || remaining < 0) return;
-    setQuickSending(true);
-    try {
-      await client.createStatus({
-        status: quickText.trim(),
-        visibility: quickVisibility,
-        quote_approval_policy: effectiveQuickQuotePolicy,
-      });
-      quickVisibilityOverrideRef.current = false;
-      setQuickVisibility(defaultVisibility);
-      await clearQuickDraft();
-      bumpTimeline();
-      announce('Post published');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to publish post');
-    } finally {
-      setQuickSending(false);
-    }
-  };
-
-  const remaining =
-    capabilities.maxCharacters - countMastodonCharacters(quickText, capabilities.charactersReservedPerUrl);
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
@@ -441,38 +312,6 @@ export const RightRail: React.FC = () => {
     mobileSearchOpen && !inspector ? searchInputRef : undefined,
   );
 
-  // Dismiss & focus management for Quick Compose visibility popover
-  useEffect(() => {
-    if (!quickVisOpen) return;
-    const activeIndex = Math.max(
-      0,
-      VISIBILITY_OPTIONS.findIndex((o) => o.value === quickVisibility),
-    );
-    const focusTimer = window.setTimeout(() => {
-      quickVisItemRefs.current[activeIndex]?.focus();
-    }, 0);
-    const onPointerDown = (e: MouseEvent) => {
-      if (!quickVisWrapRef.current?.contains(e.target as Node)) {
-        setQuickVisOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setQuickVisOpen(false);
-        quickVisTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [quickVisOpen, quickVisibility]);
-
   // Dismiss & focus management for Theme selector popover
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -507,8 +346,6 @@ export const RightRail: React.FC = () => {
 
   const activeTheme = getThemeOption(prefs.theme);
   const ActiveThemeIcon = activeTheme.icon;
-  const activeQuickVis = getVisibilityOption(quickVisibility);
-  const ActiveQuickVisIcon = activeQuickVis.icon;
 
   return (
     <>
@@ -748,7 +585,7 @@ export const RightRail: React.FC = () => {
                     title="Scheduled posts"
                     onClick={() => {
                       const openScheduled = async () => {
-                        await flushQuickDraft();
+                        await quickComposerRef.current?.flushDraft();
                         setMobileSearchOpen(false);
                         setScheduledModalOpen(true);
                       };
@@ -761,7 +598,7 @@ export const RightRail: React.FC = () => {
                   <RightRailDraftsButton
                     onOpen={() => {
                       const openDrafts = async () => {
-                        await flushQuickDraft();
+                        await quickComposerRef.current?.flushDraft();
                         setMobileSearchOpen(false);
                         setDraftsModalOpen(true);
                       };
@@ -773,14 +610,24 @@ export const RightRail: React.FC = () => {
                     className="btn-ghost"
                     style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--accent-text)' }}
                     onClick={() => {
-                      const transferred = quickText;
-                      const transferredVisibility = quickVisibility;
-                      void clearQuickDraft();
-                      openComposer({
-                        initialText: transferred || undefined,
-                        initialVisibility: transferredVisibility,
-                        fromTransfer: Boolean(transferred.trim()),
-                      });
+                      const transfer = async () => {
+                        await quickComposerRef.current?.flushDraft();
+                        const payload = quickComposerRef.current?.getTransferPayload();
+                        if (!payload) {
+                          openComposer();
+                          return;
+                        }
+                        openComposer({
+                          initialText: payload.text || undefined,
+                          initialSpoiler: payload.showCW ? payload.spoilerText : undefined,
+                          initialShowCW: payload.showCW,
+                          initialVisibility: payload.visibility,
+                          initialMedia: payload.media,
+                          fromTransfer: payload.hasContent,
+                          sourceDraftId: payload.hasContent ? payload.draftId : null,
+                        });
+                      };
+                      void transfer();
                     }}
                   >
                     <Expand size={12} aria-hidden="true" />
@@ -788,128 +635,25 @@ export const RightRail: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <form onSubmit={handleQuickPost} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label htmlFor="quick-compose-input" className="sr-only">
-                  Write a quick post
-                </label>
-                <MentionTextarea
-                  id="quick-compose-input"
-                  inputRef={quickTextareaRef}
-                  className="textarea"
-                  style={{ minHeight: 74 }}
-                  placeholder="Share something thoughtful… (@ to mention, : for emoji)"
-                  value={quickText}
-                  onChange={handleQuickTextChange}
-                />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <div className="emoji-picker-wrap" ref={quickEmojiWrapRef}>
-                      <button
-                        ref={quickEmojiTriggerRef}
-                        type="button"
-                        className="btn btn-ghost btn-icon quick-emoji-btn"
-                        aria-haspopup="dialog"
-                        aria-expanded={quickEmojiOpen}
-                        aria-label="Insert emoji"
-                        title="Insert emoji (or type :shortcode:)"
-                        onClick={() => setQuickEmojiOpen((v) => !v)}
-                      >
-                        <Smile size={15} aria-hidden="true" />
-                      </button>
-                      {quickEmojiOpen && (
-                        <Suspense fallback={null}>
-                          <QuickEmojiPickerPopover
-                            wrapperRef={quickEmojiWrapRef}
-                            triggerRef={quickEmojiTriggerRef}
-                            onSelect={insertQuickEmoji}
-                            onClose={() => setQuickEmojiOpen(false)}
-                          />
-                        </Suspense>
-                      )}
-                    </div>
-                    <div className="right-rail-menu-wrap" ref={quickVisWrapRef}>
-                      <button
-                        ref={quickVisTriggerRef}
-                        type="button"
-                        className="quick-visibility-trigger"
-                        aria-haspopup="menu"
-                        aria-expanded={quickVisOpen}
-                        aria-controls="quick-compose-visibility-menu"
-                        aria-label={`Quick compose visibility: ${activeQuickVis.label}`}
-                        title={activeQuickVis.label}
-                        onClick={() => setQuickVisOpen((v) => !v)}
-                      >
-                        <ActiveQuickVisIcon size={12} aria-hidden="true" />
-                        <span>{activeQuickVis.badge}</span>
-                        <ChevronDown size={11} aria-hidden="true" />
-                      </button>
-                      {quickVisOpen && (
-                        <div
-                          id="quick-compose-visibility-menu"
-                          role="menu"
-                          aria-label="Quick compose visibility"
-                          className="right-rail-popover is-below"
-                          onKeyDown={(e) => {
-                            const items = quickVisItemRefs.current;
-                            const idx = items.indexOf(document.activeElement as HTMLButtonElement | null);
-                            if (e.key === 'ArrowDown') {
-                              e.preventDefault();
-                              items[(idx + 1) % VISIBILITY_OPTIONS.length]?.focus();
-                            } else if (e.key === 'ArrowUp') {
-                              e.preventDefault();
-                              items[(idx - 1 + VISIBILITY_OPTIONS.length) % VISIBILITY_OPTIONS.length]?.focus();
-                            } else if (e.key === 'Home') {
-                              e.preventDefault();
-                              items[0]?.focus();
-                            } else if (e.key === 'End') {
-                              e.preventDefault();
-                              items[VISIBILITY_OPTIONS.length - 1]?.focus();
-                            } else if (e.key === 'Tab') {
-                              setQuickVisOpen(false);
-                            }
-                          }}
-                        >
-                          {VISIBILITY_OPTIONS.map((option, idx) => {
-                            const OptionIcon = option.icon;
-                            const checked = quickVisibility === option.value;
-                            return (
-                              <button
-                                key={option.value}
-                                ref={(el) => {
-                                  quickVisItemRefs.current[idx] = el;
-                                }}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={checked}
-                                className={`right-rail-menu-item ${checked ? 'is-active' : ''}`}
-                                onClick={() => {
-                                  quickVisibilityOverrideRef.current = true;
-                                  setQuickVisibility(option.value);
-                                  setQuickVisOpen(false);
-                                  quickVisTriggerRef.current?.focus();
-                                }}
-                              >
-                                <span className="right-rail-menu-item-label">
-                                  <OptionIcon size={13} aria-hidden="true" />
-                                  <span>{option.label}</span>
-                                </span>
-                                {checked && <Check size={13} className="right-rail-menu-check" aria-hidden="true" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                    <span style={{ fontSize: '0.74rem', color: remaining < 0 ? 'var(--danger-color)' : remaining < 40 ? 'var(--fav-color)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                      {remaining} left
-                    </span>
-                  </div>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!quickText.trim() || remaining < 0 || quickSending}>
-                    <Send size={13} aria-hidden="true" />
-                    {quickSending ? 'Posting…' : 'Publish'}
-                  </button>
-                </div>
-              </form>
+              <CompactComposer
+                ref={quickComposerRef}
+                inputId="quick-compose-input"
+                ariaLabel="Write a quick post"
+                placeholder="Share something thoughtful… (@ to mention, : for emoji)"
+                submitLabel="Publish"
+                submittingLabel="Posting…"
+                surface="quick"
+                draftId={QUICK_DRAFT_ID}
+                origin="right-rail"
+                defaultVisibility={defaultVisibility}
+                minHeight={74}
+                clearTextOnContextChange
+                compactVisibilityIcon={false}
+                onPublished={() => {
+                  bumpTimeline();
+                  announce('Post published');
+                }}
+              />
             </section>
           )}
 

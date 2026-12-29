@@ -220,15 +220,13 @@ describe('Settings auto-save, registries, and focused sections', () => {
     expect(within(quickCompose).getByRole('button', { name: /Scheduled/i })).toBeInTheDocument();
     expect(within(quickCompose).getByRole('button', { name: /Drafts/i })).toBeInTheDocument();
 
-    // Select Quiet public (Unlisted) in Quick Compose visibility popover
-    const visTrigger = within(quickCompose).getByRole('button', { name: /Quick compose visibility/i });
-    await user.click(visTrigger);
-    const visMenu = screen.getByRole('menu', { name: /Quick compose visibility/i });
-    expect(within(visMenu).getAllByRole('menuitemradio').map((el) => el.textContent?.trim())).toEqual(
+    // Select Quiet public (Unlisted) in Quick Compose visibility select
+    const visSelect = within(quickCompose).getByLabelText(/Post visibility/i) as HTMLSelectElement;
+    expect(Array.from(visSelect.options).map((o) => o.textContent)).toEqual(
       VISIBILITY_OPTIONS.map((o) => o.label),
     );
-    await user.click(within(visMenu).getByRole('menuitemradio', { name: /Quiet public \(Unlisted\)/i }));
-    expect(visTrigger).toHaveTextContent('Quiet public');
+    await user.selectOptions(visSelect, 'unlisted');
+    expect(visSelect.value).toBe('unlisted');
 
     // Publish uses selected visibility
     const quickInput = within(quickCompose).getByLabelText(/Write a quick post/i);
@@ -246,8 +244,7 @@ describe('Settings auto-save, registries, and focused sections', () => {
     });
 
     // Transfer to Full editor carries over selected visibility
-    await user.click(visTrigger);
-    await user.click(screen.getByRole('menuitemradio', { name: /Followers only/i }));
+    await user.selectOptions(visSelect, 'private');
     await user.type(quickInput, 'Carry to full editor');
     await user.click(within(quickCompose).getByRole('button', { name: /Full editor/i }));
 

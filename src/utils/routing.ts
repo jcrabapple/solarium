@@ -8,6 +8,7 @@ const MAX_TITLE_SEGMENT_LENGTH = 60;
 export interface RouteTitleOptions {
   lists?: ReadonlyArray<Pick<List, 'id' | 'title'>>;
   profileName?: string | null;
+  threadAuthor?: string | null;
 }
 
 const VALID_SEARCH_TABS: ReadonlySet<SearchTab> = new Set(['all', 'posts', 'accounts', 'hashtags']);
@@ -66,6 +67,10 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
     case 'profile': {
       const profileName = options?.profileName ? truncateTitleSegment(options.profileName) : '';
       return formatDocumentTitle(profileName || 'Profile');
+    }
+    case 'thread': {
+      const author = options?.threadAuthor ? truncateTitleSegment(options.threadAuthor) : '';
+      return formatDocumentTitle(author ? `Thread by ${author}` : 'Thread');
     }
     case 'settings':
       return formatDocumentTitle('Settings');
@@ -131,6 +136,8 @@ export function routeToPath(route: RouteState): string {
       return `/tags/${encodeURIComponent(route.tag)}`;
     case 'profile':
       return `/profile/${encodeURIComponent(route.accountId)}`;
+    case 'thread':
+      return `/thread/${encodeURIComponent(route.statusId)}`;
     case 'settings':
       return '/settings';
   }
@@ -184,6 +191,9 @@ export function pathToRoute(pathname: string, authed: boolean, search = ''): Rou
       return { view: 'explore' };
     case 'profile':
       if (second) return { view: 'profile', accountId: safeDecode(second) };
+      return authed ? { view: 'home' } : { view: 'local' };
+    case 'thread':
+      if (second) return { view: 'thread', statusId: safeDecode(second) };
       return authed ? { view: 'home' } : { view: 'local' };
     case 'settings':
       return { view: 'settings' };

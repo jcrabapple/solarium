@@ -46,6 +46,7 @@ export interface UseDraftAutosaveResult {
   text: string;
   handleUserChange: (value: string) => void;
   setTextProgrammatically: React.Dispatch<React.SetStateAction<string>>;
+  markUserEdited: () => void;
   clearDraft: () => Promise<void>;
   flushDraft: () => Promise<void>;
 }
@@ -253,6 +254,10 @@ export function useDraftAutosave({
     [],
   );
 
+  const markUserEdited = useCallback(() => {
+    userEditedRef.current = true;
+  }, []);
+
   const clearDraft = useCallback(async () => {
     cancelDebounce();
     draftCreatedAtRef.current = null;
@@ -283,6 +288,7 @@ export function useDraftAutosave({
     text,
     handleUserChange,
     setTextProgrammatically,
+    markUserEdited,
     clearDraft,
     flushDraft,
   };
