@@ -4343,6 +4343,27 @@ button {
   gap: 4px;
 }
 
+.emoji-picker-virtual-list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.emoji-picker-virtual-cat {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  margin-bottom: 0;
+  padding-bottom: 5px;
+  line-height: 1.2;
+}
+
+.emoji-picker-virtual-row {
+  box-sizing: border-box;
+  padding-bottom: 4px;
+  align-items: start;
+}
+
 .emoji-picker-btn {
   width: 36px;
   height: 36px;

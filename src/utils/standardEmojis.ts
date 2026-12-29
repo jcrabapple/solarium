@@ -299,3 +299,17 @@ export const STANDARD_EMOJIS: readonly StandardEmoji[] = [
   { shortcode: 'envelope', emoji: '✉️', category: 'Travel & Objects', keywords: ['mail', 'email', 'message'] },
   { shortcode: 'chart_with_upwards_trend', emoji: '📈', category: 'Travel & Objects', keywords: ['growth', 'stats'] },
 ];
+
+export interface IndexedStandardEmoji {
+  readonly item: StandardEmoji;
+  readonly shortcodeLower: string;
+  readonly categoryLower: string;
+  readonly keywordsLower: readonly string[];
+}
+
+export const STANDARD_EMOJI_SEARCH_INDEX: readonly IndexedStandardEmoji[] = STANDARD_EMOJIS.map((item) => ({
+  item,
+  shortcodeLower: item.shortcode.toLowerCase(),
+  categoryLower: item.category.toLowerCase(),
+  keywordsLower: (item.keywords ?? []).map((kw) => kw.toLowerCase()),
+}));

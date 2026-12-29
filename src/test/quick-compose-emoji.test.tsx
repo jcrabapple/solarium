@@ -1,8 +1,26 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App } from '../App';
 import type { CustomEmoji } from '../api/types';
+
+const MockTestContext = React.createContext<unknown>(null);
+
+vi.mock('../state/AppContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../state/AppContext')>();
+  const useResolved = <T,>(fallback: () => T): T => {
+    const mockVal = React.useContext(MockTestContext);
+    return (mockVal ?? fallback()) as T;
+  };
+  return {
+    ...actual,
+    useAppCore: () => useResolved(actual.useAppCore),
+    useAppActions: () => useResolved(actual.useAppActions),
+  };
+});
+
+import { App } from '../App';
+import { QuickEmojiPickerPopover } from '../components/QuickEmojiPickerPopover';
 import { findActiveEmoji, rankEmojiCandidates } from '../utils/emojiAutocomplete';
 import { STANDARD_EMOJIS } from '../utils/standardEmojis';
 
@@ -209,6 +227,159 @@ describe('Quick Compose emoji autocomplete and picker', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
+    }
+  });
+});
+
+describe('QuickEmojiPickerPopover virtualization and deferred search', () => {
+  function makeLargeCustomEmojiCatalog(count: number): CustomEmoji[] {
+    const categories = ['Animals', 'Reactions', 'Space', 'Tech', 'Food'];
+    const list: CustomEmoji[] = Array.from({ length: count }, (_, idx) => ({
+      shortcode: `custom_emoji_${idx}`,
+      url: `https://example.test/emoji/${idx}.png`,
+      static_url: `https://example.test/emoji/${idx}.png`,
+      visible_in_picker: true,
+      category: categories[Math.floor(idx / 400) % categories.length],
+    }));
+    list.push({
+      shortcode: 'hidden_secret_emoji',
+      url: 'https://example.test/emoji/hidden.png',
+      static_url: 'https://example.test/emoji/hidden.png',
+      visible_in_picker: false,
+      category: 'Hidden',
+    });
+    return list;
+  }
+
+  it('bounds rendered DOM buttons on a 2,000-entry custom catalog, updates rows on scroll, filters via search, and handles zero results', async () => {
+    const user = userEvent.setup();
+    const customEmojis = makeLargeCustomEmojiCatalog(2000);
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    const wrapperRef = React.createRef<HTMLDivElement>();
+    const triggerRef = React.createRef<HTMLButtonElement>();
+
+    const mockCtx = {
+      customEmojis,
+      ensureCustomEmojis: vi.fn().mockResolvedValue(customEmojis),
+    };
+
+    render(
+      <MockTestContext.Provider value={mockCtx}>
+        <div ref={wrapperRef}>
+          <button ref={triggerRef} type="button">
+            Open emoji picker
+          </button>
+          <QuickEmojiPickerPopover
+            wrapperRef={wrapperRef}
+            triggerRef={triggerRef}
+            onSelect={onSelect}
+            onClose={onClose}
+          />
+        </div>
+      </MockTestContext.Provider>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Emoji picker' });
+    const scrollContainer = dialog.querySelector('.emoji-picker-scroll') as HTMLDivElement;
+    expect(scrollContainer).toBeTruthy();
+
+    // Initial render should fall back to 260px viewport height in jsdom and bound rendered buttons
+    const initialButtons = dialog.querySelectorAll('button.emoji-picker-btn');
+    expect(initialButtons.length).toBeGreaterThan(0);
+    expect(initialButtons.length).toBeLessThan(150);
+    expect(within(dialog).getByRole('button', { name: 'Insert :custom_emoji_0:' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Insert :custom_emoji_1500:' })).not.toBeInTheDocument();
+
+    // Bottom spacer should be present and aria-hidden
+    const initialSpacers = scrollContainer.querySelectorAll('[aria-hidden="true"]');
+    expect(initialSpacers.length).toBeGreaterThanOrEqual(1);
+
+    // Scroll down into the middle of the 2,000-entry catalog and verify visible slice updates
+    Object.defineProperty(scrollContainer, 'clientHeight', { configurable: true, value: 260 });
+    Object.defineProperty(scrollContainer, 'scrollTop', { configurable: true, writable: true, value: 4000 });
+    fireEvent.scroll(scrollContainer);
+
+    await waitFor(() => {
+      expect(within(dialog).queryByRole('button', { name: 'Insert :custom_emoji_0:' })).not.toBeInTheDocument();
+    });
+    const scrolledButtons = dialog.querySelectorAll('button.emoji-picker-btn');
+    expect(scrolledButtons.length).toBeGreaterThan(0);
+    expect(scrolledButtons.length).toBeLessThan(150);
+    const scrolledLabels = Array.from(scrolledButtons).map((btn) => btn.getAttribute('aria-label') ?? '');
+    expect(scrolledLabels.some((label) => /custom_emoji_[6789]\d\d/.test(label))).toBe(true);
+
+    // Search for a deep custom emoji: should reset scrollTop to 0 and render the match immediately
+    const searchInput = within(dialog).getByRole('searchbox', { name: 'Search emojis' });
+    await user.type(searchInput, 'custom_emoji_1999');
+
+    const matchButton = await within(dialog).findByRole('button', { name: 'Insert :custom_emoji_1999:' });
+    expect(scrollContainer.scrollTop).toBe(0);
+    await user.click(matchButton);
+    expect(onSelect).toHaveBeenCalledWith(':custom_emoji_1999:', true);
+
+    // Hidden custom emojis (visible_in_picker === false) must never appear in search results
+    await user.clear(searchInput);
+    await user.type(searchInput, 'hidden_secret_emoji');
+    await waitFor(() => {
+      expect(within(dialog).getByText('No matching emojis.')).toBeInTheDocument();
+    });
+    expect(within(dialog).queryByRole('button', { name: 'Insert :hidden_secret_emoji:' })).not.toBeInTheDocument();
+
+    // Standard emoji keyword search still works after custom filtering
+    await user.clear(searchInput);
+    await user.type(searchInput, 'thumbsup');
+    const thumbsUpButton = await within(dialog).findByRole('button', { name: 'Insert :+1:' });
+    await user.click(thumbsUpButton);
+    expect(onSelect).toHaveBeenCalledWith('👍', false);
+
+    // Zero-result query displays empty state with no emoji buttons
+    await user.clear(searchInput);
+    await user.type(searchInput, 'zzzz_no_such_emoji_xyz');
+    await waitFor(() => {
+      expect(within(dialog).getByText('No matching emojis.')).toBeInTheDocument();
+    });
+    expect(dialog.querySelectorAll('button.emoji-picker-btn')).toHaveLength(0);
+  });
+
+  it('recomputes column count when viewport narrows below 328px', async () => {
+    const customEmojis = makeLargeCustomEmojiCatalog(40);
+    const wrapperRef = React.createRef<HTMLDivElement>();
+    const triggerRef = React.createRef<HTMLButtonElement>();
+    const mockCtx = {
+      customEmojis,
+      ensureCustomEmojis: vi.fn().mockResolvedValue(customEmojis),
+    };
+
+    const origInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 240 });
+
+    try {
+      render(
+        <MockTestContext.Provider value={mockCtx}>
+          <div ref={wrapperRef}>
+            <button ref={triggerRef} type="button">
+              Open emoji picker
+            </button>
+            <QuickEmojiPickerPopover
+              wrapperRef={wrapperRef}
+              triggerRef={triggerRef}
+              onSelect={() => {}}
+              onClose={() => {}}
+            />
+          </div>
+        </MockTestContext.Provider>,
+      );
+
+      const dialog = screen.getByRole('dialog', { name: 'Emoji picker' });
+      const firstEmojiRow = dialog.querySelector('.emoji-picker-virtual-row') as HTMLDivElement;
+      expect(firstEmojiRow).toBeTruthy();
+      // At 240px viewport, popover width is 224px -> content width 200px -> 5 columns (fewer than 7 at 328px)
+      const buttonsInFirstRow = firstEmojiRow.querySelectorAll('button.emoji-picker-btn');
+      expect(buttonsInFirstRow.length).toBe(5);
+      expect(firstEmojiRow.style.gridTemplateColumns).toBe('repeat(5, minmax(0, 1fr))');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
     }
   });
 });
