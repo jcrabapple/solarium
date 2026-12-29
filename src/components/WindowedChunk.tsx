@@ -90,11 +90,12 @@ export const WindowedChunk: React.FC<WindowedChunkProps> = React.memo(
     const containerRef = useRef<HTMLDivElement>(null);
     const measuredHeightRef = useRef<number | null>(null);
     const [isInWindow, setIsInWindow] = useState(true);
+    const [isManuallyExpanded, setIsManuallyExpanded] = useState(false);
     const [placeholderHeight, setPlaceholderHeight] = useState<number>(
       () => Math.max(1, itemCount) * estimatedItemHeight,
     );
 
-    const isMounted = isInWindow || forceMounted;
+    const isMounted = isInWindow || forceMounted || isManuallyExpanded;
 
     useEffect(() => {
       const el = containerRef.current;
@@ -125,9 +126,31 @@ export const WindowedChunk: React.FC<WindowedChunkProps> = React.memo(
         data-windowed-chunk={isMounted ? 'mounted' : 'collapsed'}
         data-chunk-id={chunkId}
         style={isMounted ? undefined : { height: placeholderHeight }}
-        aria-hidden={isMounted ? undefined : true}
       >
-        {isMounted ? children : null}
+        {isMounted ? (
+          children
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100%',
+              padding: 12,
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label={`Show ${Math.max(1, itemCount)} collapsed ${
+                itemCount === 1 ? 'post' : 'posts'
+              } in this section`}
+              onClick={() => setIsManuallyExpanded(true)}
+            >
+              Show {Math.max(1, itemCount)} collapsed {itemCount === 1 ? 'post' : 'posts'}
+            </button>
+          </div>
+        )}
       </div>
     );
   },

@@ -15,6 +15,7 @@ import {
   mapStatusPages,
   prependStatusesToPages,
   removeStatusIdFromLoadedIndex,
+  snapshotLoadedStatusIndex,
 } from '../utils/timeline';
 
 const dummyAccount: Account = {
@@ -476,6 +477,20 @@ describe('Incremental page caching, chunk splitting, and mutable LoadedStatusInd
     expect(index.reblogTargetIds.has('orig-1')).toBe(false);
     expect(isStatusInLoadedIndex(makeStatus('boost-dup', { reblog: orig }), index)).toBe(false);
     expect(index.statusIds.has('post-2')).toBe(true);
+  });
+
+  it('snapshots LoadedStatusIndex sets as independent copies', () => {
+    const index = createMutableLoadedStatusIndex([makeStatus('post-1')]);
+    const snapshot = snapshotLoadedStatusIndex(index);
+
+    expect(snapshot.statusIds).not.toBe(index.statusIds);
+    expect(snapshot.reblogTargetIds).not.toBe(index.reblogTargetIds);
+    expect(Array.from(snapshot.statusIds)).toEqual(['post-1']);
+
+    index.statusIds.add('post-2');
+    index.reblogTargetIds.add('reblog-2');
+    expect(snapshot.statusIds.has('post-2')).toBe(false);
+    expect(snapshot.reblogTargetIds.has('reblog-2')).toBe(false);
   });
 });
 

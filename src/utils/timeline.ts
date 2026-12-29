@@ -152,8 +152,8 @@ export function removeStatusesFromLoadedIndex(
 
 export function snapshotLoadedStatusIndex(index: LoadedStatusIndex): LoadedStatusIndex {
   return {
-    statusIds: index.statusIds,
-    reblogTargetIds: index.reblogTargetIds,
+    statusIds: new Set(index.statusIds),
+    reblogTargetIds: new Set(index.reblogTargetIds),
   };
 }
 

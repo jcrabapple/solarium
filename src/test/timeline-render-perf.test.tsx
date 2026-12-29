@@ -7,6 +7,7 @@ import { DemoMastodonClient } from '../api/mockClient';
 import { AppProvider, useApp } from '../state/AppContext';
 import { TimelineView } from '../components/TimelineView';
 import { NotificationsView } from '../components/NotificationsView';
+import { WindowedChunk } from '../components/WindowedChunk';
 import { App } from '../App';
 import * as timelineUtils from '../utils/timeline';
 import * as htmlUtils from '../utils/html';
@@ -1095,6 +1096,147 @@ describe('Incremental page caching, memoized rows, and bounded DOM windowing ben
     } finally {
       io.restore();
     }
+  }, 30000);
+
+  it('exposes an accessible expand control for collapsed chunks', async () => {
+    const io = installMockIntersectionObserver();
+    try {
+      const { container } = render(
+        <WindowedChunk itemCount={3} chunkId="a11y-chunk">
+          <div>Hidden chunk content</div>
+        </WindowedChunk>,
+      );
+
+      act(() => {
+        io.setWindow(new Set([]));
+      });
+      expect(container.querySelector('[data-windowed-chunk="collapsed"]')).not.toBeNull();
+      expect(container.textContent).not.toContain('Hidden chunk content');
+      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+
+      const expandButton = screen.getByRole('button', { name: /Show 3 collapsed posts/i });
+      await act(async () => {
+        fireEvent.click(expandButton);
+      });
+
+      expect(container.querySelector('[data-windowed-chunk="mounted"]')).not.toBeNull();
+      expect(container.textContent).toContain('Hidden chunk content');
+    } finally {
+      io.restore();
+    }
+  });
+
+  it('refreshes already-resolved notification rows when a later page updates the same status', async () => {
+    const originalStatus = makeStatuses(1)[0];
+    const acc1 = makeAccount(1);
+    const acc2 = makeAccount(2);
+    const firstStatus: Status = {
+      ...originalStatus,
+      id: 'shared-status-1',
+      account: acc1,
+      content: '<p>Original preview text</p>',
+    };
+    const secondStatus: Status = {
+      ...originalStatus,
+      id: 'new-status-2',
+      account: acc2,
+      content: '<p>Second notification preview</p>',
+    };
+    const firstGroup = {
+      group_key: 'shared-group-1',
+      notifications_count: 1,
+      type: 'mention' as const,
+      most_recent_notification_id: 'notif-1',
+      page_min_id: 'notif-1',
+      page_max_id: 'notif-1',
+      latest_page_notification_at: '2026-12-23T12:00:00.000Z',
+      sample_account_ids: [acc1.id],
+      status_id: firstStatus.id,
+    };
+    const secondGroup = {
+      group_key: 'group-2',
+      notifications_count: 1,
+      type: 'favourite' as const,
+      most_recent_notification_id: 'notif-2',
+      page_min_id: 'notif-2',
+      page_max_id: 'notif-2',
+      latest_page_notification_at: '2026-12-23T11:59:00.000Z',
+      sample_account_ids: [acc2.id],
+      status_id: secondStatus.id,
+    };
+
+    const fillerGroups = Array.from({ length: 24 }, (_, i) => ({
+      group_key: `filler-group-${i}`,
+      notifications_count: 1,
+      type: 'favourite' as const,
+      most_recent_notification_id: `filler-notif-${i}`,
+      page_min_id: `filler-notif-${i}`,
+      page_max_id: `filler-notif-${i}`,
+      latest_page_notification_at: '2026-12-23T11:58:00.000Z',
+      sample_account_ids: [acc1.id],
+    }));
+
+    vi.spyOn(DemoMastodonClient.prototype, 'getGroupedNotifications').mockImplementation(async (rawOpts) => {
+      const opts = rawOpts as { max_id?: string } | undefined;
+      if (!opts?.max_id) {
+        return {
+          accounts: [acc1],
+          statuses: [firstStatus],
+          collections: [],
+          notification_groups: [firstGroup, ...fillerGroups],
+        };
+      }
+      return {
+        accounts: [acc2, { ...acc1, display_name: 'Updated User 1' }],
+        statuses: [
+          { ...firstStatus, content: '<p>Updated preview text</p>' },
+          secondStatus,
+        ],
+        collections: [],
+        notification_groups: [secondGroup],
+      };
+    });
+    vi.spyOn(DemoMastodonClient.prototype, 'getNotificationRequests').mockResolvedValue([]);
+    vi.spyOn(DemoMastodonClient.prototype, 'getFollowRequests').mockResolvedValue({
+      items: [],
+      nextMaxId: null,
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    const { container } = render(
+      <AppProvider>
+        <AppController />
+        <NotificationsView />
+      </AppProvider>,
+    );
+
+    await act(async () => {
+      await appApi!.startDemoSession();
+    });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Original preview text');
+    });
+
+    const loadOlderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Load older notifications'),
+    ) as HTMLButtonElement | undefined;
+    expect(loadOlderBtn).toBeDefined();
+    await act(async () => {
+      fireEvent.click(loadOlderBtn!);
+    });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Updated preview text');
+    });
+    expect(container.textContent).toContain('Updated User 1');
+    expect(container.textContent).toContain('Second notification preview');
+    expect(container.textContent).not.toContain('Original preview text');
   }, 30000);
 });
 

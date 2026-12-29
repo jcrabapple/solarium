@@ -162,6 +162,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const initialCacheEntry = initialCacheEntryRef.current;
 
   const [pages, setPages] = useState<Status[][]>(() => initialCacheEntry?.pages ?? []);
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const [nextMaxId, setNextMaxId] = useState<string | null>(() => initialCacheEntry?.nextMaxId ?? null);
   const [queuedNew, setQueuedNew] = useState<Status[]>(() => initialCacheEntry?.queuedNew ?? []);
   const [loading, setLoading] = useState(() => !initialCacheEntry);
@@ -790,17 +792,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
   const handleHideAccount = useCallback(
     (accountId: string) => {
-      setPages((prev) => {
-        const res = filterStatusPages(
-          prev,
-          (s) => s.account.id !== accountId && s.reblog?.account.id !== accountId,
-        );
-        if (res.removed.length > 0) {
-          removeStatusesFromLoadedIndex(loadedIndexRef.current, res.removed);
-        }
-        return res.pages;
-      });
-      syncLoadedIndexSnapshot();
+      const res = filterStatusPages(
+        pagesRef.current,
+        (s) => s.account.id !== accountId && s.reblog?.account.id !== accountId,
+      );
+      if (res.removed.length > 0) {
+        removeStatusesFromLoadedIndex(loadedIndexRef.current, res.removed);
+        syncLoadedIndexSnapshot();
+      }
+      if (res.changed) {
+        pagesRef.current = res.pages;
+        setPages(res.pages);
+      }
     },
     [syncLoadedIndexSnapshot],
   );

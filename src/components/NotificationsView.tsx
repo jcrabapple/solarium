@@ -122,17 +122,25 @@ function appendNotificationsPage(
   more: GroupedNotificationsResults,
 ): NotificationsFeedStore {
   const { accountMap, statusMap, statusPreviewMap, collectionMap, seenKeys } = prev;
+  const changedAccountIds = new Set<string>();
+  const changedStatusIds = new Set<string>();
+  const changedCollectionIds = new Set<string>();
   for (const a of more.accounts) {
+    const existing = accountMap.get(a.id);
+    if (existing !== a) changedAccountIds.add(a.id);
     accountMap.set(a.id, a);
   }
   for (const s of more.statuses) {
     const existing = statusMap.get(s.id);
+    if (existing !== s) changedStatusIds.add(s.id);
     statusMap.set(s.id, s);
     if (!existing || existing.content !== s.content || !statusPreviewMap.has(s.id)) {
       statusPreviewMap.set(s.id, htmlToPlainText(s.content).slice(0, 180));
     }
   }
   for (const c of more.collections ?? []) {
+    const existing = collectionMap.get(c.id);
+    if (existing !== c) changedCollectionIds.add(c.id);
     collectionMap.set(c.id, c);
   }
   const freshGroups: NotificationGroup[] = [];
@@ -149,8 +157,39 @@ function appendNotificationsPage(
     statusPreviewMap,
     collectionMap,
   );
+
+  const hasChanges =
+    changedAccountIds.size > 0 || changedStatusIds.size > 0 || changedCollectionIds.size > 0;
+  let refreshedPages = prev.pages;
+  if (hasChanges && prev.pages.length > 0) {
+    let anyPageChanged = false;
+    refreshedPages = prev.pages.map((page) => {
+      let pageChanged = false;
+      const nextRows = page.map((row) => {
+        const group = row.group;
+        const affected =
+          (group.status_id != null && changedStatusIds.has(group.status_id)) ||
+          (group.collection_id != null && changedCollectionIds.has(group.collection_id)) ||
+          group.sample_account_ids.some((id) => changedAccountIds.has(id));
+        if (!affected) return row;
+        pageChanged = true;
+        return resolveNotificationRows(
+          [group],
+          accountMap,
+          statusMap,
+          statusPreviewMap,
+          collectionMap,
+        )[0];
+      });
+      if (!pageChanged) return page;
+      anyPageChanged = true;
+      return nextRows;
+    });
+    if (!anyPageChanged) refreshedPages = prev.pages;
+  }
+
   return {
-    pages: nextPage.length > 0 ? [...prev.pages, nextPage] : prev.pages,
+    pages: nextPage.length > 0 ? [...refreshedPages, nextPage] : refreshedPages,
     accountMap,
     statusMap,
     statusPreviewMap,
