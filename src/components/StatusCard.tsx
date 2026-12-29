@@ -30,7 +30,12 @@ import {
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation } from '../api/types';
 import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppDirectory,
+  useAppPrefs,
+  useAppSession,
+} from '../state/AppContext';
 import { usePendingActions } from '../state/usePendingActions';
 import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
@@ -43,6 +48,31 @@ import { StatusActionButton } from './StatusActionButton';
 const ListeningPill = React.lazy(() =>
   import('./ListeningPill').then((m) => ({ default: m.ListeningPill })),
 );
+
+interface FollowingAwareListeningPillProps
+  extends Omit<React.ComponentProps<typeof ListeningPill>, 'followingOnly' | 'isKnownFollowing'> {
+  accountId: string;
+  isOwnPost: boolean;
+}
+
+const FollowingAwareListeningPill: React.FC<FollowingAwareListeningPillProps> = React.memo(
+  ({ accountId, isOwnPost, ...pillProps }) => {
+    const { followingAccountIds } = useAppDirectory();
+    const isKnownFollowing =
+      isOwnPost || Boolean(followingAccountIds?.has(accountId)) ? true : undefined;
+    return (
+      <React.Suspense fallback={null}>
+        <ListeningPill
+          {...pillProps}
+          followingOnly
+          accountId={accountId}
+          isKnownFollowing={isKnownFollowing}
+        />
+      </React.Suspense>
+    );
+  },
+);
+FollowingAwareListeningPill.displayName = 'FollowingAwareListeningPill';
 
 interface StatusCardProps {
   status: Status;
@@ -82,9 +112,8 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     activeSession,
     capabilities,
     currentAccount,
-    mentionDirectory,
-    prefs,
-  } = useAppCore();
+  } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     navigate,
     openInspector,
@@ -939,9 +968,10 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                   <LinkPreviewCard card={localStatus.card} stopPropagation />
                 )}
 
-                {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnPosts && (
-                  <React.Suspense fallback={null}>
-                    <ListeningPill
+                {prefs.fediscrobbleEnabled &&
+                  prefs.fediscrobbleShowOnPosts &&
+                  (prefs.fediscrobbleFollowingOnly ? (
+                    <FollowingAwareListeningPill
                       fields={localStatus.account.fields}
                       note={localStatus.account.note}
                       timestamp={localStatus.created_at}
@@ -950,19 +980,30 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                       originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
                       showArtwork={prefs.fediscrobbleShowArtwork}
                       requireVerified={prefs.fediscrobbleRequireVerified}
-                      followingOnly={prefs.fediscrobbleFollowingOnly}
                       accountId={localStatus.account.id}
-                      isKnownFollowing={
-                        isOwnPost ||
-                        mentionDirectory.some((m) => m.account.id === localStatus.account.id && m.following)
-                          ? true
-                          : undefined
-                      }
+                      isOwnPost={isOwnPost}
                       sessionKey={activeSession?.id}
                       mastodonClient={client}
                     />
-                  </React.Suspense>
-                )}
+                  ) : (
+                    <React.Suspense fallback={null}>
+                      <ListeningPill
+                        fields={localStatus.account.fields}
+                        note={localStatus.account.note}
+                        timestamp={localStatus.created_at}
+                        variant="post"
+                        status={localStatus}
+                        originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
+                        showArtwork={prefs.fediscrobbleShowArtwork}
+                        requireVerified={prefs.fediscrobbleRequireVerified}
+                        followingOnly={false}
+                        accountId={localStatus.account.id}
+                        isKnownFollowing={undefined}
+                        sessionKey={activeSession?.id}
+                        mastodonClient={client}
+                      />
+                    </React.Suspense>
+                  ))}
               </>
             )}
 

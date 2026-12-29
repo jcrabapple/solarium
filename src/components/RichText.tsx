@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { CustomEmoji } from '../api/types';
 import { replaceCustomEmojis, sanitizeRichHtml } from '../utils/html';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 
 function escapeHtml(text: string): string {
   return text
@@ -39,7 +39,7 @@ interface RichTextProps {
 }
 
 export const RichText: React.FC<RichTextProps> = ({ html, emojis = [], mentions = [], className = '' }) => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { navigate, openInspector } = useAppActions();
   const safeHtml = useMemo(() => sanitizeRichHtml(html, emojis), [html, emojis]);
 

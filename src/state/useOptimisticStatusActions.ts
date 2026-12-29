@@ -14,7 +14,7 @@ export interface UseOptimisticStatusActionsOptions {
   /** Optional remote-status resolver called before hitting the Mastodon API. */
   resolveStatus?: (sourceStatus: Status) => Promise<Status | null>;
   /** Optional confirmation prompt invoked before applying an optimistic boost. */
-  confirmBoost?: (sourceStatus: Status) => Promise<boolean>;
+  confirmBoost?: (sourceStatus: Status) => boolean | Promise<boolean>;
   /** Default visibility when boosting without an explicit override. */
   defaultBoostVisibility?: Visibility;
 }
@@ -110,7 +110,8 @@ export function useOptimisticStatusActions({
       await pending.run('boost', async () => {
         const prevStatus = statusRef.current;
         if (!prevStatus.reblogged && confirmBoostRef.current) {
-          const confirmed = await confirmBoostRef.current(prevStatus);
+          const res = confirmBoostRef.current(prevStatus);
+          const confirmed = typeof res === 'boolean' ? res : await res;
           if (!confirmed) return;
         }
         const nextBoost = !prevStatus.reblogged;
