@@ -551,6 +551,36 @@ export function clearPendingMastodonOAuth(): void {
   }
 }
 
+export interface PendingMastodonOAuthInfo {
+  instance: string;
+  state: string;
+}
+
+/**
+ * Reads the pending OAuth session without consuming it so callers can verify
+ * the callback `state` before trusting any error description or clearing it.
+ */
+export function readPendingMastodonOAuth(): PendingMastodonOAuthInfo | null {
+  let raw: string | null = null;
+  try {
+    raw =
+      sessionStorage.getItem(OAUTH_STORAGE_KEY) ?? sessionStorage.getItem(LEGACY_OAUTH_STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  if (!raw) return null;
+  try {
+    const pending = JSON.parse(raw) as Partial<PendingOAuth>;
+    if (!pending.instance || typeof pending.state !== 'string' || !pending.state) return null;
+    return {
+      instance: normalizeInstanceHost(pending.instance),
+      state: pending.state,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function consumePendingMastodonOAuthInstance(): string | null {
   let raw: string | null = null;
   try {

@@ -14,6 +14,7 @@ import {
   completeMastodonOAuth,
   consumePendingMastodonOAuthInstance,
   normalizeInstanceHost,
+  readPendingMastodonOAuth,
   RestMastodonClient,
   revokeMastodonOAuthToken,
   type IMastodonClient,
@@ -1223,14 +1224,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cleanParams.delete('error_uri');
       const nextSearch = cleanParams.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, document.title, nextUrl);
+      window.history.replaceState(window.history.state ?? {}, document.title, nextUrl);
     };
 
     const sanitizeOAuthText = (value: string | null, maxLength = 200): string => {
       if (!value) return '';
       const cleaned = value
         // eslint-disable-next-line no-control-regex
-        .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+        .replace(/[\u0000-\u001f\u007f\u200e-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
       if (!cleaned) return '';
@@ -1240,36 +1241,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (oauthError !== null) {
       stripOAuthCallbackParams();
-      const pendingInstance = consumePendingMastodonOAuthInstance();
-      const normalizedError = sanitizeOAuthText(oauthError, 80);
-      const description = sanitizeOAuthText(oauthErrorDescription, 200);
+      const pending = readPendingMastodonOAuth();
+      const stateMatchesPending = Boolean(pending && state && pending.state === state);
 
       let alertMessage: string;
       let toastMessage: string;
-      if (normalizedError.toLowerCase() === 'access_denied') {
-        alertMessage = pendingInstance
-          ? `Sign-in was cancelled on ${pendingInstance}. Click Sign in below to try again.`
-          : 'Sign-in was cancelled. Click Sign in below to try again.';
-        toastMessage = pendingInstance
-          ? `Sign-in cancelled on ${pendingInstance}`
-          : 'Sign-in cancelled';
-      } else if (description) {
-        alertMessage = pendingInstance
-          ? `Sign-in failed on ${pendingInstance}: ${description}`
-          : `Sign-in failed: ${description}`;
+      if (pending && !stateMatchesPending) {
+        // A sign-in is pending, but the callback state is missing or mismatched.
+        // Keep the pending session intact and never surface attacker-supplied text.
+        alertMessage =
+          'Sign-in could not be completed because the request could not be verified. Please try signing in again.';
         toastMessage = alertMessage;
-      } else if (normalizedError) {
-        alertMessage = pendingInstance
-          ? `Sign-in failed on ${pendingInstance} (${normalizedError}). Please try again.`
-          : `Sign-in failed (${normalizedError}). Please try again.`;
-        toastMessage = pendingInstance
-          ? `Sign-in failed on ${pendingInstance} (${normalizedError})`
-          : `Sign-in failed (${normalizedError})`;
       } else {
-        alertMessage = pendingInstance
-          ? `Sign-in failed on ${pendingInstance}. Please try again.`
-          : 'Sign-in failed. Please try again.';
-        toastMessage = alertMessage;
+        const pendingInstance = consumePendingMastodonOAuthInstance();
+        const normalizedError = sanitizeOAuthText(oauthError, 80);
+        const description = sanitizeOAuthText(oauthErrorDescription, 200);
+
+        if (normalizedError.toLowerCase() === 'access_denied') {
+          alertMessage = pendingInstance
+            ? `Sign-in was canceled on ${pendingInstance}. Click Sign in below to try again.`
+            : 'Sign-in was canceled. Click Sign in below to try again.';
+          toastMessage = pendingInstance
+            ? `Sign-in canceled on ${pendingInstance}`
+            : 'Sign-in canceled';
+        } else if (description && pendingInstance) {
+          alertMessage = `Sign-in failed on ${pendingInstance}: ${description}`;
+          toastMessage = alertMessage;
+        } else if (normalizedError) {
+          alertMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance} (${normalizedError}). Please try again.`
+            : `Sign-in failed (${normalizedError}). Please try again.`;
+          toastMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance} (${normalizedError})`
+            : `Sign-in failed (${normalizedError})`;
+        } else {
+          alertMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance}. Please try again.`
+            : 'Sign-in failed. Please try again.';
+          toastMessage = alertMessage;
+        }
       }
 
       setAuthError(alertMessage);

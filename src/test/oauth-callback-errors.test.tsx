@@ -180,7 +180,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveClass('state-banner');
     expect(alert).toHaveTextContent(
-      'Sign-in was cancelled on mastodon.social. Click Sign in below to try again.',
+      'Sign-in was canceled on mastodon.social. Click Sign in below to try again.',
     );
 
     // Alert is positioned above the Sign in button
@@ -191,7 +191,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
 
     // Global toast announces the cancellation
     const toast = await screen.findByRole('status');
-    expect(toast).toHaveTextContent('Sign-in cancelled on mastodon.social');
+    expect(toast).toHaveTextContent('Sign-in canceled on mastodon.social');
 
     // Callback query params and pending storage are cleaned up
     expect(window.location.search).toBe('');
@@ -205,7 +205,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
     expect(screen.getByLabelText(/Mastodon server domain/i)).toHaveFocus();
   });
 
-  it('sanitizes and bounds untrusted error_description and clears pending storage even without state', async () => {
+  it('sanitizes and bounds untrusted error_description when state matches pending session', async () => {
     sessionStorage.setItem(
       OAUTH_STORAGE_KEY,
       JSON.stringify({
@@ -222,6 +222,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
     const params = new URLSearchParams({
       error: 'server_error',
       error_description: longUntrusted,
+      state: 'expected-state',
     });
     window.history.replaceState({}, '', `/?${params.toString()}`);
 
@@ -235,9 +236,110 @@ describe('OAuth callback error handling and global auth alerts', () => {
     // Bounded length (prefix + <=200 chars description)
     expect((alert.textContent ?? '').length).toBeLessThan(260);
 
-    // Cleans URL and pending storage even though state was absent
+    // Cleans URL and consumes pending storage because state matched
     expect(window.location.search).toBe('');
     expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('rejects missing state and preserves pending OAuth session and never shows error_description', async () => {
+    const pendingRaw = JSON.stringify({
+      instance: 'hachyderm.io',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      redirectUri: 'http://localhost:3000/',
+      state: 'expected-state',
+      codeVerifier: 'verifier',
+    });
+    sessionStorage.setItem(OAUTH_STORAGE_KEY, pendingRaw);
+    const params = new URLSearchParams({
+      error: 'access_denied',
+      error_description: 'Untrusted attacker description',
+    });
+    window.history.replaceState({}, '', `/?${params.toString()}`);
+
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/request could not be verified/i);
+    expect(alert.textContent).not.toContain('Untrusted attacker description');
+    expect(alert.textContent).not.toContain('canceled on');
+
+    // Callback URL is cleaned, but pending session must remain reusable
+    expect(window.location.search).toBe('');
+    expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBe(pendingRaw);
+  });
+
+  it('rejects mismatched state on signed-in callback and keeps pending session and active session intact', async () => {
+    seedSignedInSession();
+    globalThis.fetch = mockAuthenticatedWorkspaceFetch();
+    const pendingRaw = JSON.stringify({
+      instance: 'fosstodon.org',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      redirectUri: 'http://localhost:3000/',
+      state: 'expected-state',
+      codeVerifier: 'verifier-2',
+    });
+    sessionStorage.setItem(OAUTH_STORAGE_KEY, pendingRaw);
+    const params = new URLSearchParams({
+      error: 'server_error',
+      error_description: 'Forged description from attacker',
+      state: 'attacker-state',
+    });
+    window.history.replaceState({}, '', `/?${params.toString()}`);
+
+    render(<App />);
+
+    const dialog = await screen.findByRole('dialog', { name: /Connect another server/i });
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent(/request could not be verified/i);
+    expect(alert.textContent).not.toContain('Forged description from attacker');
+
+    expect(window.location.search).toBe('');
+    expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBe(pendingRaw);
+    await waitFor(() => {
+      expect(screen.getByText('Active session remains intact!')).toBeInTheDocument();
+    });
+  });
+
+  it('does not display error_description when no pending OAuth session exists', async () => {
+    const params = new URLSearchParams({
+      error: 'server_error',
+      error_description: 'Untrusted description with no pending session',
+    });
+    window.history.replaceState({}, '', `/?${params.toString()}`);
+
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Sign-in failed (server_error). Please try again.');
+    expect(alert.textContent).not.toContain('Untrusted description');
+    expect(window.location.search).toBe('');
+  });
+
+  it('strips bidi/format controls from OAuth error text and preserves history.state', async () => {
+    const pendingRaw = JSON.stringify({
+      instance: 'hachyderm.io',
+      clientId: 'cid',
+      clientSecret: 'csec',
+      redirectUri: 'http://localhost:3000/',
+      state: 'expected-state',
+      codeVerifier: 'verifier',
+    });
+    sessionStorage.setItem(OAUTH_STORAGE_KEY, pendingRaw);
+    const params = new URLSearchParams({
+      error: 'server_error',
+      error_description: 'Alert\u202Eevil\u2066text\u2069 here',
+      state: 'expected-state',
+    });
+    window.history.replaceState({ preserved: 'keep-me' }, '', `/?${params.toString()}`);
+
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).not.toMatch(/[\u200e-\u200f\u202a-\u202e\u2066-\u2069]/);
+    expect(alert.textContent).toContain('Alert evil text here');
+    expect(window.history.state).toEqual({ preserved: 'keep-me' });
   });
 
   it('reopens Connect another server modal on signed-in ?error=access_denied while keeping active session intact', async () => {
@@ -255,7 +357,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
         codeVerifier: 'verifier-2',
       }),
     );
-    window.history.replaceState({}, '', '/?error=access_denied');
+    window.history.replaceState({}, '', '/?error=access_denied&state=state-2');
 
     render(<App />);
 
@@ -263,13 +365,13 @@ describe('OAuth callback error handling and global auth alerts', () => {
     const dialog = await screen.findByRole('dialog', { name: /Connect another server/i });
     const alert = within(dialog).getByRole('alert');
     expect(alert).toHaveTextContent(
-      'Sign-in was cancelled on fosstodon.org. Click Sign in below to try again.',
+      'Sign-in was canceled on fosstodon.org. Click Sign in below to try again.',
     );
 
     // Toast is also shown
     await waitFor(() => {
       const toast = document.querySelector('.toast[role="status"]');
-      expect(toast).toHaveTextContent('Sign-in cancelled on fosstodon.org');
+      expect(toast).toHaveTextContent('Sign-in canceled on fosstodon.org');
     });
 
     // URL and pending storage are cleaned
