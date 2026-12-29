@@ -1,4 +1,13 @@
-import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Search } from 'lucide-react';
 import type { CustomEmoji } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
@@ -26,29 +35,41 @@ interface IndexedCustomEmoji {
   categoryLabel: string;
 }
 
-type VirtualRow =
-  | {
-      type: 'header';
-      key: string;
-      category: string;
-      top: number;
-      height: number;
-      isFirst: boolean;
-    }
-  | {
-      type: 'custom-row';
-      key: string;
-      items: CustomEmoji[];
-      top: number;
-      height: number;
-    }
-  | {
-      type: 'standard-row';
-      key: string;
-      items: StandardEmoji[];
-      top: number;
-      height: number;
-    };
+interface VirtualHeaderRow {
+  type: 'header';
+  key: string;
+  category: string;
+  categoryId: string;
+  headingId: string;
+  top: number;
+  height: number;
+  isFirst: boolean;
+}
+
+interface VirtualItemRow {
+  type: 'custom-row' | 'standard-row';
+  key: string;
+  items: CustomEmoji[] | StandardEmoji[];
+  startIndex: number;
+  category: string;
+  categoryId: string;
+  headingId: string;
+  top: number;
+  height: number;
+}
+
+interface VirtualCustomRow extends Omit<VirtualItemRow, 'type' | 'items'> {
+  type: 'custom-row';
+  items: CustomEmoji[];
+}
+
+interface VirtualStandardRow extends Omit<VirtualItemRow, 'type' | 'items'> {
+  type: 'standard-row';
+  items: StandardEmoji[];
+}
+
+type VirtualRow = VirtualHeaderRow | VirtualCustomRow | VirtualStandardRow;
+type VirtualEmojiRow = VirtualCustomRow | VirtualStandardRow;
 
 function computeColumnCount(availableWidth: number): number {
   return Math.max(1, Math.floor((availableWidth + EMOJI_GRID_GAP) / (EMOJI_BUTTON_SIZE + EMOJI_GRID_GAP)));
@@ -87,6 +108,7 @@ function findLastVisibleRowIndex(rows: VirtualRow[], viewBottom: number, minInde
 }
 
 interface QuickEmojiPickerPopoverProps {
+  id?: string;
   wrapperRef: React.RefObject<HTMLElement | null>;
   triggerRef: React.RefObject<HTMLElement | null>;
   onSelect: (token: string, isCustom: boolean) => void;
@@ -98,6 +120,7 @@ interface QuickEmojiPickerPopoverProps {
 }
 
 export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = ({
+  id,
   wrapperRef,
   triggerRef,
   onSelect,
@@ -111,12 +134,18 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
   const actions = useAppActions();
   const ensureCustomEmojis = actions?.ensureCustomEmojis;
 
+  const idPrefix = useId();
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pendingFocusIndexRef = useRef<number | null>(null);
+  const prevQueryRef = useRef('');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [loadingCustom, setLoadingCustom] = useState(false);
+  const [liveStatus, setLiveStatus] = useState('');
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
   const [popoverWidth, setPopoverWidth] = useState(DEFAULT_POPOVER_WIDTH);
   const [scrollClientWidth, setScrollClientWidth] = useState(0);
@@ -287,17 +316,22 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
     return computeColumnCount(availableWidth);
   }, [scrollClientWidth, popoverWidth]);
 
-  const { rows, totalHeight } = useMemo(() => {
+  const { rows, totalHeight, totalCount } = useMemo(() => {
     const list: VirtualRow[] = [];
     let offset = 0;
+    let flatIndex = 0;
 
-    for (const [category, items] of customGroups) {
+    customGroups.forEach(([category, items], groupIndex) => {
       const isFirst = list.length === 0;
       const headerHeight = isFirst ? HEADER_ROW_HEIGHT : HEADER_ROW_HEIGHT + GROUP_GAP;
+      const categoryId = `custom:${category}`;
+      const headingId = `${idPrefix}-custom-${groupIndex}`;
       list.push({
         type: 'header',
         key: `custom:cat:${category}`,
         category,
+        categoryId,
+        headingId,
         top: offset,
         height: headerHeight,
         isFirst,
@@ -305,24 +339,34 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       offset += headerHeight;
 
       for (let i = 0; i < items.length; i += columns) {
+        const rowItems = items.slice(i, i + columns);
         list.push({
           type: 'custom-row',
           key: `custom:row:${category}:${i}`,
-          items: items.slice(i, i + columns),
+          items: rowItems,
+          startIndex: flatIndex,
+          category,
+          categoryId,
+          headingId,
           top: offset,
           height: EMOJI_ROW_HEIGHT,
         });
         offset += EMOJI_ROW_HEIGHT;
+        flatIndex += rowItems.length;
       }
-    }
+    });
 
-    for (const [category, items] of standardGroups) {
+    standardGroups.forEach(([category, items], groupIndex) => {
       const isFirst = list.length === 0;
       const headerHeight = isFirst ? HEADER_ROW_HEIGHT : HEADER_ROW_HEIGHT + GROUP_GAP;
+      const categoryId = `std:${category}`;
+      const headingId = `${idPrefix}-std-${groupIndex}`;
       list.push({
         type: 'header',
         key: `std:cat:${category}`,
         category,
+        categoryId,
+        headingId,
         top: offset,
         height: headerHeight,
         isFirst,
@@ -330,19 +374,25 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       offset += headerHeight;
 
       for (let i = 0; i < items.length; i += columns) {
+        const rowItems = items.slice(i, i + columns);
         list.push({
           type: 'standard-row',
           key: `std:row:${category}:${i}`,
-          items: items.slice(i, i + columns),
+          items: rowItems,
+          startIndex: flatIndex,
+          category,
+          categoryId,
+          headingId,
           top: offset,
           height: EMOJI_ROW_HEIGHT,
         });
         offset += EMOJI_ROW_HEIGHT;
+        flatIndex += rowItems.length;
       }
-    }
+    });
 
-    return { rows: list, totalHeight: offset };
-  }, [customGroups, standardGroups, columns]);
+    return { rows: list, totalHeight: offset, totalCount: flatIndex };
+  }, [customGroups, standardGroups, columns, idPrefix]);
 
   const { visibleRows, topSpacerHeight, bottomSpacerHeight } = useMemo(() => {
     if (rows.length === 0) {
@@ -365,10 +415,233 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
     };
   }, [rows, totalHeight, scrollTop, viewportHeight]);
 
+  const { itemRows, rowIndexByFlat } = useMemo(() => {
+    const items: VirtualEmojiRow[] = [];
+    const lookup = new Int32Array(totalCount);
+    for (const row of rows) {
+      if (row.type === 'header') continue;
+      const ordinal = items.length;
+      items.push(row);
+      for (let i = 0; i < row.items.length; i++) {
+        lookup[row.startIndex + i] = ordinal;
+      }
+    }
+    return { itemRows: items, rowIndexByFlat: lookup };
+  }, [rows, totalCount]);
+
+  const visibleGroups = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      category: string;
+      headingId: string;
+      header?: VirtualHeaderRow;
+      rows: VirtualEmojiRow[];
+    }> = [];
+    for (const row of visibleRows) {
+      if (row.type === 'header') {
+        groups.push({
+          key: row.key,
+          category: row.category,
+          headingId: row.headingId,
+          header: row,
+          rows: [],
+        });
+      } else {
+        let group = groups[groups.length - 1];
+        if (!group || group.headingId !== row.headingId) {
+          group = {
+            key: `${row.key}:group`,
+            category: row.category,
+            headingId: row.headingId,
+            rows: [],
+          };
+          groups.push(group);
+        }
+        group.rows.push(row);
+      }
+    }
+    return groups;
+  }, [visibleRows]);
+
   const hasResults = rows.length > 0;
+  const effectiveActiveIndex = totalCount === 0 ? 0 : Math.min(activeIndex, totalCount - 1);
+
+  // Roving tabindex must always point at a rendered button, even if the active
+  // item scrolled out of the virtual window or was filtered away.
+  let activeIsRendered = false;
+  let firstRenderedFlat: number | null = null;
+  for (const row of visibleRows) {
+    if (row.type === 'header') continue;
+    if (firstRenderedFlat === null) firstRenderedFlat = row.startIndex;
+    if (
+      effectiveActiveIndex >= row.startIndex &&
+      effectiveActiveIndex < row.startIndex + row.items.length
+    ) {
+      activeIsRendered = true;
+      break;
+    }
+  }
+  const rovingIndex =
+    totalCount === 0
+      ? 0
+      : activeIsRendered
+        ? effectiveActiveIndex
+        : (firstRenderedFlat ?? 0);
+
+  if (buttonRefs.current.length !== totalCount) {
+    buttonRefs.current.length = totalCount;
+  }
+
+  // Reset activeIndex on query change; otherwise keep activeIndex aligned with focused button or clamped
+  useEffect(() => {
+    if (prevQueryRef.current !== normalizedQuery) {
+      prevQueryRef.current = normalizedQuery;
+      setActiveIndex(0);
+      return;
+    }
+
+    const popover = popoverRef.current;
+    const activeEl = document.activeElement;
+    if (popover && activeEl instanceof HTMLButtonElement && popover.contains(activeEl)) {
+      const focusedIndex = buttonRefs.current.indexOf(activeEl);
+      if (focusedIndex !== -1) {
+        setActiveIndex(focusedIndex);
+        return;
+      }
+    }
+
+    setActiveIndex((prev) => (totalCount === 0 ? 0 : Math.min(prev, totalCount - 1)));
+  }, [normalizedQuery, totalCount, customGroups]);
+
+  // Live status announcements for loading, empty, and debounced search result counts
+  useEffect(() => {
+    if (!hasResults) {
+      setLiveStatus(loadingCustom ? 'Loading emojis…' : 'No matching emojis.');
+      return;
+    }
+
+    if (!normalizedQuery) {
+      setLiveStatus('');
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setLiveStatus(totalCount === 1 ? '1 matching emoji.' : `${totalCount} matching emojis.`);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [hasResults, loadingCustom, normalizedQuery, totalCount]);
+
+  const focusEmojiAt = useCallback(
+    (index: number) => {
+      if (totalCount === 0) return;
+      const clamped = Math.max(0, Math.min(index, totalCount - 1));
+      const rowOrdinal = rowIndexByFlat[clamped];
+      const row = itemRows[rowOrdinal];
+      const scrollEl = scrollRef.current;
+      if (row && scrollEl) {
+        const viewH =
+          scrollEl.clientHeight > 0
+            ? scrollEl.clientHeight
+            : viewportHeight > 0
+              ? viewportHeight
+              : DEFAULT_VIEWPORT_HEIGHT;
+        let nextScrollTop = scrollEl.scrollTop;
+        if (row.top < nextScrollTop) {
+          nextScrollTop = row.top;
+        } else if (row.top + row.height > nextScrollTop + viewH) {
+          nextScrollTop = row.top + row.height - viewH;
+        }
+        if (nextScrollTop !== scrollEl.scrollTop) {
+          scrollEl.scrollTop = nextScrollTop;
+          setScrollTop(nextScrollTop);
+        }
+      }
+      setActiveIndex(clamped);
+      pendingFocusIndexRef.current = clamped;
+      const btn = buttonRefs.current[clamped];
+      if (btn) {
+        pendingFocusIndexRef.current = null;
+        btn.focus();
+        btn.scrollIntoView?.({ block: 'nearest' });
+      }
+    },
+    [totalCount, rowIndexByFlat, itemRows, viewportHeight],
+  );
+
+  // When navigating to an item whose virtual row was not rendered yet, focus it
+  // as soon as the scroll update brings its row into the window.
+  useEffect(() => {
+    const index = pendingFocusIndexRef.current;
+    if (index === null) return;
+    const btn = buttonRefs.current[index];
+    if (!btn) return;
+    pendingFocusIndexRef.current = null;
+    btn.focus();
+    btn.scrollIntoView?.({ block: 'nearest' });
+  }, [visibleRows, activeIndex, scrollTop]);
+
+  const handleSearchKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'ArrowDown' && totalCount > 0) {
+        e.preventDefault();
+        focusEmojiAt(rovingIndex);
+      }
+    },
+    [totalCount, rovingIndex, focusEmojiAt],
+  );
+
+  const handleEmojiKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+      if (totalCount === 0) return;
+
+      switch (e.key) {
+        case 'ArrowRight': {
+          e.preventDefault();
+          focusEmojiAt(Math.min(index + 1, totalCount - 1));
+          return;
+        }
+        case 'ArrowLeft': {
+          e.preventDefault();
+          focusEmojiAt(Math.max(index - 1, 0));
+          return;
+        }
+        case 'Home': {
+          e.preventDefault();
+          focusEmojiAt(0);
+          return;
+        }
+        case 'End': {
+          e.preventDefault();
+          focusEmojiAt(totalCount - 1);
+          return;
+        }
+        case 'ArrowDown':
+        case 'ArrowUp': {
+          e.preventDefault();
+          const rowOrdinal = rowIndexByFlat[index];
+          const row = itemRows[rowOrdinal];
+          if (!row) return;
+          const col = index - row.startIndex;
+          const targetOrdinal = e.key === 'ArrowDown' ? rowOrdinal + 1 : rowOrdinal - 1;
+          if (targetOrdinal < 0 || targetOrdinal >= itemRows.length) return;
+          const targetRow = itemRows[targetOrdinal];
+          const targetCol = Math.min(col, targetRow.items.length - 1);
+          focusEmojiAt(targetRow.startIndex + targetCol);
+          return;
+        }
+        default:
+          return;
+      }
+    },
+    [totalCount, rowIndexByFlat, itemRows, focusEmojiAt],
+  );
 
   return (
     <div
+      id={id}
       ref={popoverRef}
       tabIndex={-1}
       className="emoji-picker-popover quick-emoji-popover"
@@ -387,6 +660,7 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
           aria-label={searchLabel}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
         />
       </div>
       <div
@@ -405,79 +679,109 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
         }}
       >
         {!hasResults ? (
-          <div style={{ padding: 12, textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          <div
+            aria-hidden="true"
+            style={{ padding: 12, textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}
+          >
             {loadingCustom ? 'Loading emojis…' : 'No matching emojis.'}
           </div>
         ) : (
           <div className="emoji-picker-virtual-list">
             {topSpacerHeight > 0 && <div aria-hidden="true" style={{ height: `${topSpacerHeight}px` }} />}
-            {visibleRows.map((row) => {
-              if (row.type === 'header') {
-                return (
-                  <div
-                    key={row.key}
+            {visibleGroups.map((group) => (
+              <div key={group.key} role="group" aria-labelledby={group.headingId}>
+                {group.header ? (
+                  <h3
+                    id={group.headingId}
                     className="emoji-picker-cat emoji-picker-virtual-cat"
                     style={{
-                      height: `${row.height}px`,
-                      paddingTop: row.isFirst ? 0 : `${GROUP_GAP}px`,
+                      height: `${group.header.height}px`,
+                      paddingTop: group.header.isFirst ? 0 : `${GROUP_GAP}px`,
                     }}
                   >
-                    {row.category}
-                  </div>
-                );
-              }
-              if (row.type === 'custom-row') {
-                return (
-                  <div
-                    key={row.key}
-                    className="emoji-picker-grid emoji-picker-virtual-row"
-                    style={{
-                      height: `${row.height}px`,
-                      gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {row.items.map((em) => (
-                      <button
-                        key={`custom:${em.shortcode}`}
-                        type="button"
-                        className="emoji-picker-btn"
-                        title={`:${em.shortcode}:`}
-                        aria-label={`Insert :${em.shortcode}:`}
-                        onClick={() => onSelect(`:${em.shortcode}:`, true)}
+                    {group.category}
+                  </h3>
+                ) : (
+                  <h3 id={group.headingId} className="sr-only">
+                    {group.category}
+                  </h3>
+                )}
+                {group.rows.map((row) => {
+                  if (row.type === 'custom-row') {
+                    return (
+                      <div
+                        key={row.key}
+                        className="emoji-picker-grid emoji-picker-virtual-row"
+                        style={{
+                          height: `${row.height}px`,
+                          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                        }}
                       >
-                        <img src={em.static_url || em.url} alt={`:${em.shortcode}:`} loading="lazy" />
-                      </button>
-                    ))}
-                  </div>
-                );
-              }
-              return (
-                <div
-                  key={row.key}
-                  className="emoji-picker-grid emoji-picker-virtual-row"
-                  style={{
-                    height: `${row.height}px`,
-                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {row.items.map((em) => (
-                    <button
-                      key={`std:${em.shortcode}`}
-                      type="button"
-                      className="emoji-picker-btn emoji-picker-glyph-btn"
-                      title={`:${em.shortcode}:`}
-                      aria-label={`Insert :${em.shortcode}:`}
-                      onClick={() => onSelect(em.emoji, false)}
+                        {row.items.map((em, itemIdx) => {
+                          const flatIndex = row.startIndex + itemIdx;
+                          return (
+                            <button
+                              key={`custom:${em.shortcode}`}
+                              ref={(el) => {
+                                buttonRefs.current[flatIndex] = el;
+                              }}
+                              type="button"
+                              tabIndex={flatIndex === rovingIndex ? 0 : -1}
+                              className="emoji-picker-btn"
+                              title={`:${em.shortcode}:`}
+                              aria-label={`Insert :${em.shortcode}:`}
+                              onFocus={() => setActiveIndex(flatIndex)}
+                              onKeyDown={(e) => handleEmojiKeyDown(e, flatIndex)}
+                              onClick={() => onSelect(`:${em.shortcode}:`, true)}
+                            >
+                              <img src={em.static_url || em.url} alt="" loading="lazy" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={row.key}
+                      className="emoji-picker-grid emoji-picker-virtual-row"
+                      style={{
+                        height: `${row.height}px`,
+                        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                      }}
                     >
-                      <span aria-hidden="true">{em.emoji}</span>
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
+                      {row.items.map((em, itemIdx) => {
+                        const flatIndex = row.startIndex + itemIdx;
+                        return (
+                          <button
+                            key={`std:${em.shortcode}`}
+                            ref={(el) => {
+                              buttonRefs.current[flatIndex] = el;
+                            }}
+                            type="button"
+                            tabIndex={flatIndex === rovingIndex ? 0 : -1}
+                            className="emoji-picker-btn emoji-picker-glyph-btn"
+                            title={`:${em.shortcode}:`}
+                            aria-label={`Insert :${em.shortcode}:`}
+                            onFocus={() => setActiveIndex(flatIndex)}
+                            onKeyDown={(e) => handleEmojiKeyDown(e, flatIndex)}
+                            onClick={() => onSelect(em.emoji, false)}
+                          >
+                            <span aria-hidden="true">{em.emoji}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
             {bottomSpacerHeight > 0 && <div aria-hidden="true" style={{ height: `${bottomSpacerHeight}px` }} />}
           </div>
         )}
+      </div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveStatus}
       </div>
     </div>
   );

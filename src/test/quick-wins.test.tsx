@@ -77,8 +77,8 @@ describe('Solarium Quick-Win Features', () => {
     const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
     const textarea = within(composerDialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
     await user.type(textarea, 'Drafting with custom emoji');
-    await user.click(within(composerDialog).getByRole('button', { name: /Insert custom emoji/i }));
-    const emojiDialog = within(composerDialog).getByRole('dialog', { name: /Custom emoji picker/i });
+    await user.click(within(composerDialog).getByRole('button', { name: /^Insert emoji$/i }));
+    const emojiDialog = within(composerDialog).getByRole('dialog', { name: /^Emoji picker$/i });
     await user.click(within(emojiDialog).getByRole('button', { name: /Insert :solarium_sun:/i }));
     expect(textarea.value).toContain(':solarium_sun:');
     await user.click(within(composerDialog).getByRole('button', { name: /^Publish$/i }));

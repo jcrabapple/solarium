@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart2,
@@ -266,6 +266,7 @@ export const ComposerModal: React.FC = () => {
   const altInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const emojiWrapRef = useRef<HTMLDivElement>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
+  const emojiPopoverId = useId();
 
   const defaultVisibility: Visibility =
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
@@ -2567,7 +2568,8 @@ export const ComposerModal: React.FC = () => {
                   className="btn btn-sm"
                   aria-haspopup="dialog"
                   aria-expanded={emojiOpen}
-                  aria-label="Insert custom emoji"
+                  aria-controls={emojiOpen ? emojiPopoverId : undefined}
+                  aria-label="Insert emoji"
                   title="Insert emoji (or type :shortcode:)"
                   onClick={() => setEmojiOpen((v) => !v)}
                 >
@@ -2577,12 +2579,10 @@ export const ComposerModal: React.FC = () => {
 
                 {emojiOpen && (
                   <QuickEmojiPickerPopover
+                    id={emojiPopoverId}
                     wrapperRef={emojiWrapRef}
                     triggerRef={emojiTriggerRef}
                     align="end"
-                    dialogLabel="Custom emoji picker"
-                    searchLabel="Search custom emojis"
-                    searchPlaceholder="Search emojis…"
                     onSelect={insertEmoji}
                     onClose={() => setEmojiOpen(false)}
                   />

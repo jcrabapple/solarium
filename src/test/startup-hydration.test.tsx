@@ -946,7 +946,7 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       </AppProvider>,
     );
 
-    const emojiBtn = await screen.findByRole('button', { name: /Insert custom emoji/i });
+    const emojiBtn = await screen.findByRole('button', { name: /^Insert emoji$/i });
     expect(inst.counts.getCustomEmojis ?? 0).toBe(0);
 
     // First open fetches getCustomEmojis once and populates picker

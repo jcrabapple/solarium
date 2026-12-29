@@ -4334,7 +4334,7 @@ button {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
-  margin-bottom: 5px;
+  margin: 0 0 5px;
 }
 
 .emoji-picker-grid {

@@ -4,6 +4,7 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -123,6 +124,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
     const cwInputRef = useRef<HTMLInputElement>(null);
     const emojiWrapRef = useRef<HTMLDivElement>(null);
     const emojiTriggerRef = useRef<HTMLButtonElement>(null);
+    const emojiPopoverId = useId();
 
     const prevContextKeyRef = useRef<string>(`${draftId ?? ''}|${defaultVisibility}|${defaultSpoilerText}`);
     const hydratedFromDraftRef = useRef(false);
@@ -569,6 +571,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
                 className="btn btn-ghost btn-icon quick-emoji-btn compact-composer-icon-btn"
                 aria-haspopup="dialog"
                 aria-expanded={emojiOpen}
+                aria-controls={emojiOpen ? emojiPopoverId : undefined}
                 aria-label="Insert emoji"
                 title="Insert emoji (or type :shortcode:)"
                 onClick={() => setEmojiOpen((v) => !v)}
@@ -578,6 +581,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
               {emojiOpen && (
                 <Suspense fallback={null}>
                   <QuickEmojiPickerPopover
+                    id={emojiPopoverId}
                     wrapperRef={emojiWrapRef}
                     triggerRef={emojiTriggerRef}
                     onSelect={insertEmoji}
