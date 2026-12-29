@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   BarChart2,
@@ -17,11 +17,14 @@ import {
 } from 'lucide-react';
 import type {
   Account,
+  Collection,
   GroupedNotificationsResults,
+  NotificationGroup,
   NotificationPolicy,
   NotificationPolicyRule,
   NotificationRequest,
   NotificationType,
+  Status,
 } from '../api/types';
 import { CardSkeleton } from './Skeleton';
 import { useAppActions, useAppCore } from '../state/AppContext';
@@ -30,8 +33,132 @@ import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
 import { ViewErrorState } from './ViewErrorState';
+import { WindowedChunk } from './WindowedChunk';
 
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
+
+interface ResolvedNotificationRow {
+  group: NotificationGroup;
+  actors: Account[];
+  firstActor: Account | undefined;
+  status: Status | null;
+  statusPreview: string | null;
+  collection: Collection | null;
+}
+
+interface NotificationsFeedStore {
+  pages: ResolvedNotificationRow[][];
+  accountMap: Map<string, Account>;
+  statusMap: Map<string, Status>;
+  statusPreviewMap: Map<string, string>;
+  collectionMap: Map<string, Collection>;
+  seenKeys: Set<string>;
+  lastGroup: NotificationGroup | null;
+}
+
+function resolveNotificationRows(
+  groups: NotificationGroup[],
+  accountMap: Map<string, Account>,
+  statusMap: Map<string, Status>,
+  statusPreviewMap: Map<string, string>,
+  collectionMap: Map<string, Collection>,
+): ResolvedNotificationRow[] {
+  return groups.map((group) => {
+    const actors: Account[] = [];
+    for (const id of group.sample_account_ids) {
+      const acc = accountMap.get(id);
+      if (acc) actors.push(acc);
+    }
+    const status = group.status_id ? (statusMap.get(group.status_id) ?? null) : null;
+    const statusPreview = status ? (statusPreviewMap.get(status.id) ?? null) : null;
+    const collection = group.collection_id ? (collectionMap.get(group.collection_id) ?? null) : null;
+    return {
+      group,
+      actors,
+      firstActor: actors[0],
+      status,
+      statusPreview,
+      collection,
+    };
+  });
+}
+
+function createNotificationsFeedStore(initial: GroupedNotificationsResults): NotificationsFeedStore {
+  const accountMap = new Map(initial.accounts.map((a) => [a.id, a]));
+  const statusMap = new Map(initial.statuses.map((s) => [s.id, s]));
+  const collectionMap = new Map((initial.collections ?? []).map((c) => [c.id, c]));
+  const statusPreviewMap = new Map<string, string>();
+  for (const s of initial.statuses) {
+    statusPreviewMap.set(s.id, htmlToPlainText(s.content).slice(0, 180));
+  }
+  const seenKeys = new Set<string>();
+  const uniqueGroups: NotificationGroup[] = [];
+  for (const g of initial.notification_groups) {
+    if (!seenKeys.has(g.group_key)) {
+      seenKeys.add(g.group_key);
+      uniqueGroups.push(g);
+    }
+  }
+  const firstPage = resolveNotificationRows(
+    uniqueGroups,
+    accountMap,
+    statusMap,
+    statusPreviewMap,
+    collectionMap,
+  );
+  return {
+    pages: firstPage.length > 0 ? [firstPage] : [],
+    accountMap,
+    statusMap,
+    statusPreviewMap,
+    collectionMap,
+    seenKeys,
+    lastGroup: uniqueGroups[uniqueGroups.length - 1] ?? null,
+  };
+}
+
+function appendNotificationsPage(
+  prev: NotificationsFeedStore,
+  more: GroupedNotificationsResults,
+): NotificationsFeedStore {
+  const { accountMap, statusMap, statusPreviewMap, collectionMap, seenKeys } = prev;
+  for (const a of more.accounts) {
+    accountMap.set(a.id, a);
+  }
+  for (const s of more.statuses) {
+    const existing = statusMap.get(s.id);
+    statusMap.set(s.id, s);
+    if (!existing || existing.content !== s.content || !statusPreviewMap.has(s.id)) {
+      statusPreviewMap.set(s.id, htmlToPlainText(s.content).slice(0, 180));
+    }
+  }
+  for (const c of more.collections ?? []) {
+    collectionMap.set(c.id, c);
+  }
+  const freshGroups: NotificationGroup[] = [];
+  for (const g of more.notification_groups) {
+    if (!seenKeys.has(g.group_key)) {
+      seenKeys.add(g.group_key);
+      freshGroups.push(g);
+    }
+  }
+  const nextPage = resolveNotificationRows(
+    freshGroups,
+    accountMap,
+    statusMap,
+    statusPreviewMap,
+    collectionMap,
+  );
+  return {
+    pages: nextPage.length > 0 ? [...prev.pages, nextPage] : prev.pages,
+    accountMap,
+    statusMap,
+    statusPreviewMap,
+    collectionMap,
+    seenKeys,
+    lastGroup: freshGroups[freshGroups.length - 1] ?? prev.lastGroup,
+  };
+}
 
 function describeNotificationVerb(type: NotificationType, collectionName?: string | null): string {
   switch (type) {
@@ -68,12 +195,228 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
   }
 }
 
+interface NotificationRowProps {
+  row: ResolvedNotificationRow;
+  timeFormat: 'relative' | '24h' | '12h';
+  hasPendingFollowRequest: boolean;
+  isFollowReqPending: boolean;
+  onOpenThread: (statusId: string) => void;
+  onOpenCollection: (collectionId: string) => void;
+  onOpenProfile: (accountId: string) => void;
+  onAuthorizeFollow: (acc: Account) => void;
+  onRejectFollow: (acc: Account) => void;
+}
+
+const NotificationRow: React.FC<NotificationRowProps> = React.memo(
+  ({
+    row,
+    timeFormat,
+    hasPendingFollowRequest,
+    isFollowReqPending,
+    onOpenThread,
+    onOpenCollection,
+    onOpenProfile,
+    onAuthorizeFollow,
+    onRejectFollow,
+  }) => {
+    const { group: grp, actors, firstActor, status, statusPreview, collection: col } = row;
+    const others = Math.max(0, grp.notifications_count - 1);
+
+    const Icon =
+      grp.type === 'favourite'
+        ? Star
+        : grp.type === 'reblog'
+          ? Repeat2
+          : grp.type === 'follow' || grp.type === 'follow_request'
+            ? UserPlus
+            : grp.type === 'quote' || grp.type === 'quoted_update'
+              ? Quote
+              : grp.type === 'added_to_collection' || grp.type === 'collection_update'
+                ? FolderHeart
+                : grp.type === 'poll'
+                  ? BarChart2
+                  : grp.type === 'update'
+                    ? Pencil
+                    : grp.type === 'mention'
+                      ? AtSign
+                      : Bell;
+
+    const verb = describeNotificationVerb(grp.type, col?.name);
+    const clickable = Boolean(status || col || firstActor);
+
+    const openTarget = () => {
+      if (status) onOpenThread((status.reblog ?? status).id);
+      else if (col) onOpenCollection(col.id);
+      else if (firstActor) onOpenProfile(firstActor.id);
+    };
+
+    const actorName = firstActor ? firstActor.display_name || firstActor.username : 'Someone';
+    const summaryText =
+      grp.type === 'poll'
+        ? verb.charAt(0).toUpperCase() + verb.slice(1)
+        : `${actorName}${others > 0 ? ` and ${others} other${others > 1 ? 's' : ''}` : ''} ${verb}`;
+    const openTargetLabel = status
+      ? `${summaryText} — open thread`
+      : col
+        ? `${summaryText} — open collection`
+        : `${summaryText} — view profile`;
+
+    return (
+      <div className={`notif-row ${clickable ? 'stretched-card' : ''}`.trim()}>
+        {clickable && (
+          <button
+            type="button"
+            className="stretched-card-trigger"
+            aria-label={openTargetLabel}
+            onClick={openTarget}
+          />
+        )}
+        <div style={{ paddingTop: 2, color: 'var(--accent-text)' }}>
+          <Icon size={18} aria-hidden="true" />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="notif-avatars">
+            {actors.slice(0, 4).map((a) => (
+              <img
+                key={a.id}
+                src={a.avatar_static || a.avatar}
+                alt=""
+                className="avatar avatar-sm"
+                style={{ width: 28, height: 28 }}
+              />
+            ))}
+            <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              {formatPostTimestamp(grp.latest_page_notification_at, timeFormat)}
+            </span>
+          </div>
+          <div style={{ fontSize: '0.92rem' }}>
+            {grp.type === 'poll' ? (
+              <span>{verb.charAt(0).toUpperCase() + verb.slice(1)}</span>
+            ) : (
+              <>
+                <strong>
+                  {firstActor ? (
+                    <AccountName
+                      name={firstActor.display_name || firstActor.username}
+                      emojis={firstActor.emojis}
+                    />
+                  ) : (
+                    'Someone'
+                  )}
+                </strong>
+                {others > 0 && ` and ${others} other${others > 1 ? 's' : ''}`} {verb}
+              </>
+            )}
+          </div>
+          {hasPendingFollowRequest && firstActor && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm stretched-card-interactive ${isFollowReqPending ? 'is-pending' : ''}`.trim()}
+                disabled={isFollowReqPending}
+                aria-busy={isFollowReqPending || undefined}
+                onClick={() => onAuthorizeFollow(firstActor)}
+              >
+                <Check size={13} aria-hidden="true" />
+                Accept
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm stretched-card-interactive ${isFollowReqPending ? 'is-pending' : ''}`.trim()}
+                disabled={isFollowReqPending}
+                aria-busy={isFollowReqPending || undefined}
+                onClick={() => onRejectFollow(firstActor)}
+              >
+                <X size={13} aria-hidden="true" />
+                Reject
+              </button>
+            </div>
+          )}
+          {status && (
+            <div
+              style={{
+                marginTop: 6,
+                padding: '8px 10px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: '0.84rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {statusPreview}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  },
+);
+NotificationRow.displayName = 'NotificationRow';
+
+interface NotificationPageSectionProps {
+  rows: ResolvedNotificationRow[];
+  timeFormat: 'relative' | '24h' | '12h';
+  followRequestIds: Set<string>;
+  isPending: (key: string) => boolean;
+  onOpenThread: (statusId: string) => void;
+  onOpenCollection: (collectionId: string) => void;
+  onOpenProfile: (accountId: string) => void;
+  onAuthorizeFollow: (acc: Account) => void;
+  onRejectFollow: (acc: Account) => void;
+}
+
+const NotificationPageSection: React.FC<NotificationPageSectionProps> = React.memo(
+  ({
+    rows,
+    timeFormat,
+    followRequestIds,
+    isPending,
+    onOpenThread,
+    onOpenCollection,
+    onOpenProfile,
+    onAuthorizeFollow,
+    onRejectFollow,
+  }) => (
+    <>
+      {rows.map((row) => {
+        const hasPendingFollowRequest =
+          row.group.type === 'follow_request' &&
+          Boolean(row.firstActor) &&
+          followRequestIds.has(row.firstActor!.id);
+        const isFollowReqPending =
+          hasPendingFollowRequest && row.firstActor
+            ? isPending(`follow-req:${row.firstActor.id}`)
+            : false;
+        return (
+          <NotificationRow
+            key={row.group.group_key}
+            row={row}
+            timeFormat={timeFormat}
+            hasPendingFollowRequest={hasPendingFollowRequest}
+            isFollowReqPending={isFollowReqPending}
+            onOpenThread={onOpenThread}
+            onOpenCollection={onOpenCollection}
+            onOpenProfile={onOpenProfile}
+            onAuthorizeFollow={onAuthorizeFollow}
+            onRejectFollow={onRejectFollow}
+          />
+        );
+      })}
+    </>
+  ),
+);
+NotificationPageSection.displayName = 'NotificationPageSection';
+
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, prefs } = useAppCore();
   const { navigate, openInspector, markNotificationsRead, announce, confirm } = useAppActions();
   const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
   const [policyRequested, setPolicyRequested] = useState(false);
-  const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
+  const [feedStore, setFeedStore] = useState<NotificationsFeedStore | null>(null);
+  const feedStoreRef = useRef<NotificationsFeedStore | null>(null);
+  const activeTabRef = useRef<NotifTab>(tab);
+  activeTabRef.current = tab;
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [followRequests, setFollowRequests] = useState<Account[]>([]);
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
@@ -102,7 +445,9 @@ export const NotificationsView: React.FC = () => {
       enabled: Boolean(client?.isAuthenticated && isFeedTab),
       fallbackError: 'Failed to load notifications',
       onSuccess: (g) => {
-        setGrouped(g);
+        const nextStore = createNotificationsFeedStore(g);
+        feedStoreRef.current = nextStore;
+        setFeedStore(nextStore);
         setHasMore(g.notification_groups.length >= 25);
 
         if (isFeedTab) {
@@ -153,35 +498,24 @@ export const NotificationsView: React.FC = () => {
   const loading = activeLoader.loading;
 
   const loadOlder = async () => {
-    if (!client?.isAuthenticated || !grouped || loadingMore) return;
-    const last = grouped.notification_groups[grouped.notification_groups.length - 1];
+    const currentStore = feedStoreRef.current;
+    if (!client?.isAuthenticated || !currentStore || loadingMore) return;
+    const last = currentStore.lastGroup;
     const maxId = last?.page_max_id || last?.most_recent_notification_id;
     if (!maxId) return;
+    const reqTab = tab;
     setLoadingMore(true);
     try {
       const types =
-        tab === 'mentions' ? ['mention'] : tab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
+        reqTab === 'mentions' ? ['mention'] : reqTab === 'quotes' ? ['quote', 'quoted_update'] : undefined;
       const more = await client.getGroupedNotifications({ types, max_id: maxId, limit: 30 });
-      setGrouped((prev) => {
-        if (!prev) return more;
-        const accMap = new Map(prev.accounts.map((a) => [a.id, a]));
-        for (const a of more.accounts) accMap.set(a.id, a);
-        const stMap = new Map(prev.statuses.map((s) => [s.id, s]));
-        for (const s of more.statuses) stMap.set(s.id, s);
-        const colMap = new Map((prev.collections ?? []).map((c) => [c.id, c]));
-        for (const c of more.collections ?? []) colMap.set(c.id, c);
-        const seenKeys = new Set(prev.notification_groups.map((g) => g.group_key));
-        const nextGroups = [
-          ...prev.notification_groups,
-          ...more.notification_groups.filter((g) => !seenKeys.has(g.group_key)),
-        ];
-        return {
-          accounts: Array.from(accMap.values()),
-          statuses: Array.from(stMap.values()),
-          collections: Array.from(colMap.values()),
-          notification_groups: nextGroups,
-        };
-      });
+      if (activeTabRef.current !== reqTab) return;
+      const latestStore = feedStoreRef.current;
+      const nextStore = latestStore
+        ? appendNotificationsPage(latestStore, more)
+        : createNotificationsFeedStore(more);
+      feedStoreRef.current = nextStore;
+      setFeedStore(nextStore);
       setHasMore(more.notification_groups.length >= 25);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Could not load older notifications');
@@ -190,17 +524,22 @@ export const NotificationsView: React.FC = () => {
     }
   };
 
-  const accountMap = useMemo(
-    () => new Map(grouped?.accounts.map((a) => [a.id, a]) ?? []),
-    [grouped],
+  const followRequestIds = useMemo(
+    () => new Set(followRequests.map((r) => r.id)),
+    [followRequests],
   );
-  const statusMap = useMemo(
-    () => new Map(grouped?.statuses.map((s) => [s.id, s]) ?? []),
-    [grouped],
+
+  const handleOpenThread = useCallback(
+    (statusId: string) => openInspector({ kind: 'thread', statusId }),
+    [openInspector],
   );
-  const collectionMap = useMemo(
-    () => new Map(grouped?.collections?.map((c) => [c.id, c]) ?? []),
-    [grouped],
+  const handleOpenCollection = useCallback(
+    (collectionId: string) => openInspector({ kind: 'collection', collectionId }),
+    [openInspector],
+  );
+  const handleOpenProfile = useCallback(
+    (accountId: string) => openInspector({ kind: 'profile', accountId }),
+    [openInspector],
   );
 
   const handlePolicyChange = async (key: keyof NotificationPolicy, val: NotificationPolicyRule) => {
@@ -216,31 +555,39 @@ export const NotificationsView: React.FC = () => {
     });
   };
 
-  const handleAuthorizeFollow = async (acc: Account) => {
-    if (!client) return;
-    await pending.run(`follow-req:${acc.id}`, async () => {
-      try {
-        await client.authorizeFollowRequest(acc.id);
-        setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-        announce(`Accepted follow request from @${acc.username}`);
-      } catch (err) {
-        announce(err instanceof Error ? err.message : 'Could not accept follow request');
-      }
-    });
-  };
+  const { run: runPending } = pending;
 
-  const handleRejectFollow = async (acc: Account) => {
-    if (!client) return;
-    await pending.run(`follow-req:${acc.id}`, async () => {
-      try {
-        await client.rejectFollowRequest(acc.id);
-        setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-        announce(`Declined follow request from @${acc.username}`);
-      } catch (err) {
-        announce(err instanceof Error ? err.message : 'Could not reject follow request');
-      }
-    });
-  };
+  const handleAuthorizeFollow = useCallback(
+    (acc: Account) => {
+      if (!client) return;
+      void runPending(`follow-req:${acc.id}`, async () => {
+        try {
+          await client.authorizeFollowRequest(acc.id);
+          setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+          announce(`Accepted follow request from @${acc.username}`);
+        } catch (err) {
+          announce(err instanceof Error ? err.message : 'Could not accept follow request');
+        }
+      });
+    },
+    [client, runPending, announce],
+  );
+
+  const handleRejectFollow = useCallback(
+    (acc: Account) => {
+      if (!client) return;
+      void runPending(`follow-req:${acc.id}`, async () => {
+        try {
+          await client.rejectFollowRequest(acc.id);
+          setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+          announce(`Declined follow request from @${acc.username}`);
+        } catch (err) {
+          announce(err instanceof Error ? err.message : 'Could not reject follow request');
+        }
+      });
+    },
+    [client, runPending, announce],
+  );
 
   const handleAcceptNotificationRequest = async (req: NotificationRequest) => {
     if (!client) return;
@@ -280,7 +627,8 @@ export const NotificationsView: React.FC = () => {
       if (!confirmed) return;
       try {
         await client.clearNotifications();
-        setGrouped(null);
+        feedStoreRef.current = null;
+        setFeedStore(null);
         setHasMore(false);
         if (isFeedTab) {
           feedState.retry();
@@ -537,151 +885,31 @@ export const NotificationsView: React.FC = () => {
               <p style={{ color: 'var(--text-muted)' }}>Server does not expose notification policy controls.</p>
             )}
           </div>
-        ) : !grouped || grouped.notification_groups.length === 0 ? (
+        ) : !feedStore || feedStore.pages.length === 0 ? (
           <div className="empty-state">You’re all caught up.</div>
         ) : (
           <div>
-            {grouped.notification_groups.map((grp) => {
-              const actors = grp.sample_account_ids
-                .map((id) => accountMap.get(id))
-                .filter((a): a is NonNullable<typeof a> => Boolean(a));
-              const firstActor = actors[0];
-              const status = grp.status_id ? statusMap.get(grp.status_id) : null;
-              const col = grp.collection_id ? collectionMap.get(grp.collection_id) : null;
-              const others = Math.max(0, grp.notifications_count - 1);
-
-              const Icon =
-                grp.type === 'favourite'
-                  ? Star
-                  : grp.type === 'reblog'
-                    ? Repeat2
-                    : grp.type === 'follow' || grp.type === 'follow_request'
-                      ? UserPlus
-                      : grp.type === 'quote' || grp.type === 'quoted_update'
-                        ? Quote
-                        : grp.type === 'added_to_collection' || grp.type === 'collection_update'
-                          ? FolderHeart
-                          : grp.type === 'poll'
-                            ? BarChart2
-                            : grp.type === 'update'
-                              ? Pencil
-                              : grp.type === 'mention'
-                                ? AtSign
-                                : Bell;
-
-              const verb = describeNotificationVerb(grp.type, col?.name);
-              const clickable = Boolean(status || col || firstActor);
-
-              const openTarget = () => {
-                if (status) openInspector({ kind: 'thread', statusId: (status.reblog ?? status).id });
-                else if (col) openInspector({ kind: 'collection', collectionId: col.id });
-                else if (firstActor) openInspector({ kind: 'profile', accountId: firstActor.id });
-              };
-
-              const actorName = firstActor ? firstActor.display_name || firstActor.username : 'Someone';
-              const summaryText =
-                grp.type === 'poll'
-                  ? verb.charAt(0).toUpperCase() + verb.slice(1)
-                  : `${actorName}${others > 0 ? ` and ${others} other${others > 1 ? 's' : ''}` : ''} ${verb}`;
-              const openTargetLabel = status
-                ? `${summaryText} — open thread`
-                : col
-                  ? `${summaryText} — open collection`
-                  : `${summaryText} — view profile`;
-
+            {feedStore.pages.map((pageRows, pageIdx) => {
+              const chunkKey = `notif-page-${pageRows[pageRows.length - 1]?.group.group_key ?? pageIdx}`;
               return (
-                <div
-                  key={grp.group_key}
-                  className={`notif-row ${clickable ? 'stretched-card' : ''}`.trim()}
+                <WindowedChunk
+                  key={chunkKey}
+                  chunkId={chunkKey}
+                  itemCount={pageRows.length}
+                  estimatedItemHeight={96}
                 >
-                  {clickable && (
-                    <button
-                      type="button"
-                      className="stretched-card-trigger"
-                      aria-label={openTargetLabel}
-                      onClick={openTarget}
-                    />
-                  )}
-                  <div style={{ paddingTop: 2, color: 'var(--accent-text)' }}>
-                    <Icon size={18} aria-hidden="true" />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="notif-avatars">
-                      {actors.slice(0, 4).map((a) => (
-                        <img
-                          key={a.id}
-                          src={a.avatar_static || a.avatar}
-                          alt=""
-                          className="avatar avatar-sm"
-                          style={{ width: 28, height: 28 }}
-                        />
-                      ))}
-                      <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {formatPostTimestamp(grp.latest_page_notification_at, prefs.timeFormat)}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.92rem' }}>
-                      {grp.type === 'poll' ? (
-                        <span>{verb.charAt(0).toUpperCase() + verb.slice(1)}</span>
-                      ) : (
-                        <>
-                          <strong>
-                            {firstActor ? (
-                              <AccountName
-                                name={firstActor.display_name || firstActor.username}
-                                emojis={firstActor.emojis}
-                              />
-                            ) : (
-                              'Someone'
-                            )}
-                          </strong>
-                          {others > 0 && ` and ${others} other${others > 1 ? 's' : ''}`} {verb}
-                        </>
-                      )}
-                    </div>
-                    {grp.type === 'follow_request' &&
-                      firstActor &&
-                      followRequests.some((r) => r.id === firstActor.id) && (
-                        <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                          <button
-                            type="button"
-                            className={`btn btn-primary btn-sm stretched-card-interactive ${pending.isPending(`follow-req:${firstActor.id}`) ? 'is-pending' : ''}`.trim()}
-                            disabled={pending.isPending(`follow-req:${firstActor.id}`)}
-                            aria-busy={pending.isPending(`follow-req:${firstActor.id}`) || undefined}
-                            onClick={() => void handleAuthorizeFollow(firstActor)}
-                          >
-                            <Check size={13} aria-hidden="true" />
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            className={`btn btn-sm stretched-card-interactive ${pending.isPending(`follow-req:${firstActor.id}`) ? 'is-pending' : ''}`.trim()}
-                            disabled={pending.isPending(`follow-req:${firstActor.id}`)}
-                            aria-busy={pending.isPending(`follow-req:${firstActor.id}`) || undefined}
-                            onClick={() => void handleRejectFollow(firstActor)}
-                          >
-                            <X size={13} aria-hidden="true" />
-                            Reject
-                          </button>
-                        </div>
-                      )}
-                    {status && (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-surface)',
-                          border: '1px solid var(--border-subtle)',
-                          fontSize: '0.84rem',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        {htmlToPlainText(status.content).slice(0, 180)}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  <NotificationPageSection
+                    rows={pageRows}
+                    timeFormat={prefs.timeFormat}
+                    followRequestIds={followRequestIds}
+                    isPending={pending.isPending}
+                    onOpenThread={handleOpenThread}
+                    onOpenCollection={handleOpenCollection}
+                    onOpenProfile={handleOpenProfile}
+                    onAuthorizeFollow={handleAuthorizeFollow}
+                    onRejectFollow={handleRejectFollow}
+                  />
+                </WindowedChunk>
               );
             })}
 

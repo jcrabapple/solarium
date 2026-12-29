@@ -256,5 +256,20 @@ const BoostsCarouselInner: React.FC<BoostsCarouselProps> = ({ items, topicTagsBy
   );
 };
 
-export const BoostsCarousel = React.memo(BoostsCarouselInner);
+function areBoostCarouselPropsEqual(
+  prev: BoostsCarouselProps,
+  next: BoostsCarouselProps,
+): boolean {
+  if (prev.topicTagsById !== next.topicTagsById || prev.onStatusChange !== next.onStatusChange) {
+    return false;
+  }
+  if (prev.items === next.items) return true;
+  if (prev.items.length !== next.items.length) return false;
+  for (let i = 0; i < prev.items.length; i += 1) {
+    if (prev.items[i] !== next.items[i]) return false;
+  }
+  return true;
+}
+
+export const BoostsCarousel = React.memo(BoostsCarouselInner, areBoostCarouselPropsEqual);
 BoostsCarousel.displayName = 'BoostsCarousel';
