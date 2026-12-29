@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ExternalLink, Globe, LogIn, Sun, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Globe, LogIn, Sun, UserPlus, X } from 'lucide-react';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
@@ -26,6 +26,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
 
   const errorMessage = localError || authError;
   const normalizedServer = server.trim().toLowerCase();
+
+  const handleDismissError = () => {
+    setLocalError(null);
+    clearAuthError();
+    serverInputRef.current?.focus();
+  };
 
   const handleServerChange = (nextValue: string) => {
     setServer(nextValue);
@@ -123,8 +129,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
         </div>
 
         {errorMessage && (
-          <div id="server-input-error" className="state-banner" style={{ margin: 0 }} role="alert">
-            <span>{errorMessage}</span>
+          <div
+            id="server-input-error"
+            className="state-banner auth-error-banner"
+            style={{ margin: 0 }}
+            role="alert"
+          >
+            <AlertTriangle size={16} className="auth-error-icon" aria-hidden="true" />
+            <span className="auth-error-message">{errorMessage}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon auth-error-dismiss"
+              aria-label="Dismiss alert"
+              onClick={handleDismissError}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
           </div>
         )}
 

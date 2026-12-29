@@ -3413,6 +3413,40 @@ button {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   color: var(--accent-text);
 }
+.auth-error-banner {
+  margin: 0;
+  padding: 10px 12px;
+  align-items: flex-start;
+  gap: 9px;
+  background: color-mix(in srgb, var(--danger-color) 14%, var(--bg-surface-elevated));
+  border-color: color-mix(in srgb, var(--danger-color) 46%, transparent);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+.auth-error-icon {
+  flex-shrink: 0;
+  color: var(--danger-color);
+  margin-top: 2px;
+}
+.auth-error-message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.auth-error-dismiss {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  margin: -2px -4px -2px 0;
+  color: var(--text-muted);
+}
+.auth-error-dismiss:hover:not(:disabled),
+.auth-error-dismiss:focus-visible {
+  color: var(--text-primary);
+}
 .auth-actions {
   display: flex;
   flex-direction: column;

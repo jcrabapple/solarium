@@ -12,7 +12,9 @@ import {
   assertValidInstanceHost,
   beginMastodonOAuth,
   completeMastodonOAuth,
+  consumePendingMastodonOAuthInstance,
   normalizeInstanceHost,
+  readPendingMastodonOAuth,
   RestMastodonClient,
   revokeMastodonOAuthToken,
   type IMastodonClient,
@@ -793,7 +795,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const hasOAuthParams = new URLSearchParams(window.location.search).has('code');
+    const initialSearchParams = new URLSearchParams(window.location.search);
+    const hasOAuthParams = initialSearchParams.has('code') || initialSearchParams.has('error');
     const existingState = window.history.state as {
       solarium?: boolean;
       entryId?: string;
@@ -1204,14 +1207,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [refreshSidebarData, sessionKey, sessionInstance]);
 
-  // Handle OAuth callback query params (?code=...&state=...)
+  // Handle OAuth callback query params (?error=... or ?code=...&state=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const oauthError = params.get('error');
+    const oauthErrorDescription = params.get('error_description');
     const code = params.get('code');
     const state = params.get('state');
+
+    const stripOAuthCallbackParams = () => {
+      const cleanParams = new URLSearchParams(window.location.search);
+      cleanParams.delete('code');
+      cleanParams.delete('state');
+      cleanParams.delete('error');
+      cleanParams.delete('error_description');
+      cleanParams.delete('error_uri');
+      const nextSearch = cleanParams.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state ?? {}, document.title, nextUrl);
+    };
+
+    const sanitizeOAuthText = (value: string | null, maxLength = 200): string => {
+      if (!value) return '';
+      const cleaned = value
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u001f\u007f\u200e-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!cleaned) return '';
+      if (cleaned.length <= maxLength) return cleaned;
+      return `${cleaned.slice(0, maxLength - 1).trimEnd()}…`;
+    };
+
+    if (oauthError !== null) {
+      stripOAuthCallbackParams();
+      const pending = readPendingMastodonOAuth();
+      const stateMatchesPending = Boolean(pending && state && pending.state === state);
+
+      let alertMessage: string;
+      let toastMessage: string;
+      if (pending && !stateMatchesPending) {
+        // A sign-in is pending, but the callback state is missing or mismatched.
+        // Keep the pending session intact and never surface attacker-supplied text.
+        alertMessage =
+          'Sign-in could not be completed because the request could not be verified. Please try signing in again.';
+        toastMessage = alertMessage;
+      } else {
+        const pendingInstance = consumePendingMastodonOAuthInstance();
+        const normalizedError = sanitizeOAuthText(oauthError, 80);
+        const description = sanitizeOAuthText(oauthErrorDescription, 200);
+
+        if (normalizedError.toLowerCase() === 'access_denied') {
+          alertMessage = pendingInstance
+            ? `Sign-in was canceled on ${pendingInstance}. Click Sign in below to try again.`
+            : 'Sign-in was canceled. Click Sign in below to try again.';
+          toastMessage = pendingInstance
+            ? `Sign-in canceled on ${pendingInstance}`
+            : 'Sign-in canceled';
+        } else if (description && pendingInstance) {
+          alertMessage = `Sign-in failed on ${pendingInstance}: ${description}`;
+          toastMessage = alertMessage;
+        } else if (normalizedError) {
+          alertMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance} (${normalizedError}). Please try again.`
+            : `Sign-in failed (${normalizedError}). Please try again.`;
+          toastMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance} (${normalizedError})`
+            : `Sign-in failed (${normalizedError})`;
+        } else {
+          alertMessage = pendingInstance
+            ? `Sign-in failed on ${pendingInstance}. Please try again.`
+            : 'Sign-in failed. Please try again.';
+          toastMessage = alertMessage;
+        }
+      }
+
+      setAuthError(alertMessage);
+      announce(toastMessage);
+      if (activeSessionRef.current) {
+        setAuthModalOpen(true);
+      }
+      return;
+    }
+
     if (!code) return;
 
-    window.history.replaceState({}, document.title, window.location.pathname);
+    stripOAuthCallbackParams();
     void (async () => {
       try {
         const { instance, accessToken, clientId, clientSecret } = await completeMastodonOAuth(
@@ -1238,10 +1319,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveSessionId(id);
         setRoute({ view: 'home' });
         resetSessionStateForNavigation({ view: 'home' }, true);
+        setAuthError(null);
         setAuthModalOpen(false);
         announce(`Signed in as @${account.acct} on ${instance}`);
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'OAuth sign-in failed.');
+        const message = err instanceof Error ? err.message : 'OAuth sign-in failed.';
+        setAuthError(message);
+        announce(message);
+        if (activeSessionRef.current) {
+          setAuthModalOpen(true);
+        }
       }
     })();
   }, [announce, resetSessionStateForNavigation]);

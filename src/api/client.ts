@@ -548,6 +548,63 @@ export async function beginMastodonOAuth(
   return authorizeUrl.toString();
 }
 
+export function clearPendingMastodonOAuth(): void {
+  try {
+    sessionStorage.removeItem(OAUTH_STORAGE_KEY);
+    sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+export interface PendingMastodonOAuthInfo {
+  instance: string;
+  state: string;
+}
+
+/**
+ * Reads the pending OAuth session without consuming it so callers can verify
+ * the callback `state` before trusting any error description or clearing it.
+ */
+export function readPendingMastodonOAuth(): PendingMastodonOAuthInfo | null {
+  let raw: string | null = null;
+  try {
+    raw =
+      sessionStorage.getItem(OAUTH_STORAGE_KEY) ?? sessionStorage.getItem(LEGACY_OAUTH_STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  if (!raw) return null;
+  try {
+    const pending = JSON.parse(raw) as Partial<PendingOAuth>;
+    if (!pending.instance || typeof pending.state !== 'string' || !pending.state) return null;
+    return {
+      instance: normalizeInstanceHost(pending.instance),
+      state: pending.state,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function consumePendingMastodonOAuthInstance(): string | null {
+  let raw: string | null = null;
+  try {
+    raw =
+      sessionStorage.getItem(OAUTH_STORAGE_KEY) ?? sessionStorage.getItem(LEGACY_OAUTH_STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  clearPendingMastodonOAuth();
+  if (!raw) return null;
+  try {
+    const pending = JSON.parse(raw) as Partial<PendingOAuth>;
+    return pending.instance ? normalizeInstanceHost(pending.instance) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function completeMastodonOAuth(
   code: string,
   returnedState: string | null,
@@ -557,12 +614,10 @@ export async function completeMastodonOAuth(
   if (!raw) throw new Error('OAuth session expired. Please try signing in again.');
   const pending = JSON.parse(raw) as PendingOAuth;
   if (!returnedState || returnedState !== pending.state) {
-    sessionStorage.removeItem(OAUTH_STORAGE_KEY);
-    sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
+    clearPendingMastodonOAuth();
     throw new Error('OAuth state missing or mismatched. Please retry signing in.');
   }
-  sessionStorage.removeItem(OAUTH_STORAGE_KEY);
-  sessionStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
+  clearPendingMastodonOAuth();
 
   const instance = assertValidInstanceHost(
     pending.instance,
