@@ -10,6 +10,7 @@ import {
   isStatusInLoadedIndex,
   matchesTimelineFilters,
 } from '../utils/timeline';
+import { buildTimelineCacheKey } from '../utils/timelineCache';
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -28,21 +29,84 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const { client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } = useAppCore();
-  const { updatePrefs, openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce, confirm } = useAppActions();
+  const { activeSession, client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } =
+    useAppCore();
+  const {
+    updatePrefs,
+    openInspector,
+    openComposer,
+    subscribeUserStream,
+    subscribeReplyCreated,
+    announce,
+    confirm,
+    timelineCache,
+  } = useAppActions();
   const { inspector } = useAppOverlays();
 
-  const [pages, setPages] = useState<Status[][]>([]);
-  const [nextMaxId, setNextMaxId] = useState<string | null>(null);
-  const [queuedNew, setQueuedNew] = useState<Status[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isSavedCollection = kind === 'bookmarks' || kind === 'favourites';
+  const effectiveHideBoosts = !isSavedCollection && prefs.hideBoosts;
+  const effectiveHideReplies = !isSavedCollection && prefs.hideReplies;
+  const effectiveOnlyMedia = !isSavedCollection && prefs.onlyMedia;
+  const hasActiveLensFilters = effectiveHideBoosts || effectiveHideReplies || effectiveOnlyMedia;
+
+  const waitingForCapabilities =
+    (effectiveHideBoosts || effectiveHideReplies) && capabilitiesReady === false;
+  const serverExcludeReblogs =
+    !isSavedCollection && capabilities.timelineExclusions && effectiveHideBoosts;
+  const serverExcludeReplies =
+    !isSavedCollection && capabilities.timelineExclusions && effectiveHideReplies;
+
+  const sessionId = activeSession?.id ?? '';
+  const cacheKey = useMemo(
+    () =>
+      buildTimelineCacheKey({
+        sessionId,
+        kind,
+        listId,
+        tag,
+        hideBoosts: effectiveHideBoosts,
+        hideReplies: effectiveHideReplies,
+        onlyMedia: effectiveOnlyMedia,
+        serverExcludeReblogs,
+        serverExcludeReplies,
+      }),
+    [
+      sessionId,
+      kind,
+      listId,
+      tag,
+      effectiveHideBoosts,
+      effectiveHideReplies,
+      effectiveOnlyMedia,
+      serverExcludeReblogs,
+      serverExcludeReplies,
+    ],
+  );
+
+  const initialCacheEntryRef = useRef(
+    !waitingForCapabilities && sessionId && client
+      ? timelineCache?.get(cacheKey, timelineVersion)
+      : undefined,
+  );
+  const initialCacheEntry = initialCacheEntryRef.current;
+
+  const [pages, setPages] = useState<Status[][]>(() => initialCacheEntry?.pages ?? []);
+  const [nextMaxId, setNextMaxId] = useState<string | null>(() => initialCacheEntry?.nextMaxId ?? null);
+  const [queuedNew, setQueuedNew] = useState<Status[]>(() => initialCacheEntry?.queuedNew ?? []);
+  const [loading, setLoading] = useState(() => !initialCacheEntry);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastFailedMaxIdRef = useRef<string | undefined>(undefined);
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const prevIdentityRef = useRef({ client, kind, listId, tag });
-  const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(null);
+  const hasLoadedRef = useRef(Boolean(initialCacheEntry));
+  const hydratedCacheRef = useRef<{ key: string; version: number } | null>(
+    initialCacheEntry ? { key: cacheKey, version: timelineVersion } : null,
+  );
+  const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(
+    () => initialCacheEntry?.kbdSelectedId ?? null,
+  );
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
   const activeTagRef = useRef<string | undefined>(tag);
@@ -53,14 +117,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const loadedIndex = useMemo(() => buildLoadedStatusIndex(statuses), [statuses]);
   const loadedIndexRef = useRef(loadedIndex);
   loadedIndexRef.current = loadedIndex;
-  const queuedIdsRef = useRef<Set<string>>(new Set());
+  const queuedIdsRef = useRef<Set<string>>(
+    new Set(initialCacheEntry?.queuedNew.map((s) => s.id) ?? []),
+  );
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const isSavedCollection = kind === 'bookmarks' || kind === 'favourites';
-  const effectiveHideBoosts = !isSavedCollection && prefs.hideBoosts;
-  const effectiveHideReplies = !isSavedCollection && prefs.hideReplies;
-  const effectiveOnlyMedia = !isSavedCollection && prefs.onlyMedia;
-  const hasActiveLensFilters = effectiveHideBoosts || effectiveHideReplies || effectiveOnlyMedia;
-
   const filterOptsRef = useRef({
     hideBoosts: effectiveHideBoosts,
     hideReplies: effectiveHideReplies,
@@ -71,11 +131,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     hideReplies: effectiveHideReplies,
     onlyMedia: effectiveOnlyMedia,
   };
-
-  const waitingForCapabilities =
-    (effectiveHideBoosts || effectiveHideReplies) && capabilitiesReady === false;
-  const serverExcludeReblogs = capabilities.timelineExclusions && effectiveHideBoosts;
-  const serverExcludeReplies = capabilities.timelineExclusions && effectiveHideReplies;
 
   const load = useCallback(
     async (maxId?: string) => {
@@ -99,6 +154,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           signal: controller.signal,
         });
         if (controller.signal.aborted || requestSeqRef.current !== reqId) return;
+        hasLoadedRef.current = true;
         setNextMaxId(page.nextMaxId);
         setPages((prev) => {
           if (!maxId) return page.items.length > 0 ? [page.items] : [];
@@ -137,15 +193,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       prev.listId !== listId ||
       prev.tag !== tag;
     prevIdentityRef.current = { client, kind, listId, tag };
-    if (identityChanged) {
-      setPages([]);
-      setNextMaxId(null);
-      queuedIdsRef.current.clear();
-      setQueuedNew([]);
-      setKbdSelectedId(null);
-      setError(null);
-      lastFailedMaxIdRef.current = undefined;
-    }
+
     if (waitingForCapabilities) {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
@@ -156,13 +204,106 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         abortControllerRef.current = null;
       };
     }
+
+    if (
+      !identityChanged &&
+      hydratedCacheRef.current &&
+      hydratedCacheRef.current.key === cacheKey &&
+      hydratedCacheRef.current.version === timelineVersion
+    ) {
+      return () => {
+        requestSeqRef.current += 1;
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
+      };
+    }
+
+    if (identityChanged || !hasLoadedRef.current) {
+      const cached = sessionId && client ? timelineCache?.get(cacheKey, timelineVersion) : undefined;
+      if (cached) {
+        hasLoadedRef.current = true;
+        hydratedCacheRef.current = { key: cacheKey, version: timelineVersion };
+        setPages(cached.pages);
+        setNextMaxId(cached.nextMaxId);
+        queuedIdsRef.current = new Set(cached.queuedNew.map((s) => s.id));
+        setQueuedNew(cached.queuedNew);
+        setKbdSelectedId(cached.kbdSelectedId);
+        setError(null);
+        setLoading(false);
+        lastFailedMaxIdRef.current = undefined;
+        return () => {
+          requestSeqRef.current += 1;
+          abortControllerRef.current?.abort();
+          abortControllerRef.current = null;
+        };
+      }
+    }
+
+    hydratedCacheRef.current = null;
+    if (identityChanged) {
+      hasLoadedRef.current = false;
+      setPages([]);
+      setNextMaxId(null);
+      queuedIdsRef.current.clear();
+      setQueuedNew([]);
+      setKbdSelectedId(null);
+      setError(null);
+      lastFailedMaxIdRef.current = undefined;
+    }
+
     void load();
     return () => {
       requestSeqRef.current += 1;
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
     };
-  }, [client, kind, listId, tag, load, timelineVersion, waitingForCapabilities]);
+  }, [
+    client,
+    sessionId,
+    kind,
+    listId,
+    tag,
+    cacheKey,
+    load,
+    timelineCache,
+    timelineVersion,
+    waitingForCapabilities,
+  ]);
+
+  useEffect(() => {
+    if (!timelineCache || !sessionId || !client || !hasLoadedRef.current || loading || waitingForCapabilities) {
+      return;
+    }
+    if (error && pages.length === 0) return;
+    timelineCache.set(cacheKey, {
+      pages,
+      nextMaxId,
+      queuedNew,
+      kbdSelectedId,
+      timelineVersion,
+      savedAt: Date.now(),
+    });
+  }, [
+    timelineCache,
+    sessionId,
+    client,
+    cacheKey,
+    pages,
+    nextMaxId,
+    queuedNew,
+    kbdSelectedId,
+    loading,
+    error,
+    waitingForCapabilities,
+    timelineVersion,
+  ]);
+
+  const handleRefresh = useCallback(() => {
+    hydratedCacheRef.current = null;
+    timelineCache?.delete(cacheKey);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    void load();
+  }, [timelineCache, cacheKey, load]);
 
   // Load follow state when viewing a #hashtag timeline
   useEffect(() => {
@@ -622,7 +763,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => void load()}
+            onClick={handleRefresh}
             disabled={loading}
             aria-label="Refresh timeline"
           >
