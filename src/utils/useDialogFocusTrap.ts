@@ -205,6 +205,10 @@ export function useDialogFocusTrap(
     const focusTimer = window.setTimeout(() => {
       const container = containerRef.current;
       if (!container) return;
+      const currentActive = document.activeElement;
+      if (currentActive && currentActive !== container && container.contains(currentActive)) {
+        return;
+      }
       if (
         initialFocusRef?.current &&
         initialFocusRef.current.isConnected &&
@@ -213,7 +217,6 @@ export function useDialogFocusTrap(
         initialFocusRef.current.focus();
         return;
       }
-      if (container.contains(document.activeElement)) return;
       const focusables = getFocusableElements(container);
       if (focusables.length > 0) {
         focusables[0].focus();

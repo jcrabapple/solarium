@@ -67,7 +67,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
     const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
   it('keeps the timeline untouched when replying via Full editor from the Thread Inspector', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
 
     try {
       render(<App />);
-      await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+      await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe('Timeline reply -> Thread Inspector inline reply flow', () => {
   it('prefills @mentions when focusing the inline reply box after opening a thread without clicking Reply, and respects manual clearing', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();

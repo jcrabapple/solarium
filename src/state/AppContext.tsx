@@ -1363,6 +1363,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncCurrentAccount = useCallback(
     (acc: CredentialAccount) => {
       setAccountState({ sessionId: sessionKey, account: acc });
+      if (acc.source) {
+        setServerPreferences((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(acc.source?.privacy !== undefined
+                  ? { 'posting:default:visibility': acc.source.privacy }
+                  : {}),
+                ...(acc.source?.sensitive !== undefined
+                  ? { 'posting:default:sensitive': acc.source.sensitive }
+                  : {}),
+                ...(acc.source?.language !== undefined
+                  ? { 'posting:default:language': acc.source.language }
+                  : {}),
+                ...(acc.source?.quote_policy !== undefined
+                  ? { 'posting:default:quote_policy': acc.source.quote_policy }
+                  : {}),
+              }
+            : prev,
+        );
+      }
       if (sessionKey) {
         setSessions((prev) =>
           prev.map((s) => (s.id === sessionKey ? { ...s, account: acc } : s)),

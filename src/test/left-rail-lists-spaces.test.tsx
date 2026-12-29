@@ -19,7 +19,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -65,6 +65,16 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Settings & Accessibility/i })).toBeInTheDocument();
     });
+
+    // Clicking footer Settings while on the About tab switches back to Preferences
+    await user.click(within(footer as HTMLElement).getByRole('button', { name: /^About Solarium$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /About & Diagnostics/i })).toHaveAttribute('aria-selected', 'true');
+    });
+    await user.click(within(footer as HTMLElement).getByRole('button', { name: /^Settings$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /^Preferences$/i })).toHaveAttribute('aria-selected', 'true');
+    });
   }, 15000);
 
   it('keeps Lists & Spaces permanently visible at zero items with a direct New List CTA', async () => {
@@ -74,7 +84,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -102,7 +112,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -172,7 +182,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });

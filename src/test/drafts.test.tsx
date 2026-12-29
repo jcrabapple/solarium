@@ -441,7 +441,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
   it('saves, restores (with CW, poll, visibility, quote context), and deletes drafts in ComposerModal and DraftsModal', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
@@ -452,7 +452,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     const dialog = await screen.findByRole('dialog', { name: /New Post/i });
 
     // Fill text, CW, visibility, and poll
-    await user.click(within(dialog).getByRole('button', { name: /^CW$/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^Content warning$/i }));
     await user.type(within(dialog).getByLabelText(/Content warning/i), 'Draft spoiler');
     await user.type(within(dialog).getByPlaceholderText(/What’s on your mind/i), 'My saved draft body');
     await user.selectOptions(within(dialog).getByLabelText(/Post visibility/i), 'unlisted');
@@ -509,7 +509,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
   it('persists Quick Compose across reload, clears on publish, and transfers without duplicate on Full editor', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -558,7 +558,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
   it('persists inline thread reply keyed by target status ID and clears on publish', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -794,7 +794,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
   it('shows the 3-option close confirmation banner when only a scheduled publish time is set and preserves it on restore', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -843,7 +843,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
 
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -874,7 +874,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
 
     const user = userEvent.setup();
     const { unmount } = render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -960,7 +960,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     const sessionA = 'demo:solarium.demo';
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -1031,7 +1031,7 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     const sessionA = 'demo:solarium.demo';
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });

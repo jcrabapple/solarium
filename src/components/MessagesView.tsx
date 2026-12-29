@@ -274,7 +274,12 @@ export const MessagesView: React.FC = () => {
                       </div>
 
                       <div className="conversation-preview">
-                        {hasCw && <span className="conversation-cw-badge">CW</span>}
+                        {hasCw && (
+                          <span className="conversation-cw-badge">
+                            <span className="sr-only">Content warning: </span>
+                            Warning
+                          </span>
+                        )}
                         {previewText}
                       </div>
 
