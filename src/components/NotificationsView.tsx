@@ -71,11 +71,15 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, prefs } = useAppCore();
   const { navigate, openInspector, markNotificationsRead, announce, confirm } = useAppActions();
-  const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
+  const initialTab: NotifTab = prefs.defaultNotifTab ?? 'all';
+  const [tab, setTab] = useState<NotifTab>(initialTab);
+  const [requestsRequested, setRequestsRequested] = useState(initialTab === 'requests');
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
   const [policyRequested, setPolicyRequested] = useState(false);
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [followRequests, setFollowRequests] = useState<Account[]>([]);
+  const [resolvedFollowRequestIds, setResolvedFollowRequestIds] = useState<Set<string>>(() => new Set());
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -85,7 +89,9 @@ export const NotificationsView: React.FC = () => {
 
   const selectTab = (nextTab: NotifTab) => {
     setTab(nextTab);
-    if (nextTab === 'policy') {
+    if (nextTab === 'requests') {
+      setRequestsRequested(true);
+    } else if (nextTab === 'policy') {
       setPolicyRequested(true);
     }
   };
@@ -124,11 +130,15 @@ export const NotificationsView: React.FC = () => {
     },
     [client, capabilities.notificationRequests],
     {
-      enabled: Boolean(client?.isAuthenticated),
+      enabled: Boolean(client?.isAuthenticated && requestsRequested),
       fallbackError: 'Failed to load notification requests',
+      onStart: () => {
+        setRequestsLoaded(false);
+      },
       onSuccess: ({ reqs, fReqs }) => {
         setRequests(reqs);
         setFollowRequests(fReqs.items);
+        setRequestsLoaded(true);
       },
     },
   );
@@ -222,6 +232,11 @@ export const NotificationsView: React.FC = () => {
       try {
         await client.authorizeFollowRequest(acc.id);
         setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+        setResolvedFollowRequestIds((prev) => {
+          const next = new Set(prev);
+          next.add(acc.id);
+          return next;
+        });
         announce(`Accepted follow request from @${acc.username}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not accept follow request');
@@ -235,6 +250,11 @@ export const NotificationsView: React.FC = () => {
       try {
         await client.rejectFollowRequest(acc.id);
         setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+        setResolvedFollowRequestIds((prev) => {
+          const next = new Set(prev);
+          next.add(acc.id);
+          return next;
+        });
         announce(`Declined follow request from @${acc.username}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not reject follow request');
@@ -297,7 +317,7 @@ export const NotificationsView: React.FC = () => {
     ['all', 'All'],
     ['mentions', 'Mentions'],
     ['quotes', 'Quotes'],
-    ['requests', `Requests (${totalRequestCount})`],
+    ['requests', requestsLoaded ? `Requests (${totalRequestCount})` : 'Requests'],
     ['policy', 'Filter Policy'],
   ];
 
@@ -641,7 +661,9 @@ export const NotificationsView: React.FC = () => {
                     </div>
                     {grp.type === 'follow_request' &&
                       firstActor &&
-                      followRequests.some((r) => r.id === firstActor.id) && (
+                      (requestsLoaded
+                        ? followRequests.some((r) => r.id === firstActor.id)
+                        : !resolvedFollowRequestIds.has(firstActor.id)) && (
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                           <button
                             type="button"

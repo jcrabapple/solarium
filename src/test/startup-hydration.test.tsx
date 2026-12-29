@@ -403,7 +403,7 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
     vi.restoreAllMocks();
   });
 
-  it('starts getInstance and all 6 authenticated core requests concurrently without calling getCustomEmojis or blocking on getCollections', async () => {
+  it('starts getInstance and all 5 authenticated core requests concurrently without calling getCustomEmojis, getConversations, getFollowing/getFollowers, or blocking on getCollections', async () => {
     const instanceDef = createDeferred<InstanceV2>();
     const verifyDef = createDeferred<CredentialAccount>();
     const prefsDef = createDeferred<Record<string, unknown>>();
@@ -456,7 +456,7 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       </AppProvider>,
     );
 
-    // All 7 Wave 1 requests start immediately in parallel before any resolve
+    // All 6 Wave 1 core requests start immediately in parallel before any resolve
     await waitFor(() => {
       expect(inst.counts.getInstance).toBe(1);
       expect(inst.counts.verifyCredentials).toBe(1);
@@ -464,17 +464,18 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       expect(inst.counts.getLists).toBe(1);
       expect(inst.counts.getGroupedNotifications).toBe(1);
       expect(inst.counts.getNotificationMarker).toBe(1);
-      expect(inst.counts.getConversations).toBe(1);
     });
 
-    // Neither getCustomEmojis nor getCollections should have been called yet
+    // Deferred endpoints must NOT be called in the blocking startup batch
+    expect(inst.counts.getConversations ?? 0).toBe(0);
+    expect(inst.counts.getFollowing ?? 0).toBe(0);
+    expect(inst.counts.getFollowers ?? 0).toBe(0);
     expect(inst.counts.getCustomEmojis ?? 0).toBe(0);
     expect(inst.counts.getCollections ?? 0).toBe(0);
 
     // Resolve core slices while keeping getCollections pending
     await act(async () => {
       listsDef.resolve([{ id: 'l-1', title: 'Core List', replies_policy: 'list', exclusive: false }]);
-      convsDef.resolve({ items: [{ id: 'dm-1', unread: true }], nextMaxId: null });
       verifyDef.resolve(makeCredentialAccount('me-1', 'viewer'));
       instanceDef.resolve(makeInstance('example.social', 12));
       prefsDef.resolve({ 'posting:default:visibility': 'public' });
@@ -487,8 +488,13 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       expect(screen.getByTestId('account')).toHaveTextContent('viewer');
       expect(screen.getByTestId('instance')).toHaveTextContent('example.social');
       expect(screen.getByTestId('lists')).toHaveTextContent('Core List');
-      expect(screen.getByTestId('unread-dm')).toHaveTextContent('1');
     });
+    expect(inst.counts.getConversations ?? 0).toBe(0);
+    expect(inst.counts.getFollowing ?? 0).toBe(0);
+    expect(inst.counts.getFollowers ?? 0).toBe(0);
+
+    // Unused convsDef kept for type parity
+    void convsDef;
 
     // getCollections was chained right after verifyCredentials + getInstance resolved
     await waitFor(() => {
@@ -566,12 +572,15 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
     );
 
     const SwitchProbe: React.FC = () => {
-      const { currentAccount, lists, mentionDirectory, switchSession, removeSession } = useApp();
+      const { currentAccount, lists, mentionDirectory, ensureMentionDirectory, switchSession, removeSession } = useApp();
       return (
         <div>
           <span data-testid="who">{currentAccount?.username ?? 'none'}</span>
           <span data-testid="lists">{lists.map((l) => l.title).join(',')}</span>
           <span data-testid="mentions">{mentionDirectory.map((m) => m.account.username).join(',')}</span>
+          <button type="button" onClick={() => void ensureMentionDirectory()}>
+            Warm Mentions
+          </button>
           <button type="button" onClick={() => switchSession('oauth:b.social:acc-b')}>
             Switch B
           </button>
@@ -589,18 +598,29 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       </AppProvider>,
     );
 
-    // Account A seeded immediately and warms mentionDirectory
+    // Account A seeded immediately without eager mention warming
     expect(screen.getByTestId('who')).toHaveTextContent('alice');
+    expect(screen.getByTestId('mentions')).toHaveTextContent('');
+    expect(instA.counts.getFollowing ?? 0).toBe(0);
+
+    // Trigger mention warming for Account A
+    await user.click(screen.getByRole('button', { name: 'Warm Mentions' }));
     await waitFor(() => {
       expect(screen.getByTestId('mentions')).toHaveTextContent('elena');
     });
 
-    // Switch to account B while A's getLists is still in flight
+    // Switch to account B while A's getLists is still in flight — mentionDirectory clears on switch
     await user.click(screen.getByRole('button', { name: 'Switch B' }));
 
     await waitFor(() => {
       expect(screen.getByTestId('who')).toHaveTextContent('bob');
       expect(screen.getByTestId('lists')).toHaveTextContent('Bob List');
+      expect(screen.getByTestId('mentions')).toHaveTextContent('');
+    });
+
+    // Warm mentions for Account B
+    await user.click(screen.getByRole('button', { name: 'Warm Mentions' }));
+    await waitFor(() => {
       expect(screen.getByTestId('mentions')).toHaveTextContent('samira');
     });
 
@@ -618,7 +638,7 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
     });
   });
 
-  it('populates MentionTextarea autocomplete and StatusCard isKnownFollowing on startup and clears on sign-out', async () => {
+  it('populates MentionTextarea autocomplete lazily on focus and clears mentionDirectory on sign-out', async () => {
     const followed = makeAccount('f-1', 'elena', 'Elena Vance');
     const me = makeCredentialAccount('me-1', 'viewer', 'Viewer');
     const inst = createInstrumentedClient({
@@ -668,12 +688,16 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
       </AppProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId('known-following')).toHaveTextContent('true');
-    });
+    // Before focusing MentionTextarea, mentionDirectory is not eagerly fetched
+    expect(screen.getByTestId('known-following')).toHaveTextContent('false');
+    expect(inst.counts.getFollowing ?? 0).toBe(0);
+    expect(inst.counts.getFollowers ?? 0).toBe(0);
 
     const input = screen.getByPlaceholderText('Write mention');
     await user.type(input, '@el');
+    await waitFor(() => {
+      expect(screen.getByTestId('known-following')).toHaveTextContent('true');
+    });
     const listbox = await screen.findByRole('listbox', { name: /Mention suggestions/i });
     expect(within(listbox).getByText('Elena Vance')).toBeInTheDocument();
 
@@ -713,8 +737,10 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
 
     await waitFor(() => {
       expect(screen.getByText('Friends')).toBeInTheDocument();
-      expect(inst.counts.getFollowing).toBe(1);
+      expect(inst.counts.getLists).toBe(1);
     });
+    expect(inst.counts.getFollowing ?? 0).toBe(0);
+    expect(inst.counts.getFollowers ?? 0).toBe(0);
 
     const assertNoUnrelatedStartupCalls = () => {
       for (const method of [
@@ -819,8 +845,10 @@ describe('Startup hydration parallelization, targeted refreshes, and lazy loader
 
     await waitFor(() => {
       expect(screen.getByText('Designers')).toBeInTheDocument();
-      expect(inst.counts.getFollowing).toBe(1);
+      expect(inst.counts.getCollections).toBeGreaterThanOrEqual(1);
     });
+    expect(inst.counts.getFollowing ?? 0).toBe(0);
+    expect(inst.counts.getFollowers ?? 0).toBe(0);
 
     const assertNoUnrelatedStartupCalls = () => {
       for (const method of [
