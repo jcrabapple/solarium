@@ -87,6 +87,14 @@ function parseSearchTab(raw: string | null): SearchTab {
   return 'all';
 }
 
+export function routeToKey(route: RouteState): string {
+  return routeToPath(route);
+}
+
+export function areRoutesEqual(a: RouteState, b: RouteState): boolean {
+  return routeToKey(a) === routeToKey(b);
+}
+
 export function routeToPath(route: RouteState): string {
   switch (route.view) {
     case 'home':
