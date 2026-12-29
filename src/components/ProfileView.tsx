@@ -112,6 +112,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         setCollections([]);
         setInCollections([]);
         setCollectionsLoaded(false);
+        setCollectionsRequestAccountId(null);
         setPinnedStatuses([]);
         setLoadMoreError(null);
         setTab('posts');

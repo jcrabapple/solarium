@@ -296,6 +296,83 @@ describe('NotificationsView domain-scoped loaders', () => {
     expect(markNotificationsRead).toHaveBeenCalledTimes(3);
   });
 
+  it('lazily loads follow requests when a follow_request notification is present and never shows Accept/Reject for already-accepted requests', async () => {
+    const user = userEvent.setup();
+    const requester = makeAccount('acc-3', 'requester', 'Requestor');
+
+    const followRequestGrouped: GroupedNotificationsResults = {
+      accounts: [requester],
+      statuses: [],
+      notification_groups: [
+        {
+          group_key: 'follow_request:grp-1',
+          notifications_count: 1,
+          type: 'follow_request',
+          most_recent_notification_id: 'nf-1',
+          page_min_id: 'nf-1',
+          page_max_id: 'nf-1',
+          latest_page_notification_at: '2026-12-01T12:00:00Z',
+          sample_account_ids: [requester.id],
+          status_id: null,
+        },
+      ],
+    };
+
+    let liveFollowRequests: Account[] = [requester];
+    const authorizeFollowRequest = vi.fn().mockResolvedValue(undefined);
+    const rejectFollowRequest = vi.fn().mockResolvedValue(undefined);
+    const getGroupedNotifications = vi.fn().mockResolvedValue(followRequestGrouped);
+    const getNotificationRequests = vi.fn().mockResolvedValue([]);
+    const getFollowRequests = vi
+      .fn()
+      .mockImplementation(async () => ({ items: liveFollowRequests, nextMaxId: null }));
+    const client = {
+      isAuthenticated: true,
+      getGroupedNotifications,
+      getNotificationRequests,
+      getFollowRequests,
+      authorizeFollowRequest,
+      rejectFollowRequest,
+    } as unknown as IMastodonClient;
+
+    setupApp(client);
+
+    const { unmount } = render(<NotificationsView />);
+    expect(await screen.findByText(/requested to follow you/i)).toBeInTheDocument();
+
+    // A follow_request notification triggers only the follow-requests lookup; the
+    // filtered-notification requests endpoint stays deferred on the normal tab.
+    await waitFor(() => {
+      expect(getFollowRequests).toHaveBeenCalledTimes(1);
+      expect(getFollowRequests).toHaveBeenCalledWith({ limit: 40 });
+    });
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+
+    const acceptBtn = await screen.findByRole('button', { name: /^Accept$/i });
+    expect(screen.getByRole('button', { name: /^Reject$/i })).toBeInTheDocument();
+
+    await user.click(acceptBtn);
+    await waitFor(() => {
+      expect(authorizeFollowRequest).toHaveBeenCalledWith(requester.id);
+    });
+    expect(screen.queryByRole('button', { name: /^Accept$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).toBeNull();
+
+    // Revisit after the request was accepted elsewhere: the follow_request
+    // notification remains, but the live request list no longer includes them,
+    // so stale Accept/Reject buttons must not come back.
+    liveFollowRequests = [];
+    unmount();
+    render(<NotificationsView />);
+    expect(await screen.findByText(/requested to follow you/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getFollowRequests).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByRole('button', { name: /^Accept$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).toBeNull();
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+  });
+
   it('isolates feed errors from requests and policy tabs and retries only the failed loader', async () => {
     const user = userEvent.setup();
     const follower = makeAccount('acc-2', 'samira', 'Samira Osei');

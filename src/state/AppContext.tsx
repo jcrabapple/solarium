@@ -1188,13 +1188,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           accId = acc.id;
         }
-        const [followingList, followersList] = await Promise.all([
-          client.getFollowing(accId, 80).catch(() => []),
-          client.getFollowers(accId, 80).catch(() => []),
+        const [followingResult, followersResult] = await Promise.allSettled([
+          client.getFollowing(accId, 80),
+          client.getFollowers(accId, 80),
         ]);
         if (sessionGenRef.current !== sessionGen) {
           return [] as MentionCandidate[];
         }
+        // If both directory requests failed, do not poison the cache with an empty result.
+        if (followingResult.status === 'rejected' && followersResult.status === 'rejected') {
+          return [] as MentionCandidate[];
+        }
+        const followingList = followingResult.status === 'fulfilled' ? followingResult.value : [];
+        const followersList = followersResult.status === 'fulfilled' ? followersResult.value : [];
         const byId = new Map<string, MentionCandidate>();
         for (const a of followingList) {
           if (a.id === accId) continue;
@@ -1279,9 +1285,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const req = client
           .getConversations({ limit: 25 })
           .then((convs) => {
-            if (conversationsInFlightRef.current?.promise === req) {
-              conversationsInFlightRef.current = null;
-            }
+            // If consumePrefetchedConversations() already took this in-flight request,
+            // do not re-cache the result behind the consumer's back.
+            if (conversationsInFlightRef.current?.promise !== req) return convs;
+            conversationsInFlightRef.current = null;
             if (sessionGenRef.current !== sessionGen) return convs;
             prefetchedConversationsRef.current = { sessionKey, page: convs };
             setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);

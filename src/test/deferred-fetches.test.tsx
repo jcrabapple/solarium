@@ -685,6 +685,202 @@ describe('Deferred startup and hidden-tab fetches regression suite', () => {
     expect(getColsMock.mock.calls.filter((c) => c[0] === 'target-1').length).toBe(target1CallsBeforeReturn);
   });
 
+  it('does not re-cache an in-flight conversations fetch after MessagesView consumes it', async () => {
+    const alice = makeAccount('acc-2', 'alice', 'Alice');
+    const conv1: Conversation = {
+      id: 'conv-1',
+      unread: false,
+      accounts: [alice],
+      last_status: makeStatus('dm-1', alice, '<p>First conversation</p>'),
+    };
+    const conv2: Conversation = {
+      id: 'conv-2',
+      unread: false,
+      accounts: [alice],
+      last_status: makeStatus('dm-2', alice, '<p>Fresh conversation</p>'),
+    };
+    const deferredConvs = createDeferred<{ items: Conversation[]; nextMaxId: string | null }>();
+    let call = 0;
+
+    const measured = createMeasuredClient({
+      overrides: {
+        getConversations: () => {
+          call += 1;
+          if (call === 1) return deferredConvs.promise;
+          return Promise.resolve({ items: [conv2], nextMaxId: null });
+        },
+      },
+    });
+    mockClientFactory.create = () => measured.client;
+    seedAuthSession();
+
+    const scheduledIdleCallbacks: Array<() => void> = [];
+    const origRIC = (window as Window & { requestIdleCallback?: unknown }).requestIdleCallback;
+    const origCIC = (window as Window & { cancelIdleCallback?: unknown }).cancelIdleCallback;
+    (window as Window & { requestIdleCallback?: (cb: IdleRequestCallback) => number }).requestIdleCallback = (
+      cb: IdleRequestCallback,
+    ) => {
+      scheduledIdleCallbacks.push(() => cb({ didTimeout: false, timeRemaining: () => 50 }));
+      return scheduledIdleCallbacks.length;
+    };
+    (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback = vi.fn();
+
+    try {
+      const Harness: React.FC = () => {
+        const [showMessages, setShowMessages] = useState(false);
+        return (
+          <div>
+            <button type="button" onClick={() => setShowMessages((v) => !v)}>
+              {showMessages ? 'Close Messages' : 'Open Messages'}
+            </button>
+            {showMessages && <MessagesView />}
+          </div>
+        );
+      };
+
+      const user = userEvent.setup();
+      render(
+        <AppProvider>
+          <Harness />
+        </AppProvider>,
+      );
+
+      await waitFor(() => {
+        expect(measured.counts.getInstance).toBe(1);
+      });
+
+      // Trigger the idle prefetch; it stays in flight.
+      await act(async () => {
+        scheduledIdleCallbacks[scheduledIdleCallbacks.length - 1]();
+      });
+      expect(measured.counts.getConversations).toBe(1);
+
+      // Open MessagesView while the prefetch is in flight -> consumes it.
+      await user.click(screen.getByRole('button', { name: 'Open Messages' }));
+      await act(async () => {
+        deferredConvs.resolve({ items: [conv1], nextMaxId: null });
+      });
+      expect(await screen.findByText('First conversation')).toBeInTheDocument();
+
+      // Close and reopen: the consumed in-flight response must not have been re-cached,
+      // so reopening fetches fresh data instead of replaying the stale prefetched page.
+      await user.click(screen.getByRole('button', { name: 'Close Messages' }));
+      await user.click(screen.getByRole('button', { name: 'Open Messages' }));
+      expect(await screen.findByText('Fresh conversation')).toBeInTheDocument();
+      expect(measured.counts.getConversations).toBe(2);
+    } finally {
+      (window as Window & { requestIdleCallback?: unknown }).requestIdleCallback = origRIC;
+      (window as Window & { cancelIdleCallback?: unknown }).cancelIdleCallback = origCIC;
+    }
+  });
+
+  it('does not poison the mention directory cache when both following and followers requests fail', async () => {
+    const elena = makeAccount('f-1', 'elena', 'Elena Vance');
+    let failing = true;
+    const measured = createMeasuredClient({
+      overrides: {
+        getFollowing: async () => {
+          if (failing) throw new Error('following unavailable');
+          return [elena];
+        },
+        getFollowers: async () => {
+          if (failing) throw new Error('followers unavailable');
+          return [];
+        },
+      },
+    });
+    mockClientFactory.create = () => measured.client;
+    seedAuthSession();
+
+    const Probe: React.FC = () => {
+      const { mentionDirectory, ensureMentionDirectory } = useApp();
+      return (
+        <div>
+          <span data-testid="dir-count">{mentionDirectory.length}</span>
+          <button type="button" onClick={() => void ensureMentionDirectory()}>
+            Warm Directory
+          </button>
+        </div>
+      );
+    };
+
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <Probe />
+      </AppProvider>,
+    );
+
+    await waitFor(() => {
+      expect(measured.counts.verifyCredentials).toBe(1);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Warm Directory' }));
+    await waitFor(() => {
+      expect(measured.counts.getFollowing).toBe(1);
+      expect(measured.counts.getFollowers).toBe(1);
+    });
+    expect(screen.getByTestId('dir-count')).toHaveTextContent('0');
+
+    // Let both rejected promises settle and clear the in-flight entry.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Warm Directory' }));
+    await waitFor(() => {
+      expect(measured.counts.getFollowing).toBe(2);
+      expect(measured.counts.getFollowers).toBe(2);
+      expect(screen.getByTestId('dir-count')).toHaveTextContent('2');
+    });
+  });
+
+  it('ProfileView profile retry resets Featured collections state so collections can load again', async () => {
+    const col: Collection = {
+      id: 'col-1',
+      name: 'Indie Web',
+      description: 'Great sites',
+      account_id: 'target-1',
+      discoverable: true,
+      item_count: 5,
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    let failProfile = true;
+    const measured = createMeasuredClient({
+      overrides: {
+        getAccount: async (id: unknown) => {
+          if (failProfile) {
+            failProfile = false;
+            throw new Error('Profile temporarily unavailable');
+          }
+          return makeAccount(String(id), 'user_target-1', 'User target-1');
+        },
+        getCollections: async () => [col],
+        getInCollections: async () => [],
+      },
+    });
+    mockClientFactory.create = () => measured.client;
+    seedAuthSession();
+
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <ProfileView accountId="target-1" />
+      </AppProvider>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Profile temporarily unavailable');
+    await user.click(screen.getByRole('button', { name: /Retry/i }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'User target-1' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Featured' }));
+    expect(await screen.findByText('Indie Web')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Featured (1)' })).toBeInTheDocument();
+  });
+
   it('measures request counts and serialized response bytes for startup and view mounts', async () => {
     const following = Array.from({ length: 40 }, (_, i) => makeAccount(`flw-${i}`, `following_${i}`));
     const followers = Array.from({ length: 40 }, (_, i) => makeAccount(`fwr-${i}`, `follower_${i}`));

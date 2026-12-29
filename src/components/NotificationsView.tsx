@@ -75,11 +75,11 @@ export const NotificationsView: React.FC = () => {
   const [tab, setTab] = useState<NotifTab>(initialTab);
   const [requestsRequested, setRequestsRequested] = useState(initialTab === 'requests');
   const [requestsLoaded, setRequestsLoaded] = useState(false);
+  const [followRequestsLoaded, setFollowRequestsLoaded] = useState(false);
   const [policyRequested, setPolicyRequested] = useState(false);
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
   const [followRequests, setFollowRequests] = useState<Account[]>([]);
-  const [resolvedFollowRequestIds, setResolvedFollowRequestIds] = useState<Set<string>>(() => new Set());
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -122,11 +122,9 @@ export const NotificationsView: React.FC = () => {
   const requestsState = useAsyncViewState(
     async () => {
       if (!client?.isAuthenticated) throw new Error('Not authenticated');
-      const [reqs, fReqs] = await Promise.all([
-        capabilities.notificationRequests ? client.getNotificationRequests() : Promise.resolve([]),
-        client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
-      ]);
-      return { reqs, fReqs };
+      return capabilities.notificationRequests
+        ? client.getNotificationRequests()
+        : Promise.resolve<NotificationRequest[]>([]);
     },
     [client, capabilities.notificationRequests],
     {
@@ -135,10 +133,32 @@ export const NotificationsView: React.FC = () => {
       onStart: () => {
         setRequestsLoaded(false);
       },
-      onSuccess: ({ reqs, fReqs }) => {
+      onSuccess: (reqs) => {
         setRequests(reqs);
-        setFollowRequests(fReqs.items);
         setRequestsLoaded(true);
+      },
+    },
+  );
+
+  const hasFollowRequestGroup = Boolean(
+    grouped?.notification_groups.some((grp) => grp.type === 'follow_request'),
+  );
+
+  const followRequestsState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) throw new Error('Not authenticated');
+      return client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null }));
+    },
+    [client],
+    {
+      enabled: Boolean(client?.isAuthenticated && (requestsRequested || hasFollowRequestGroup)),
+      fallbackError: 'Failed to load follow requests',
+      onStart: () => {
+        setFollowRequestsLoaded(false);
+      },
+      onSuccess: ({ items }) => {
+        setFollowRequests(items);
+        setFollowRequestsLoaded(true);
       },
     },
   );
@@ -159,7 +179,18 @@ export const NotificationsView: React.FC = () => {
   );
 
   const activeLoader =
-    tab === 'requests' ? requestsState : tab === 'policy' ? policyState : feedState;
+    tab === 'requests'
+      ? {
+          loading: requestsState.loading || followRequestsState.loading,
+          error: requestsState.error ?? followRequestsState.error,
+          retry: () => {
+            if (requestsState.error) requestsState.retry();
+            if (followRequestsState.error) followRequestsState.retry();
+          },
+        }
+      : tab === 'policy'
+        ? policyState
+        : feedState;
   const loading = activeLoader.loading;
 
   const loadOlder = async () => {
@@ -232,11 +263,6 @@ export const NotificationsView: React.FC = () => {
       try {
         await client.authorizeFollowRequest(acc.id);
         setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-        setResolvedFollowRequestIds((prev) => {
-          const next = new Set(prev);
-          next.add(acc.id);
-          return next;
-        });
         announce(`Accepted follow request from @${acc.username}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not accept follow request');
@@ -250,11 +276,6 @@ export const NotificationsView: React.FC = () => {
       try {
         await client.rejectFollowRequest(acc.id);
         setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-        setResolvedFollowRequestIds((prev) => {
-          const next = new Set(prev);
-          next.add(acc.id);
-          return next;
-        });
         announce(`Declined follow request from @${acc.username}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not reject follow request');
@@ -317,7 +338,7 @@ export const NotificationsView: React.FC = () => {
     ['all', 'All'],
     ['mentions', 'Mentions'],
     ['quotes', 'Quotes'],
-    ['requests', requestsLoaded ? `Requests (${totalRequestCount})` : 'Requests'],
+    ['requests', requestsLoaded && followRequestsLoaded ? `Requests (${totalRequestCount})` : 'Requests'],
     ['policy', 'Filter Policy'],
   ];
 
@@ -661,9 +682,8 @@ export const NotificationsView: React.FC = () => {
                     </div>
                     {grp.type === 'follow_request' &&
                       firstActor &&
-                      (requestsLoaded
-                        ? followRequests.some((r) => r.id === firstActor.id)
-                        : !resolvedFollowRequestIds.has(firstActor.id)) && (
+                      followRequestsLoaded &&
+                      followRequests.some((r) => r.id === firstActor.id) && (
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                           <button
                             type="button"
