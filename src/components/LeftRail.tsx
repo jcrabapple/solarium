@@ -79,9 +79,21 @@ export const LeftRail: React.FC = () => {
   useDialogFocusTrap(isDrawerDialogActive, railRef);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const restoreSwitcherFocusRef = useRef(false);
   const [lensOpen, setLensOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [spacesOpenOverride, setSpacesOpenOverride] = useState<boolean | null>(null);
+
+  // Restore focus to the switcher toggle after the session switch/close has committed,
+  // so the toggle is not unmounted out from under the focused element.
+  useEffect(() => {
+    if (switcherOpen || !restoreSwitcherFocusRef.current) return;
+    restoreSwitcherFocusRef.current = false;
+    const toggle = switcherToggleRef.current;
+    if (toggle && toggle.isConnected) {
+      toggle.focus();
+    }
+  }, [switcherOpen, activeSession?.id]);
 
   useEffect(() => {
     const onOpenTimelineLens = () => {
@@ -547,8 +559,8 @@ export const LeftRail: React.FC = () => {
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation();
+                restoreSwitcherFocusRef.current = true;
                 setSwitcherOpen(false);
-                switcherToggleRef.current?.focus();
               }
             }}
           >
@@ -575,8 +587,8 @@ export const LeftRail: React.FC = () => {
                       if (!isActive) {
                         switchSession(s.id);
                       }
+                      restoreSwitcherFocusRef.current = true;
                       setSwitcherOpen(false);
-                      switcherToggleRef.current?.focus();
                     }}
                   >
                     {avatarSrc ? (
@@ -640,6 +652,7 @@ export const LeftRail: React.FC = () => {
                       });
                       if (!confirmed) return;
                       removeSession(s.id);
+                      restoreSwitcherFocusRef.current = true;
                       setSwitcherOpen(false);
                     }}
                   >

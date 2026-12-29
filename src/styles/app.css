@@ -787,7 +787,7 @@ button {
 
 .account-switcher-signout:hover,
 .account-switcher-signout:focus-visible {
-  color: var(--danger);
+  color: var(--danger-color);
 }
 
 .account-switcher-add {

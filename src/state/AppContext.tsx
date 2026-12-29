@@ -130,6 +130,15 @@ export function resolveRouteForSessionSwitch(
   if (targetMode === 'public' && AUTH_ONLY_VIEWS.has(currentRoute.view)) {
     return { view: 'local' };
   }
+  if (
+    targetMode === 'public' &&
+    currentRoute.view === 'settings' &&
+    (currentRoute.tab === 'account' ||
+      currentRoute.tab === 'filters' ||
+      currentRoute.tab === 'moderation')
+  ) {
+    return { view: 'settings', tab: 'preferences' };
+  }
   return currentRoute;
 }
 

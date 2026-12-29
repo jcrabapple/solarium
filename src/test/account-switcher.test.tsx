@@ -1,4 +1,6 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -184,6 +186,36 @@ describe('resolveRouteForSessionSwitch', () => {
     for (const route of fallbackRoutes) {
       expect(resolveRouteForSessionSwitch(route, 'public')).toEqual({ view: 'local' });
     }
+  });
+
+  it('normalizes authenticated-only settings tabs to preferences when switching to a public session', () => {
+    for (const tab of ['account', 'filters', 'moderation'] as const) {
+      expect(resolveRouteForSessionSwitch({ view: 'settings', tab }, 'public')).toEqual({
+        view: 'settings',
+        tab: 'preferences',
+      });
+      expect(resolveRouteForSessionSwitch({ view: 'settings', tab }, 'oauth')).toEqual({
+        view: 'settings',
+        tab,
+      });
+    }
+    expect(resolveRouteForSessionSwitch({ view: 'settings', tab: 'preferences' }, 'public')).toEqual({
+      view: 'settings',
+      tab: 'preferences',
+    });
+    expect(resolveRouteForSessionSwitch({ view: 'settings', tab: 'about' }, 'public')).toEqual({
+      view: 'settings',
+      tab: 'about',
+    });
+    expect(resolveRouteForSessionSwitch({ view: 'settings' }, 'public')).toEqual({
+      view: 'settings',
+    });
+  });
+
+  it('uses the defined danger color token for the account switcher sign-out control', () => {
+    const appCss = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    expect(appCss).toMatch(/\.account-switcher-signout:hover,[\s\S]*?color:\s*var\(--danger-color\);/);
+    expect(appCss).not.toMatch(/var\(--danger\)/);
   });
 });
 
@@ -452,5 +484,15 @@ describe('Account switcher UI, sign-out confirmation, and route preservation', (
     });
     expect(ctxRef!.activeSession?.id).toBe(sessionA.id);
     expect(ctxRef!.route).toEqual({ view: 'explore' });
+
+    // Switching from an authenticated-only settings tab to public normalizes to preferences
+    act(() => {
+      ctxRef!.navigate({ view: 'settings', tab: 'account' });
+    });
+    act(() => {
+      ctxRef!.switchSession(publicSession.id);
+    });
+    expect(ctxRef!.activeSession?.id).toBe(publicSession.id);
+    expect(ctxRef!.route).toEqual({ view: 'settings', tab: 'preferences' });
   });
 });
