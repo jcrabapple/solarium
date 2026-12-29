@@ -26,7 +26,6 @@ import {
   formatRelativeTime,
   htmlToPlainText,
   safeExternalUrl,
-  safeHostname,
 } from '../utils/html';
 import { routeToTitle } from '../utils/routing';
 import {
@@ -37,6 +36,7 @@ import {
   type ThreadNode,
 } from '../utils/thread';
 import { CompactComposer, type CompactComposerHandle } from './CompactComposer';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
@@ -1083,43 +1083,9 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
                         />
                       )}
                       <QuoteCard quote={post.quote} />
-                      {post.card &&
-                        !post.quote &&
-                        post.media_attachments.length === 0 &&
-                        (() => {
-                          const card = post.card;
-                          const safeCardUrl = safeExternalUrl(card.url);
-                          const cardContent = (
-                            <>
-                              {card.image && (
-                                <img
-                                  src={card.image}
-                                  alt=""
-                                  className="preview-card-img"
-                                  loading="lazy"
-                                />
-                              )}
-                              <div className="preview-card-body">
-                                <div className="preview-card-provider">
-                                  {card.provider_name || safeHostname(card.url)}
-                                </div>
-                                <div className="preview-card-title">{card.title}</div>
-                              </div>
-                            </>
-                          );
-                          return safeCardUrl ? (
-                            <a
-                              href={safeCardUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="preview-card"
-                            >
-                              {cardContent}
-                            </a>
-                          ) : (
-                            <div className="preview-card">{cardContent}</div>
-                          );
-                        })()}
+                      {post.card && !post.quote && post.media_attachments.length === 0 && (
+                        <LinkPreviewCard card={post.card} compact={variant === 'inspector'} />
+                      )}
                     </>
                   )}
                 </section>
