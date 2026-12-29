@@ -639,7 +639,7 @@ export const RightRail: React.FC = () => {
                 ref={quickComposerRef}
                 inputId="quick-compose-input"
                 ariaLabel="Write a quick post"
-                placeholder="Share something thoughtful… (@ to mention, : for emoji)"
+                placeholder="Share something thoughtful… (@ to mention, # for tags, : for emoji)"
                 submitLabel="Publish"
                 submittingLabel="Posting…"
                 surface="quick"

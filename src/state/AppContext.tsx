@@ -32,6 +32,10 @@ import {
   type DraftMediaItem,
   type DraftRecord,
 } from '../utils/drafts';
+import {
+  buildHashtagDirectory,
+  type HashtagCandidate,
+} from '../utils/hashtagAutocomplete';
 import type {
   Account,
   AuthSession,
@@ -46,6 +50,7 @@ import type {
   PaginatedResult,
   QuoteApprovalPolicy,
   Status,
+  Tag,
   UserAccountPreferences,
   Visibility,
 } from '../api/types';
@@ -315,6 +320,7 @@ export interface AppDirectoryContextValue {
   collections: Collection[];
   customEmojis: CustomEmoji[];
   mentionDirectory: MentionCandidate[];
+  tagDirectory: HashtagCandidate[];
   followingAccountIds: ReadonlySet<string>;
 }
 
@@ -342,6 +348,7 @@ export interface AppCoreContextValue {
   collections: Collection[];
   customEmojis: CustomEmoji[];
   mentionDirectory: MentionCandidate[];
+  tagDirectory: HashtagCandidate[];
   prefs: UserPreferences;
   hasServerPrefOverride: boolean;
   route: RouteState;
@@ -379,6 +386,7 @@ export interface AppActionsContextValue {
     | PaginatedResult<Conversation>
     | Promise<PaginatedResult<Conversation>>
     | null;
+  ensureTagDirectory: () => Promise<HashtagCandidate[]>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
@@ -558,6 +566,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [collections, setCollections] = useState<Collection[]>([]);
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>([]);
   const [mentionDirectory, setMentionDirectory] = useState<MentionCandidate[]>([]);
+  const [tagDirectory, setTagDirectory] = useState<HashtagCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [timelineVersion, setTimelineVersion] = useState(0);
@@ -583,6 +592,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const idleConversationsCancelRef = useRef<(() => void) | null>(null);
   const customEmojiCacheRef = useRef<Map<string, CustomEmoji[]>>(new Map());
   const customEmojiInFlightRef = useRef<Map<string, Promise<CustomEmoji[]>>>(new Map());
+  const tagDirectoryCacheRef = useRef<Map<string, HashtagCandidate[]>>(new Map());
+  const tagDirectoryInFlightRef = useRef<Map<string, Promise<HashtagCandidate[]>>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
@@ -1068,6 +1079,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCollections([]);
       setCustomEmojis([]);
       setMentionDirectory([]);
+      setTagDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
       recentNotifActorsRef.current = null;
@@ -1278,85 +1290,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return cached;
     }
     const existing = mentionDirectoryInFlightRef.current.get(key);
+  const ensureTagDirectory = useCallback(async (): Promise<HashtagCandidate[]> => {
+    if (!client || !sessionKey) {
+      return [];
+    }
+    const key = sessionKey;
+    const cached = tagDirectoryCacheRef.current.get(key);
+    if (cached) {
+      setTagDirectory(cached);
+      return cached;
+    }
+    const existing = tagDirectoryInFlightRef.current.get(key);
     if (existing) {
       return existing;
     }
     const sessionGen = sessionGenRef.current;
     const req = (async () => {
       try {
-        let accId = currentAccountRef.current?.id ?? activeSessionRef.current?.account?.id ?? null;
-        if (!accId) {
-          const acc = await client.verifyCredentials().catch(() => null);
-          if (sessionGenRef.current !== sessionGen || !acc) {
-            return [] as MentionCandidate[];
-          }
-          accId = acc.id;
-        }
-        const [followingResult, followersResult] = await Promise.allSettled([
-          client.getFollowing(accId, 80),
-          client.getFollowers(accId, 80),
+        const [followedResult, trendingResult] = await Promise.allSettled([
+          client.isAuthenticated
+            ? client.getFollowedTags()
+            : Promise.resolve([] as Tag[]),
+          client.getTrendingTags(),
         ]);
         if (sessionGenRef.current !== sessionGen) {
-          return [] as MentionCandidate[];
+          return [] as HashtagCandidate[];
         }
-        // If both directory requests failed, do not poison the cache with an empty result.
-        if (followingResult.status === 'rejected' && followersResult.status === 'rejected') {
-          return [] as MentionCandidate[];
+        const followed =
+          followedResult.status === 'fulfilled' ? followedResult.value : ([] as Tag[]);
+        const trending =
+          trendingResult.status === 'fulfilled' ? trendingResult.value : ([] as Tag[]);
+        const merged = buildHashtagDirectory(followed, trending);
+        // Only cache a real result: an empty/failed directory must stay retryable.
+        if (merged.length > 0) {
+          tagDirectoryCacheRef.current.set(key, merged);
         }
-        const followingList = followingResult.status === 'fulfilled' ? followingResult.value : [];
-        const followersList = followersResult.status === 'fulfilled' ? followersResult.value : [];
-        const byId = new Map<string, MentionCandidate>();
-        for (const a of followingList) {
-          if (a.id === accId) continue;
-          byId.set(a.id, { account: a, following: true, followedBy: false });
-        }
-        for (const a of followersList) {
-          if (a.id === accId) continue;
-          const prev = byId.get(a.id);
-          if (prev) prev.followedBy = true;
-          else byId.set(a.id, { account: a, following: false, followedBy: true });
-        }
-        const notifActors =
-          recentNotifActorsRef.current?.sessionKey === key
-            ? recentNotifActorsRef.current.accounts
-            : [];
-        for (const a of notifActors) {
-          if (a.id === accId || byId.has(a.id)) continue;
-          byId.set(a.id, { account: a, following: false, followedBy: false });
-        }
-        const result = Array.from(byId.values());
-        mentionDirectoryCacheRef.current.set(key, result);
-        setMentionDirectory(result);
-        return result;
+        setTagDirectory(merged);
+        return merged;
       } catch {
-        return [] as MentionCandidate[];
+        return [] as HashtagCandidate[];
       } finally {
-        mentionDirectoryInFlightRef.current.delete(key);
+        tagDirectoryInFlightRef.current.delete(key);
       }
     })();
-    mentionDirectoryInFlightRef.current.set(key, req);
+
+    tagDirectoryInFlightRef.current.set(key, req);
     return req;
   }, [client, sessionKey]);
-
-  const consumePrefetchedConversations = useCallback(():
-    | PaginatedResult<Conversation>
-    | Promise<PaginatedResult<Conversation>>
-    | null => {
-    idleConversationsCancelRef.current?.();
-    idleConversationsCancelRef.current = null;
-    if (!sessionKey) return null;
-    if (prefetchedConversationsRef.current?.sessionKey === sessionKey) {
-      const { page } = prefetchedConversationsRef.current;
-      prefetchedConversationsRef.current = null;
-      return page;
-    }
-    if (conversationsInFlightRef.current?.sessionKey === sessionKey) {
-      const { promise } = conversationsInFlightRef.current;
-      conversationsInFlightRef.current = null;
-      return promise;
-    }
-    return null;
-  }, [sessionKey]);
 
   useEffect(() => {
     setServerPreferences(null);
@@ -1372,6 +1352,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     idleConversationsCancelRef.current = null;
     setCustomEmojis(
       sessionInstance ? (customEmojiCacheRef.current.get(sessionInstance) ?? []) : [],
+    );
+    setTagDirectory(
+      sessionKey ? (tagDirectoryCacheRef.current.get(sessionKey) ?? []) : [],
     );
     void refreshSidebarData();
 
@@ -1655,6 +1638,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      tagDirectoryCacheRef.current.delete(sessionId);
+      tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
       mentionDirectoryCacheRef.current.delete(sessionId);
@@ -2076,6 +2061,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+
       authError,
     }),
     [
@@ -2097,9 +2083,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       collections,
       customEmojis,
       mentionDirectory,
+      tagDirectory,
       followingAccountIds,
     }),
-    [lists, collections, customEmojis, mentionDirectory, followingAccountIds],
+    [lists, collections, customEmojis, mentionDirectory, tagDirectory, followingAccountIds],
   );
 
   const prefsValue = useMemo<AppPrefsContextValue>(
@@ -2146,6 +2133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ensureCustomEmojis,
       ensureMentionDirectory,
       consumePrefetchedConversations,
+      ensureTagDirectory,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -2196,6 +2184,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ensureCustomEmojis,
       ensureMentionDirectory,
       consumePrefetchedConversations,
+      ensureTagDirectory,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -2333,6 +2322,7 @@ export function useAppCore(): AppCoreContextValue {
       collections: directory.collections,
       customEmojis: directory.customEmojis,
       mentionDirectory: directory.mentionDirectory,
+      tagDirectory: directory.tagDirectory,
       ...prefsCtx,
       ...navigation,
     }),
@@ -2389,6 +2379,7 @@ export function useApp(): AppContextValue {
       collections: directory.collections,
       customEmojis: directory.customEmojis,
       mentionDirectory: directory.mentionDirectory,
+      tagDirectory: directory.tagDirectory,
       ...prefsCtx,
       ...navigation,
       ...actions,

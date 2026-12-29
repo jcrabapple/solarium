@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '../api/client';
-import type { Account } from '../api/types';
+import type { Account, Tag } from '../api/types';
 import { useAppActions, useAppCore, type MentionCandidate } from '../state/AppContext';
 import {
   findActiveEmoji,
@@ -9,10 +9,24 @@ import {
   rankEmojiCandidates,
   type EmojiSuggestion,
 } from '../utils/emojiAutocomplete';
+import {
+  findActiveHashtag,
+  formatHashtagUsage,
+  mergeHashtagCandidates,
+  rankHashtagCandidates,
+  resolveHashtagInsertionName,
+  type HashtagCandidate,
+} from '../utils/hashtagAutocomplete';
 import type { StandardEmoji } from '../utils/standardEmojis';
 import { AccountName } from './RichText';
 
 export { findActiveEmoji, rankEmojiCandidates, type ActiveEmojiQuery, type EmojiSuggestion } from '../utils/emojiAutocomplete';
+export {
+  findActiveHashtag,
+  rankHashtagCandidates,
+  type ActiveHashtag,
+  type HashtagCandidate,
+} from '../utils/hashtagAutocomplete';
 
 export interface ActiveMention {
   start: number;
@@ -95,10 +109,11 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   onChange,
   ariaLabel,
 }) => {
-  const { client, mentionDirectory, customEmojis = [] } = useAppCore();
+  const { client, mentionDirectory, customEmojis = [], tagDirectory = [] } = useAppCore();
   const actions = useAppActions();
   const ensureCustomEmojis = actions?.ensureCustomEmojis;
   const ensureMentionDirectory = actions?.ensureMentionDirectory;
+  const ensureTagDirectory = actions?.ensureTagDirectory;
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
   const listboxId = useId();
@@ -106,6 +121,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const [caret, setCaret] = useState(value.length);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [remoteMatches, setRemoteMatches] = useState<Account[]>([]);
+  const [remoteHashtagMatches, setRemoteHashtagMatches] = useState<Tag[]>([]);
   const [standardEmojis, setStandardEmojis] = useState<readonly StandardEmoji[]>(
     () => getCachedStandardEmojis() ?? [],
   );
@@ -115,6 +131,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   // In-memory per-session search cache so backspacing or repeated lookups are instant
   const searchCacheRef = useRef<Map<string, Account[]>>(new Map());
   const latestQueryRef = useRef<string>('');
+  const hashtagSearchCacheRef = useRef<Map<string, Tag[]>>(new Map());
+  const latestHashtagQueryRef = useRef<string>('');
   const pendingCaretRef = useRef<number | null>(null);
   const ensuredCustomEmojisForClientRef = useRef<object | null>(null);
   const ensuredMentionDirectoryForClientRef = useRef<object | null>(null);
@@ -129,6 +147,12 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
       void ensureMentionDirectory();
     }
   };
+  const ensuredTagDirectoryForClientRef = useRef<object | null>(null);
+  const attemptedTagDirectoryRef = useRef<{ client: object; tokenStart: number } | null>(null);
+
+  useEffect(() => {
+    hashtagSearchCacheRef.current.clear();
+  }, [client]);
 
   useLayoutEffect(() => {
     if (pendingCaretRef.current === null) return;
@@ -167,6 +191,44 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
       void ensureMentionDirectory();
     }
   }, [activeMention, client, elRef, ensureMentionDirectory]);
+
+  const activeHashtag = useMemo(() => {
+    if (activeMention || activeEmoji) return null;
+    const found = findActiveHashtag(value, caret);
+    if (!found) return null;
+    if (dismissedAt === found.start) return null;
+    return found;
+  }, [activeMention, activeEmoji, value, caret, dismissedAt]);
+
+  // Lazily load followed + trending hashtag directory on the first '#' trigger per session
+  useEffect(() => {
+    if (!activeHashtag) {
+      attemptedTagDirectoryRef.current = null;
+      return;
+    }
+    if (!client || !ensureTagDirectory) return;
+    if (ensuredTagDirectoryForClientRef.current === client) return;
+    const attempted = attemptedTagDirectoryRef.current;
+    if (
+      attempted &&
+      attempted.client === client &&
+      attempted.tokenStart === activeHashtag.start
+    ) {
+      return;
+    }
+    attemptedTagDirectoryRef.current = { client, tokenStart: activeHashtag.start };
+    void ensureTagDirectory()
+      .then((result) => {
+        // Only remember success for the session; an empty/failed directory stays retryable
+        // on the next hashtag token.
+        if (result.length > 0) {
+          ensuredTagDirectoryForClientRef.current = client;
+        }
+      })
+      .catch(() => {
+        // Leave ensured unset so a later token can retry.
+      });
+  }, [activeHashtag, client, ensureTagDirectory]);
 
   // Lazily load standard Unicode emojis and server custom emojis only when the user types `:shortcode`
   useEffect(() => {
@@ -250,6 +312,57 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     };
   }, [activeMention?.query, client]);
 
+  // Debounced live Mastodon /api/v2/search?type=hashtags for 1+ chars
+  useEffect(() => {
+    if (!activeHashtag || !client) {
+      setRemoteHashtagMatches([]);
+      return;
+    }
+    const q = activeHashtag.query.trim().toLowerCase();
+    if (q.length < 1) {
+      setRemoteHashtagMatches([]);
+      return;
+    }
+
+    const cached = hashtagSearchCacheRef.current.get(q);
+    if (cached) {
+      setRemoteHashtagMatches(cached);
+      return;
+    }
+
+    // Drop results from the previous query immediately so stale tags never display
+    // while debouncing or if the new search fails.
+    setRemoteHashtagMatches([]);
+
+    latestHashtagQueryRef.current = q;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await client.search(q, {
+            type: 'hashtags',
+            limit: 6,
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted || latestHashtagQueryRef.current !== q) return;
+          const result = res?.hashtags ?? [];
+          hashtagSearchCacheRef.current.set(q, result);
+          setRemoteHashtagMatches(result);
+        } catch (err) {
+          if (controller.signal.aborted || isAbortError(err)) return;
+          if (latestHashtagQueryRef.current === q) {
+            setRemoteHashtagMatches([]);
+          }
+        }
+      })();
+    }, 130);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeHashtag?.query, client]);
+
   const mentionSuggestions = useMemo(() => {
     if (!activeMention) return [];
     const merged = new Map<string, MentionCandidate>();
@@ -270,23 +383,33 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     return rankEmojiCandidates(customEmojis, standardEmojis, activeEmoji.query, activeEmoji.closed);
   }, [activeEmoji, customEmojis, standardEmojis]);
 
-  const activeMode: 'mention' | 'emoji' | null =
+  const hashtagSuggestions = useMemo(() => {
+    if (!activeHashtag) return [];
+    const merged = mergeHashtagCandidates(tagDirectory, remoteHashtagMatches);
+    return rankHashtagCandidates(merged, activeHashtag.query, 7);
+  }, [activeHashtag, tagDirectory, remoteHashtagMatches]);
+
+  const activeMode: 'mention' | 'emoji' | 'hashtag' | null =
     activeMention && mentionSuggestions.length > 0
       ? 'mention'
       : activeEmoji && emojiSuggestions.length > 0
         ? 'emoji'
-        : null;
+        : activeHashtag && hashtagSuggestions.length > 0
+          ? 'hashtag'
+          : null;
 
   const activeCount =
     activeMode === 'mention'
       ? mentionSuggestions.length
       : activeMode === 'emoji'
         ? emojiSuggestions.length
-        : 0;
+        : activeMode === 'hashtag'
+          ? hashtagSuggestions.length
+          : 0;
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [activeMode, activeMention?.query, activeEmoji?.query, activeEmoji?.closed, activeCount]);
+  }, [activeMode, activeMention?.query, activeEmoji?.query, activeEmoji?.closed, activeHashtag?.query, activeCount]);
 
   const insertMentionSuggestion = (candidate: MentionCandidate) => {
     if (!activeMention) return;
@@ -310,12 +433,25 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     setDismissedAt(null);
   };
 
+  const insertHashtagSuggestion = (item: HashtagCandidate) => {
+    if (!activeHashtag) return;
+    const tagName = resolveHashtagInsertionName(item.name, activeHashtag.query);
+    const inserted = `#${tagName} `;
+    const nextValue = value.slice(0, activeHashtag.start) + inserted + value.slice(activeHashtag.end);
+    const nextCaret = activeHashtag.start + inserted.length;
+    pendingCaretRef.current = nextCaret;
+    onChange(nextValue);
+    setCaret(nextCaret);
+    setDismissedAt(null);
+  };
+
   const syncCaret = (el: HTMLTextAreaElement) => {
     const pos = el.selectionStart ?? el.value.length;
     setCaret(pos);
     const foundMention = findActiveMention(el.value, pos);
     const foundEmoji = foundMention ? null : findActiveEmoji(el.value, pos);
-    const foundStart = foundMention?.start ?? foundEmoji?.start ?? null;
+    const foundHashtag = foundMention || foundEmoji ? null : findActiveHashtag(el.value, pos);
+    const foundStart = foundMention?.start ?? foundEmoji?.start ?? foundHashtag?.start ?? null;
     if (foundStart === null || foundStart !== dismissedAt) {
       setDismissedAt(null);
     }
@@ -366,13 +502,23 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     activeMode === 'mention' ? mentionSuggestions[activeIndex] : undefined;
   const activeEmojiSuggestion =
     activeMode === 'emoji' ? emojiSuggestions[activeIndex] : undefined;
+  const activeHashtagSuggestion =
+    activeMode === 'hashtag' ? hashtagSuggestions[activeIndex] : undefined;
   const liveAnnouncement = activeMentionSuggestion
     ? `${mentionSuggestions.length} mention ${mentionSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. ${
         activeMentionSuggestion.account.display_name || activeMentionSuggestion.account.username
       } (@${activeMentionSuggestion.account.acct}), ${activeIndex + 1} of ${mentionSuggestions.length}.`
     : activeEmojiSuggestion
       ? `${emojiSuggestions.length} emoji ${emojiSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. :${activeEmojiSuggestion.shortcode}:, ${activeIndex + 1} of ${emojiSuggestions.length}.`
-      : '';
+      : activeHashtagSuggestion
+        ? `${hashtagSuggestions.length} hashtag ${hashtagSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. #${activeHashtagSuggestion.name}${
+            activeHashtagSuggestion.following
+              ? ', Following'
+              : activeHashtagSuggestion.trending
+                ? ', Trending'
+                : ''
+          }, ${activeIndex + 1} of ${hashtagSuggestions.length}.`
+        : '';
 
   return (
     <div className="mention-field">
@@ -398,6 +544,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           }
         }}
         onKeyDown={(e) => {
+          // Never hijack Enter/Tab/Arrow keys while an IME composition is active.
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (!showMenu) return;
           if (e.key === 'ArrowDown') {
             e.preventDefault();
@@ -415,12 +563,17 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                 e.preventDefault();
                 e.stopPropagation();
                 insertEmojiSuggestion(emojiSuggestions[activeIndex]);
+              } else if (activeMode === 'hashtag' && hashtagSuggestions[activeIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertHashtagSuggestion(hashtagSuggestions[activeIndex]);
               }
             }
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            const tokenStart = activeMention?.start ?? activeEmoji?.start ?? null;
+            const tokenStart =
+              activeMention?.start ?? activeEmoji?.start ?? activeHashtag?.start ?? null;
             if (tokenStart !== null) setDismissedAt(tokenStart);
           }
         }}
@@ -432,7 +585,13 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
           role="listbox"
           className="mention-popover"
           style={popoverStyle}
-          aria-label={activeMode === 'emoji' ? 'Emoji suggestions' : 'Mention suggestions'}
+          aria-label={
+            activeMode === 'emoji'
+              ? 'Emoji suggestions'
+              : activeMode === 'hashtag'
+                ? 'Hashtag suggestions'
+                : 'Mention suggestions'
+          }
         >
           {activeMode === 'mention'
             ? mentionSuggestions.map((cand, idx) => {
@@ -477,40 +636,69 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                   </li>
                 );
               })
-            : emojiSuggestions.map((item, idx) => (
-                <li
-                  key={`${item.kind}:${item.shortcode}`}
-                  id={`${listboxId}-opt-${idx}`}
-                  role="option"
-                  aria-selected={idx === activeIndex}
-                  className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    insertEmojiSuggestion(item);
-                  }}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                >
-                  {item.kind === 'custom' ? (
-                    <img
-                      src={item.url}
-                      alt=""
-                      className="emoji-option-img"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span className="emoji-option-glyph" aria-hidden="true">
-                      {item.emoji}
-                    </span>
-                  )}
-                  <div className="mention-option-meta">
-                    <div className="mention-option-name">:{item.shortcode}:</div>
-                    <div className="mention-option-acct">
-                      {item.kind === 'custom' ? item.category || 'Server emoji' : item.category}
+            : activeMode === 'emoji'
+              ? emojiSuggestions.map((item, idx) => (
+                  <li
+                    key={`${item.kind}:${item.shortcode}`}
+                    id={`${listboxId}-opt-${idx}`}
+                    role="option"
+                    aria-selected={idx === activeIndex}
+                    className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertEmojiSuggestion(item);
+                    }}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                  >
+                    {item.kind === 'custom' ? (
+                      <img
+                        src={item.url}
+                        alt=""
+                        className="emoji-option-img"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="emoji-option-glyph" aria-hidden="true">
+                        {item.emoji}
+                      </span>
+                    )}
+                    <div className="mention-option-meta">
+                      <div className="mention-option-name">:{item.shortcode}:</div>
+                      <div className="mention-option-acct">
+                        {item.kind === 'custom' ? item.category || 'Server emoji' : item.category}
+                      </div>
                     </div>
-                  </div>
-                  {item.kind === 'custom' && <span className="mention-rel-pill">Server</span>}
-                </li>
-              ))}
+                    {item.kind === 'custom' && <span className="mention-rel-pill">Server</span>}
+                  </li>
+                ))
+              : hashtagSuggestions.map((item, idx) => {
+                  const usageLabel = formatHashtagUsage(item.uses, item.accounts);
+                  const sourceLabel = item.following
+                    ? 'Following'
+                    : item.trending
+                      ? 'Trending'
+                      : null;
+                  return (
+                    <li
+                      key={item.name.toLowerCase()}
+                      id={`${listboxId}-opt-${idx}`}
+                      role="option"
+                      aria-selected={idx === activeIndex}
+                      className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        insertHashtagSuggestion(item);
+                      }}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                    >
+                      <div className="mention-option-meta">
+                        <div className="mention-option-name">#{item.name}</div>
+                        {usageLabel && <div className="mention-option-acct">{usageLabel}</div>}
+                      </div>
+                      {sourceLabel && <span className="mention-rel-pill">{sourceLabel}</span>}
+                    </li>
+                  );
+                })}
         </ul>
       )}
 
