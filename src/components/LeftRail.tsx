@@ -59,6 +59,7 @@ export const LeftRail: React.FC = () => {
     updatePrefs,
     navigate,
     openComposer,
+    openGuestInteraction,
     openInspector,
     switchSession,
     removeSession,
@@ -212,12 +213,15 @@ export const LeftRail: React.FC = () => {
       <button
         type="button"
         className="compose-cta"
-        disabled={!authed}
         onClick={() => {
           setMobileMenuOpen(false);
-          openComposer();
+          if (authed) {
+            openComposer();
+          } else {
+            openGuestInteraction({ action: 'compose' });
+          }
         }}
-        title={authed ? 'Compose new post (shortcut: n)' : 'Sign in to compose posts'}
+        title={authed ? 'Compose new post (shortcut: n)' : 'Sign in to compose a new post (shortcut: n)'}
       >
         <PenSquare size={18} aria-hidden="true" />
         <span>New Post</span>

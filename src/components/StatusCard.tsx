@@ -119,6 +119,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     openInspector,
     openComposer,
     openReportModal,
+    openGuestInteraction,
     bumpTimeline,
     announce,
     confirm,
@@ -273,14 +274,18 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       !translation &&
       (prefs.alwaysOfferTranslate || (postLang && postLang !== preferredLang)),
   );
-  const canBoost =
-    canInteract &&
+  const boostAllowed =
     localStatus.visibility !== 'direct' &&
     (localStatus.visibility !== 'private' || isOwnPost);
-  const canQuote =
-    canInteract &&
+  const canBoost = canInteract && boostAllowed;
+  const quoteApproval = localStatus.quote_approval;
+  const quoteAllowed =
     capabilities.quoteAuthoring &&
-    localStatus.quote_approval?.current_user !== 'denied' &&
+    (canInteract
+      ? quoteApproval?.current_user !== 'denied'
+      : !quoteApproval ||
+        quoteApproval.automatic.includes(localStatus.visibility) ||
+        quoteApproval.manual.includes(localStatus.visibility)) &&
     localStatus.visibility !== 'private' &&
     localStatus.visibility !== 'direct';
 
@@ -1012,9 +1017,12 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               <StatusActionButton
                 label="Reply"
                 count={localStatus.replies_count}
-                disabled={!canInteract}
                 icon={<MessageCircle size={19} aria-hidden="true" />}
                 onClick={async () => {
+                  if (!canInteract) {
+                    openGuestInteraction({ action: 'reply', status: localStatus });
+                    return;
+                  }
                   const target = await ensureLocalStatus();
                   if (!target) return;
                   if (onReply) {
@@ -1029,22 +1037,29 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 label="Boost"
                 count={localStatus.reblogs_count}
                 className={localStatus.reblogged ? 'is-boosted' : undefined}
-                disabled={!canBoost}
+                disabled={!boostAllowed}
                 pending={isPending('boost')}
                 pressed={Boolean(localStatus.reblogged)}
                 icon={<Repeat2 size={19} aria-hidden="true" />}
-                onClick={handleBoost}
+                onClick={
+                  canInteract
+                    ? handleBoost
+                    : () => openGuestInteraction({ action: 'boost', status: localStatus })
+                }
               />
 
               <StatusActionButton
                 label="Favorite"
                 count={localStatus.favourites_count}
                 className={localStatus.favourited ? 'is-faved' : undefined}
-                disabled={!canInteract}
                 pending={isPending('fav')}
                 pressed={Boolean(localStatus.favourited)}
                 icon={<Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
-                onClick={handleFav}
+                onClick={
+                  canInteract
+                    ? handleFav
+                    : () => openGuestInteraction({ action: 'favourite', status: localStatus })
+                }
               />
 
               {capabilities.quoteAuthoring && (
@@ -1052,10 +1067,20 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                   label="Quote"
                   count={localStatus.quotes_count}
                   hideZeroCount
-                  disabled={!canQuote}
-                  title={canQuote ? 'Quote this post (Mastodon 4.5+/5.0)' : 'Author disabled quotes on this post'}
+                  disabled={!quoteAllowed}
+                  title={
+                    !quoteAllowed
+                      ? 'Author disabled quotes on this post'
+                      : canInteract
+                        ? 'Quote this post (Mastodon 4.5+/5.0)'
+                        : 'Sign in or interact to quote this post'
+                  }
                   icon={<Quote size={18} aria-hidden="true" />}
                   onClick={async () => {
+                    if (!canInteract) {
+                      openGuestInteraction({ action: 'quote', status: localStatus });
+                      return;
+                    }
                     const target = await ensureLocalStatus();
                     if (target) openComposer({ quoteStatus: target });
                   }}
@@ -1071,11 +1096,15 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                disabled={!canInteract || isPending('bookmark')}
+                disabled={isPending('bookmark')}
                 aria-pressed={Boolean(localStatus.bookmarked)}
                 aria-busy={isPending('bookmark') || undefined}
                 aria-label={localStatus.bookmarked ? 'Remove bookmark' : 'Bookmark post'}
-                onClick={handleBookmark}
+                onClick={
+                  canInteract
+                    ? handleBookmark
+                    : () => openGuestInteraction({ action: 'bookmark', status: localStatus })
+                }
               >
                 <Bookmark size={18} fill={localStatus.bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
               </button>
