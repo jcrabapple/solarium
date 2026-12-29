@@ -96,6 +96,7 @@ export const MediaLightbox: React.FC = () => {
     setIsPanning(false);
     dragRef.current = null;
     touchStartXRef.current = null;
+    suppressBackdropClickRef.current = false;
   }, [lightbox, idx, item?.id, item?.url, isImage]);
 
   useEffect(() => {
@@ -179,6 +180,9 @@ export const MediaLightbox: React.FC = () => {
     if (!drag || drag.pointerId !== e.pointerId) return;
     if (drag.moved) {
       suppressBackdropClickRef.current = true;
+      window.setTimeout(() => {
+        suppressBackdropClickRef.current = false;
+      }, 0);
     }
     e.currentTarget.releasePointerCapture?.(e.pointerId);
     dragRef.current = null;

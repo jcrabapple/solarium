@@ -139,6 +139,7 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     dispatchPointer(img, 'pointerdown', { clientX: 100, clientY: 100 });
     dispatchPointer(img, 'pointermove', { clientX: 145, clientY: 130 });
     dispatchPointer(img, 'pointerup', { clientX: 145, clientY: 130 });
+    fireEvent.click(img);
     expect(img.style.transform).toBe('translate3d(45px, 30px, 0) scale(2)');
 
     // Touch swipe should NOT advance slide while zoomed
@@ -162,6 +163,19 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     await waitFor(() => {
       expect(screen.getByText('1 / 2')).toBeInTheDocument();
     });
+
+    // Panning again and then clicking the dark backdrop still closes the viewer
+    fireEvent.doubleClick(screen.getByAltText('Morning light across the ridge'));
+    const zoomedImg = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    dispatchPointer(zoomedImg, 'pointerdown', { clientX: 100, clientY: 100 });
+    dispatchPointer(zoomedImg, 'pointermove', { clientX: 130, clientY: 120 });
+    dispatchPointer(zoomedImg, 'pointerup', { clientX: 130, clientY: 120 });
+    fireEvent.click(zoomedImg);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const backdrop = screen.getByRole('dialog', { name: 'Media viewer' });
+    await user.click(backdrop);
+    expect(screen.queryByRole('dialog', { name: 'Media viewer' })).toBeNull();
   });
 
   it('validates Open original link with safeExternalUrl and omits unsafe schemes', async () => {
