@@ -273,7 +273,7 @@ describe('Account switcher UI, sign-out confirmation, and route preservation', (
     expect(avatars[1]).toHaveAttribute('src', 'https://mastodon.social/avatars/alex-b.png');
 
     // Guest session shows server domain with (Guest) label
-    expect(within(group).getByText('hachyderm.io (Guest)')).toBeInTheDocument();
+    expect(within(group).getByTitle('hachyderm.io (Guest)')).toHaveTextContent('hachyderm.io (Guest)');
 
     // Active row has aria-current="true" and a Check icon; inactive row does not
     const activeBtn = handleA.closest('button')!;
@@ -292,8 +292,17 @@ describe('Account switcher UI, sign-out confirmation, and route preservation', (
 
     await user.click(activeBtn);
     expect(screen.queryByRole('group', { name: /Connected accounts/i })).not.toBeInTheDocument();
+    expect(switcherToggle).toHaveFocus();
     expect(ctxRef!.route).toEqual({ view: 'notifications' });
     expect(ctxRef!.inspector).toEqual({ kind: 'profile', accountId: '42' });
+
+    // Reopening and pressing Escape closes the switcher and returns focus to the toggle
+    await user.click(switcherToggle);
+    const groupReopened = screen.getByRole('group', { name: /Connected accounts/i });
+    within(groupReopened).getByText('@alex@mastodon.social').closest('button')!.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: /Connected accounts/i })).not.toBeInTheDocument();
+    expect(switcherToggle).toHaveFocus();
   });
 
   it('gates sign-out behind danger ConfirmDialog with draft count, preserves state on cancel, and removes session on confirm', async () => {

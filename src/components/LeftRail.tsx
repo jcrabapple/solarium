@@ -73,6 +73,7 @@ export const LeftRail: React.FC = () => {
 
   const railRef = useRef<HTMLElement>(null);
   const lensTriggerRef = useRef<HTMLButtonElement>(null);
+  const switcherToggleRef = useRef<HTMLButtonElement>(null);
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = mobileMenuOpen && isCompactViewport;
   useDialogFocusTrap(isDrawerDialogActive, railRef);
@@ -490,6 +491,7 @@ export const LeftRail: React.FC = () => {
                 </div>
               </button>
               <button
+                ref={switcherToggleRef}
                 type="button"
                 className="btn btn-ghost btn-icon"
                 aria-expanded={switcherOpen}
@@ -523,6 +525,7 @@ export const LeftRail: React.FC = () => {
               </button>
               {sessions.length > 1 && (
                 <button
+                  ref={switcherToggleRef}
                   type="button"
                   className="btn btn-ghost btn-icon"
                   aria-expanded={switcherOpen}
@@ -537,17 +540,25 @@ export const LeftRail: React.FC = () => {
         )}
 
         {switcherOpen && (
-          <div className="account-switcher-list" role="group" aria-label="Connected accounts">
+          <div
+            className="account-switcher-list"
+            role="group"
+            aria-label="Connected accounts"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setSwitcherOpen(false);
+                switcherToggleRef.current?.focus();
+              }
+            }}
+          >
             {sessions.map((s) => {
               const isActive = s.id === activeSession?.id;
               const fullHandle = s.account ? `@${s.account.username}@${s.instance}` : s.instance;
               const avatarSrc = s.account ? s.account.avatar_static || s.account.avatar : '';
-              const fallbackName =
-                s.mode === 'public'
-                  ? `${s.instance} (Guest)`
-                  : s.mode === 'demo'
-                    ? `${s.instance} (Demo)`
-                    : s.instance;
+              const modeSuffix =
+                s.mode === 'public' ? ' (Guest)' : s.mode === 'demo' ? ' (Demo)' : '';
+              const fallbackName = `${s.instance}${modeSuffix}`;
               const secondaryLabel = s.account
                 ? fullHandle
                 : s.mode === 'public'
@@ -565,6 +576,7 @@ export const LeftRail: React.FC = () => {
                         switchSession(s.id);
                       }
                       setSwitcherOpen(false);
+                      switcherToggleRef.current?.focus();
                     }}
                   >
                     {avatarSrc ? (
@@ -578,14 +590,21 @@ export const LeftRail: React.FC = () => {
                       </span>
                     )}
                     <span className="account-switcher-meta">
-                      <span className="account-switcher-name">
+                      <span className="account-switcher-name" title={s.account ? undefined : fallbackName}>
                         {s.account ? (
-                          <AccountName
-                            name={s.account.display_name || s.account.username}
-                            emojis={s.account.emojis}
-                          />
+                          <span className="account-switcher-name-text">
+                            <AccountName
+                              name={s.account.display_name || s.account.username}
+                              emojis={s.account.emojis}
+                            />
+                          </span>
                         ) : (
-                          fallbackName
+                          <>
+                            <span className="account-switcher-name-text">{s.instance}</span>
+                            {modeSuffix && (
+                              <span className="account-switcher-mode-tag">{modeSuffix}</span>
+                            )}
+                          </>
                         )}
                       </span>
                       <span className="account-switcher-handle" title={fullHandle}>

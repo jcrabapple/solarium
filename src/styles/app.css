@@ -745,12 +745,24 @@ button {
 }
 
 .account-switcher-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.account-switcher-name-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.account-switcher-mode-tag {
+  flex-shrink: 0;
+  white-space: pre;
 }
 
 .account-switcher-handle {
