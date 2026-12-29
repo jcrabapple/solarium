@@ -1,27 +1,57 @@
 import React, { useMemo } from 'react';
 import type { CustomEmoji } from '../api/types';
-import { replaceCustomEmojis, sanitizeRichHtml } from '../utils/html';
+import { buildEmojiReplacementContext, sanitizeRichHtml } from '../utils/html';
 import { useAppActions, useAppSession } from '../state/AppContext';
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+const EMPTY_EMOJIS: CustomEmoji[] = [];
+const EMPTY_MENTIONS: MentionRef[] = [];
 
 export const AccountName: React.FC<{ name: string; emojis?: CustomEmoji[] }> = ({
   name,
-  emojis = [],
+  emojis = EMPTY_EMOJIS,
 }) => {
-  const html = useMemo(() => {
+  const nodes = useMemo(() => {
     if (!emojis.length || !name.includes(':')) return null;
-    return sanitizeRichHtml(replaceCustomEmojis(escapeHtml(name), emojis));
+    const ctx = buildEmojiReplacementContext(emojis);
+    if (!ctx) return null;
+
+    ctx.pattern.lastIndex = 0;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let replaced = false;
+    const parts: React.ReactNode[] = [];
+
+    while ((match = ctx.pattern.exec(name)) !== null) {
+      const code = match[1];
+      const emoji = ctx.emojiMap.get(code);
+      if (!emoji) continue;
+
+      replaced = true;
+      if (match.index > lastIndex) {
+        parts.push(name.slice(lastIndex, match.index));
+      }
+      parts.push(
+        <img
+          key={`${emoji.shortcode}-${match.index}`}
+          src={emoji.safeUrl}
+          alt={`:${emoji.shortcode}:`}
+          title={`:${emoji.shortcode}:`}
+          className="custom-emoji"
+          loading="lazy"
+        />,
+      );
+      lastIndex = match.index + match[0].length;
+    }
+
+    if (!replaced) return null;
+    if (lastIndex < name.length) {
+      parts.push(name.slice(lastIndex));
+    }
+    return parts;
   }, [name, emojis]);
 
-  if (!html) return <>{name}</>;
-  return <span className="account-name-rich" dangerouslySetInnerHTML={{ __html: html }} />;
+  if (!nodes) return <>{name}</>;
+  return <span className="account-name-rich">{nodes}</span>;
 };
 
 interface MentionRef {
@@ -38,7 +68,12 @@ interface RichTextProps {
   className?: string;
 }
 
-export const RichText: React.FC<RichTextProps> = ({ html, emojis = [], mentions = [], className = '' }) => {
+export const RichText: React.FC<RichTextProps> = ({
+  html,
+  emojis = EMPTY_EMOJIS,
+  mentions = EMPTY_MENTIONS,
+  className = '',
+}) => {
   const { client } = useAppSession();
   const { navigate, openInspector } = useAppActions();
   const safeHtml = useMemo(() => sanitizeRichHtml(html, emojis), [html, emojis]);

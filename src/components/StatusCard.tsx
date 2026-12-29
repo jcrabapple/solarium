@@ -502,6 +502,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   };
 
   const authorLabel = localStatus.account.display_name || localStatus.account.username;
+  const fullCreatedAt = formatFullDate(localStatus.created_at);
 
   return (
     <article
@@ -647,7 +648,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 {isOp && <span className="op-badge">OP</span>}
                 <span className="status-handle">@{localStatus.account.acct}</span>
 
-                <span className="status-time" title={formatFullDate(localStatus.created_at)}>
+                <span className="status-time" title={fullCreatedAt}>
                   <VisibilityIcon size={12} aria-label={`Visibility: ${localStatus.visibility}`} />
                   {localStatus.edited_at && (
                     <button
@@ -668,7 +669,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="status-time-link stretched-card-interactive"
-                        title={`Open original post • ${formatFullDate(localStatus.created_at)}`}
+                        title={`Open original post • ${fullCreatedAt}`}
                       >
                         <time dateTime={localStatus.created_at}>
                           {formatPostTimestamp(localStatus.created_at, prefs.timeFormat)}
