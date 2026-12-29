@@ -15,6 +15,7 @@ import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import { ActiveFilterBar } from './ActiveFilterBar';
 
 export const MAX_QUEUED_NEW_STATUSES = 250;
 
@@ -28,7 +29,7 @@ interface TimelineViewProps {
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
   const { client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } = useAppCore();
-  const { openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce, confirm } = useAppActions();
+  const { updatePrefs, openInspector, openComposer, subscribeUserStream, subscribeReplyCreated, announce, confirm } = useAppActions();
   const { inspector } = useAppOverlays();
 
   const [pages, setPages] = useState<Status[][]>([]);
@@ -54,21 +55,27 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   loadedIndexRef.current = loadedIndex;
   const queuedIdsRef = useRef<Set<string>>(new Set());
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const isSavedCollection = kind === 'bookmarks' || kind === 'favourites';
+  const effectiveHideBoosts = !isSavedCollection && prefs.hideBoosts;
+  const effectiveHideReplies = !isSavedCollection && prefs.hideReplies;
+  const effectiveOnlyMedia = !isSavedCollection && prefs.onlyMedia;
+  const hasActiveLensFilters = effectiveHideBoosts || effectiveHideReplies || effectiveOnlyMedia;
+
   const filterOptsRef = useRef({
-    hideBoosts: prefs.hideBoosts,
-    hideReplies: prefs.hideReplies,
-    onlyMedia: prefs.onlyMedia,
+    hideBoosts: effectiveHideBoosts,
+    hideReplies: effectiveHideReplies,
+    onlyMedia: effectiveOnlyMedia,
   });
   filterOptsRef.current = {
-    hideBoosts: prefs.hideBoosts,
-    hideReplies: prefs.hideReplies,
-    onlyMedia: prefs.onlyMedia,
+    hideBoosts: effectiveHideBoosts,
+    hideReplies: effectiveHideReplies,
+    onlyMedia: effectiveOnlyMedia,
   };
 
   const waitingForCapabilities =
-    (prefs.hideBoosts || prefs.hideReplies) && capabilitiesReady === false;
-  const serverExcludeReblogs = capabilities.timelineExclusions && prefs.hideBoosts;
-  const serverExcludeReplies = capabilities.timelineExclusions && prefs.hideReplies;
+    (effectiveHideBoosts || effectiveHideReplies) && capabilitiesReady === false;
+  const serverExcludeReblogs = capabilities.timelineExclusions && effectiveHideBoosts;
+  const serverExcludeReplies = capabilities.timelineExclusions && effectiveHideReplies;
 
   const load = useCallback(
     async (maxId?: string) => {
@@ -88,7 +95,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           limit: 30,
           exclude_reblogs: serverExcludeReblogs ? true : undefined,
           exclude_replies: serverExcludeReplies ? true : undefined,
-          only_media: prefs.onlyMedia ? true : undefined,
+          only_media: effectiveOnlyMedia ? true : undefined,
           signal: controller.signal,
         });
         if (controller.signal.aborted || requestSeqRef.current !== reqId) return;
@@ -119,7 +126,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         }
       }
     },
-    [client, kind, listId, tag, serverExcludeReblogs, serverExcludeReplies, prefs.onlyMedia],
+    [client, kind, listId, tag, serverExcludeReblogs, serverExcludeReplies, effectiveOnlyMedia],
   );
 
   useEffect(() => {
@@ -321,12 +328,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const entries = useMemo(
     () =>
       buildTimelineEntriesFromPages(pages, {
-        groupBoosts: prefs.groupBoosts && kind !== 'bookmarks' && kind !== 'favourites',
-        hideBoosts: prefs.hideBoosts,
-        hideReplies: prefs.hideReplies,
-        onlyMedia: prefs.onlyMedia,
+        groupBoosts: prefs.groupBoosts && !isSavedCollection,
+        hideBoosts: effectiveHideBoosts,
+        hideReplies: effectiveHideReplies,
+        onlyMedia: effectiveOnlyMedia,
       }),
-    [pages, prefs.groupBoosts, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia, kind],
+    [pages, prefs.groupBoosts, isSavedCollection, effectiveHideBoosts, effectiveHideReplies, effectiveOnlyMedia],
   );
 
   const selectableStatuses = useMemo(
@@ -466,11 +473,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const visibleQueued = useMemo(
     () =>
       filterVisibleQueuedStatuses(queuedNew, loadedIndex, {
-        hideBoosts: prefs.hideBoosts,
-        hideReplies: prefs.hideReplies,
-        onlyMedia: prefs.onlyMedia,
+        hideBoosts: effectiveHideBoosts,
+        hideReplies: effectiveHideReplies,
+        onlyMedia: effectiveOnlyMedia,
       }),
-    [queuedNew, loadedIndex, prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia],
+    [queuedNew, loadedIndex, effectiveHideBoosts, effectiveHideReplies, effectiveOnlyMedia],
   );
 
   const queuedOnlyBoosts =
@@ -545,6 +552,53 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const accountState = currentAccount?.state;
   const nonfunctional = accountState && accountState.functional === false;
 
+  const handleClearLensFilters = () => {
+    updatePrefs({ hideBoosts: false, hideReplies: false, onlyMedia: false });
+    announce('Cleared all timeline filters');
+  };
+
+  const emptyStateCopy = useMemo(() => {
+    switch (kind) {
+      case 'bookmarks':
+        return {
+          heading: 'No bookmarks yet.',
+          detail: 'Bookmark posts to save them here for later reading.',
+        };
+      case 'favourites':
+        return {
+          heading: 'No favourites yet.',
+          detail: 'Posts you favourite will appear here.',
+        };
+      case 'home':
+        return {
+          heading: 'Your Home timeline is quiet right now.',
+          detail: 'Follow more accounts or check back later for new posts.',
+        };
+      case 'local':
+        return {
+          heading: 'No recent local posts.',
+          detail: 'Public posts from people on this server will appear here.',
+        };
+      case 'federated':
+        return {
+          heading: 'No recent federated posts.',
+          detail: 'Public posts from connected servers will appear here.',
+        };
+      case 'list':
+        return {
+          heading: 'No posts in this list yet.',
+          detail: 'Posts from accounts in this list will appear here.',
+        };
+      case 'tag': {
+        const hashLabel = tag ? `#${tag}` : 'this hashtag';
+        return {
+          heading: `No recent posts for ${hashLabel}.`,
+          detail: `Check back later for new posts tagged with ${hashLabel}.`,
+        };
+      }
+    }
+  }, [kind, tag]);
+
   return (
     <div>
       <header className="center-header">
@@ -577,6 +631,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           </button>
         </div>
       </header>
+
+      {!isSavedCollection && <ActiveFilterBar />}
 
       {/* Mastodon 5.0 AccountState warning banner */}
       {nonfunctional && (
@@ -628,10 +684,31 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         />
       ) : entries.length === 0 ? (
         <div className="empty-state">
-          <p style={{ margin: 0, fontWeight: 600 }}>No posts match the current timeline filters.</p>
-          <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            Try adjusting your view toggles in the left rail or refreshing.
-          </p>
+          {hasActiveLensFilters ? (
+            <>
+              <p style={{ margin: 0, fontWeight: 600 }}>
+                No posts match your active timeline filters.
+              </p>
+              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                Clear your active filters to show all posts in this timeline.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={handleClearLensFilters}
+              >
+                Clear filters
+              </button>
+            </>
+          ) : (
+            <>
+              <p style={{ margin: 0, fontWeight: 600 }}>{emptyStateCopy.heading}</p>
+              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                {emptyStateCopy.detail}
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <section aria-label={title}>
