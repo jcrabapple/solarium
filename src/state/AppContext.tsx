@@ -140,6 +140,10 @@ export interface ComposerState {
   initialSpoiler?: string;
   initialShowCW?: boolean;
   initialMedia?: DraftMediaItem[];
+  initialLanguage?: string;
+  initialSensitive?: boolean;
+  initialReplyToId?: string | null;
+  initialQuoteStatusId?: string | null;
   initialQuotePolicy?: QuoteApprovalPolicy;
   initialPoll?: {
     options: string[];

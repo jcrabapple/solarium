@@ -38,6 +38,7 @@ import {
   type DraftThreadItem,
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
+import { clampPollDuration, getSupportedPollDurations } from '../utils/poll';
 import { VISIBILITY_OPTIONS } from '../constants/visibility';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { LanguagePicker } from './LanguagePicker';
@@ -795,19 +796,28 @@ export const ComposerModal: React.FC = () => {
         defaultVisibility;
       const startQuotePolicy: QuoteApprovalPolicy =
         composer.initialQuotePolicy ?? defaultQuotePolicy;
+      const startLanguage = composer.initialLanguage ?? defaultLanguage;
+      const startSensitive = composer.initialSensitive ?? defaultSensitive;
       const hasInitPoll = Boolean(composer.initialPoll && composer.initialPoll.options.length >= 2);
+      const startPollExpiresIn = hasInitPoll
+        ? clampPollDuration(
+            composer.initialPoll!.expiresIn ?? 86400,
+            capabilities.minPollExpiration,
+            capabilities.maxPollExpiration,
+          )
+        : 86400;
 
       const firstSeg = createEmptySegment({
         text: startText,
         spoilerText: startSpoiler,
         showCW: startShowCW,
-        sensitiveMedia: defaultSensitive,
+        sensitiveMedia: startSensitive,
         media: startMedia,
         showPoll: hasInitPoll,
         pollOptions: hasInitPoll
           ? composer.initialPoll!.options.slice(0, capabilities.maxPollOptions)
           : ['', ''],
-        pollExpiresIn: hasInitPoll ? (composer.initialPoll!.expiresIn ?? 86400) : 86400,
+        pollExpiresIn: startPollExpiresIn,
         pollMultiple: hasInitPoll ? Boolean(composer.initialPoll!.multiple) : false,
         pollHideTotals: false,
       });
@@ -816,7 +826,7 @@ export const ComposerModal: React.FC = () => {
       setFocusedSegmentId(firstSeg.id);
       setVisibility(startVisibility);
       setQuotePolicy(startQuotePolicy);
-      setPostLanguage(defaultLanguage);
+      setPostLanguage(startLanguage);
       setScheduleOpen(false);
       setScheduledAt('');
       setEmojiOpen(false);
@@ -841,8 +851,8 @@ export const ComposerModal: React.FC = () => {
           showCW: startShowCW,
           visibility: startVisibility,
           quotePolicy: startQuotePolicy,
-          language: defaultLanguage,
-          sensitiveMedia: defaultSensitive,
+          language: startLanguage,
+          sensitiveMedia: startSensitive,
           media: startMedia,
           poll: null,
           scheduleOpen: false,
@@ -887,6 +897,8 @@ export const ComposerModal: React.FC = () => {
     defaultLanguage,
     defaultSensitive,
     capabilities.maxPollOptions,
+    capabilities.minPollExpiration,
+    capabilities.maxPollExpiration,
   ]);
 
   // Debounced auto-save for ComposerModal drafts (excluded when editing published posts)
@@ -1277,8 +1289,10 @@ export const ComposerModal: React.FC = () => {
       return;
     }
 
-    const effectiveReplyToId = effectiveReplyMeta?.id;
-    const effectiveQuoteStatusId = effectiveQuoteMeta?.id;
+    const effectiveReplyToId = effectiveReplyMeta?.id ?? composer.initialReplyToId ?? undefined;
+    const effectiveQuoteStatusId = quoteConsumed
+      ? undefined
+      : (effectiveQuoteMeta?.id ?? composer.initialQuoteStatusId ?? undefined);
 
     if (scheduleOpen) {
       if (segments.length > 1) {
@@ -1530,10 +1544,10 @@ export const ComposerModal: React.FC = () => {
                     src={m.previewUrl}
                     alt=""
                     onError={() => {
-                      if (composer.draft) {
+                      if (composer.draft || (composer.initialMedia && composer.initialMedia.length > 0)) {
                         setExpiredMediaIds((prev) => new Set(prev).add(m.id));
                         setExpiredMediaNotice(
-                          'One or more media previews from this draft could not be loaded and may have expired on the server.',
+                          'One or more media previews could not be loaded and may have expired on the server.',
                         );
                       }
                     }}
@@ -1801,26 +1815,14 @@ export const ComposerModal: React.FC = () => {
               }))
             }
           >
-            {[
-              [300, '5 minutes'],
-              [1800, '30 minutes'],
-              [3600, '1 hour'],
-              [21600, '6 hours'],
-              [86400, '1 day'],
-              [259200, '3 days'],
-              [604800, '7 days'],
-              [2419200, '28 days'],
-            ]
-              .filter(
-                ([sec]) =>
-                  Number(sec) >= capabilities.minPollExpiration &&
-                  Number(sec) <= capabilities.maxPollExpiration,
-              )
-              .map(([sec, label]) => (
-                <option key={sec} value={sec}>
-                  {label}
-                </option>
-              ))}
+            {getSupportedPollDurations(
+              capabilities.minPollExpiration,
+              capabilities.maxPollExpiration,
+            ).map(([sec, label]) => (
+              <option key={sec} value={sec}>
+                {label}
+              </option>
+            ))}
           </select>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
             <input
@@ -2056,7 +2058,7 @@ export const ComposerModal: React.FC = () => {
           </div>
         )}
 
-        {effectiveReplyMeta && (
+        {effectiveReplyMeta ? (
           <div
             style={{
               padding: 10,
@@ -2084,7 +2086,20 @@ export const ComposerModal: React.FC = () => {
               </>
             )}
           </div>
-        )}
+        ) : composer.initialReplyToId ? (
+          <div
+            style={{
+              padding: 10,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-surface-elevated)',
+              marginBottom: 12,
+              fontSize: '0.84rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <strong>Replying in thread</strong> — original parent post could not be loaded, but thread placement will be preserved.
+          </div>
+        ) : null}
 
         <form
           onSubmit={handleSubmit}
@@ -2142,7 +2157,7 @@ export const ComposerModal: React.FC = () => {
                   />
                 </div>
 
-                {effectiveQuoteMeta && (
+                {effectiveQuoteMeta ? (
                   <div className="quote-card" style={{ marginTop: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--accent-text)', fontWeight: 700, marginBottom: 4 }}>
                       <Quote size={13} aria-hidden="true" />
@@ -2152,7 +2167,14 @@ export const ComposerModal: React.FC = () => {
                       {effectiveQuoteMeta.snippet}
                     </div>
                   </div>
-                )}
+                ) : !quoteConsumed && composer.initialQuoteStatusId ? (
+                  <div className="quote-card" style={{ marginTop: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--accent-text)', fontWeight: 700 }}>
+                      <Quote size={13} aria-hidden="true" />
+                      Quoting post (reference preserved)
+                    </div>
+                  </div>
+                ) : null}
 
                 {renderSegmentMedia(firstSegment, 0)}
                 {renderSegmentPoll(firstSegment)}
