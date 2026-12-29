@@ -427,7 +427,7 @@ const SolariumWorkspace: React.FC = () => {
           local: 'Local Timeline',
           federated: 'Federated Timeline',
           bookmarks: 'Bookmarks',
-          favourites: 'Favourites',
+          favourites: 'Favorites',
           lists: 'Lists',
           list: 'List',
           notifications: 'Notifications',
@@ -451,7 +451,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'bookmarks':
         return <TimelineView key={`${activeSession.id}:bookmarks`} kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
-        return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
+        return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favorites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
       case 'list': {

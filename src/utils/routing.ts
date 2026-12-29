@@ -47,7 +47,7 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
     case 'bookmarks':
       return formatDocumentTitle('Bookmarks');
     case 'favourites':
-      return formatDocumentTitle('Favourites');
+      return formatDocumentTitle('Favorites');
     case 'lists':
       return formatDocumentTitle('Lists & Spaces');
     case 'list': {

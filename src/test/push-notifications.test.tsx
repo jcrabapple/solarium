@@ -159,7 +159,7 @@ describe('Browser Web Push notifications & per-type alert controls', () => {
     expect((policySelect as HTMLSelectElement).value).toBe('followed');
 
     // Toggle individual notification types on & off
-    const favSwitch = screen.getByRole('switch', { name: /Favourites/i });
+    const favSwitch = screen.getByRole('switch', { name: /Favorites/i });
     expect(favSwitch).toHaveAttribute('aria-checked', 'true');
     await user.click(favSwitch);
     await waitFor(() => {

@@ -41,14 +41,14 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     ]);
     expect(within(mainNav).queryByRole('button', { name: /^Search$/i })).not.toBeInTheDocument();
 
-    // Library starts collapsed with Topics, Bookmarks, Favourites accessible on expand
+    // Library starts collapsed with Topics, Bookmarks, Favorites accessible on expand
     const libraryToggle = within(leftRail).getByRole('button', { name: /Library/i });
     expect(libraryToggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(libraryToggle);
     expect(libraryToggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(leftRail).getByRole('button', { name: /^Topics$/i })).toBeInTheDocument();
     expect(within(leftRail).getByRole('button', { name: /^Bookmarks$/i })).toBeInTheDocument();
-    expect(within(leftRail).getByRole('button', { name: /^Favourites$/i })).toBeInTheDocument();
+    expect(within(leftRail).getByRole('button', { name: /^Favorites$/i })).toBeInTheDocument();
 
     await user.click(within(leftRail).getByRole('button', { name: /^Bookmarks$/i }));
     await waitFor(() => {

@@ -129,7 +129,7 @@ describe('Accessible naming in shared feed controls (WCAG 2.2 SC 2.5.3)', () => 
 
     const replyBtn = screen.getByRole('button', { name: 'Reply 1.3k' });
     const boostBtn = screen.getByRole('button', { name: 'Boost 42' });
-    const favBtn = screen.getByRole('button', { name: 'Favourite 3.4k' });
+    const favBtn = screen.getByRole('button', { name: 'Favorite 3.4k' });
     const quoteBtn = await screen.findByRole('button', { name: 'Quote 15' });
 
     for (const btn of [replyBtn, boostBtn, favBtn, quoteBtn]) {
@@ -164,7 +164,7 @@ describe('Accessible naming in shared feed controls (WCAG 2.2 SC 2.5.3)', () => 
     });
     expect(screen.getByRole('button', { name: 'Reply 7' })).not.toHaveAttribute('aria-label');
     expect(screen.getByRole('button', { name: 'Boost 1.2k' })).not.toHaveAttribute('aria-label');
-    expect(screen.getByRole('button', { name: 'Favourite 99' })).not.toHaveAttribute('aria-label');
+    expect(screen.getByRole('button', { name: 'Favorite 99' })).not.toHaveAttribute('aria-label');
     expect(screen.getByRole('button', { name: 'Quote' })).not.toHaveAttribute('aria-label');
   });
 

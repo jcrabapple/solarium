@@ -214,7 +214,7 @@ function renderWithMockApp(
   };
 }
 
-describe('Status reactions (Boosted by & Favourited by)', () => {
+describe('Status reactions (Boosted by & Favorited by)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -350,8 +350,8 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
       await within(inspector).findByRole('button', { name: 'Unfollow @alice@example.social' }),
     ).toBeInTheDocument();
 
-    // Switch to Favourited by tab
-    const favTab = within(inspector).getByRole('tab', { name: /Favourited by/i });
+    // Switch to Favorited by tab
+    const favTab = within(inspector).getByRole('tab', { name: /Favorited by/i });
     await user.click(favTab);
     expect(favTab).toHaveAttribute('aria-selected', 'true');
     expect(await within(inspector).findByText('@clara@example.social')).toBeInTheDocument();
@@ -391,13 +391,13 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
     expect(getRelationships).not.toHaveBeenCalled();
 
     // Non-zero favourites_count with empty local list -> remote-only empty state
-    await user.click(within(inspector).getByRole('tab', { name: /Favourited by/i }));
+    await user.click(within(inspector).getByRole('tab', { name: /Favorited by/i }));
     expect(
-      await within(inspector).findByText(/No local favouriters found/i),
+      await within(inspector).findByText(/No local favoriters found/i),
     ).toBeInTheDocument();
   });
 
-  it('shows zero-reaction empty state when a post has zero boosts and zero favourites', async () => {
+  it('shows zero-reaction empty state when a post has zero boosts and zero favorites', async () => {
     const user = userEvent.setup();
     renderWithMockApp(<ContextualInspector />, {
       initialInspector: { kind: 'reactions', statusId: 'st-zero', tab: 'reblogs' },
@@ -417,8 +417,8 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
 
     const inspector = await screen.findByRole('region', { name: 'Reactions' });
     expect(await within(inspector).findByText('No boosts yet.')).toBeInTheDocument();
-    await user.click(within(inspector).getByRole('tab', { name: /Favourited by/i }));
-    expect(await within(inspector).findByText('No favourites yet.')).toBeInTheDocument();
+    await user.click(within(inspector).getByRole('tab', { name: /Favorited by/i }));
+    expect(await within(inspector).findByText('No favorites yet.')).toBeInTheDocument();
   });
 
   it('resolves remote posts via ensureLocalStatus before opening Reactions from StatusCard menu', async () => {
@@ -478,16 +478,16 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
     );
     await user.click(within(reactionsPanel).getByRole('button', { name: /Close inspector/i }));
 
-    // 2. Open Thread Inspector and click Favourites count under focused post
+    // 2. Open Thread Inspector and click Favorites count under focused post
     await user.click(within(firstArticle).getByRole('button', { name: /^Reply/i }));
     const threadPanel = await screen.findByRole('region', { name: 'Thread Inspector' });
     const threadReactionsBar = await within(threadPanel).findByLabelText('Post reactions');
-    const favStatBtn = within(threadReactionsBar).getByRole('button', { name: /Favourite/i });
+    const favStatBtn = within(threadReactionsBar).getByRole('button', { name: /Favorite/i });
     await user.click(favStatBtn);
 
     const reactionsFromThread = await screen.findByRole('region', { name: 'Reactions' });
     expect(
-      await within(reactionsFromThread).findByRole('tab', { name: /Favourited by/i }),
+      await within(reactionsFromThread).findByRole('tab', { name: /Favorited by/i }),
     ).toHaveAttribute('aria-selected', 'true');
 
     // Back returns directly to Thread Inspector even after switching tabs
@@ -515,7 +515,7 @@ describe('Status reactions (Boosted by & Favourited by)', () => {
     });
 
     const reblogsTab = await screen.findByRole('tab', { name: /Boosted by/i });
-    const favsTab = screen.getByRole('tab', { name: /Favourited by/i });
+    const favsTab = screen.getByRole('tab', { name: /Favorited by/i });
     expect(reblogsTab).toHaveAttribute('tabindex', '0');
     expect(favsTab).toHaveAttribute('tabindex', '-1');
 

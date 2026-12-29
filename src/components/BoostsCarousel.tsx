@@ -174,7 +174,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
         />
 
         <StatusActionButton
-          label="Favourite"
+          label="Favorite"
           count={orig.favourites_count}
           className={`boost-action-btn ${orig.favourited ? 'is-faved' : ''}`.trim()}
           disabled={!canInteract}
@@ -202,7 +202,7 @@ BoostSlide.displayName = 'BoostSlide';
 
 /**
  * Phanpy-inspired Boosts Carousel: groups boosts from a timeline batch into a calm,
- * scannable horizontal strip with direct Reply, Boost, Favourite, and Quote actions.
+ * scannable horizontal strip with direct Reply, Boost, Favorite, and Quote actions.
  */
 const BoostsCarouselInner: React.FC<BoostsCarouselProps> = ({ items, topicTagsById, onStatusChange }) => {
   const trackRef = useRef<HTMLUListElement>(null);

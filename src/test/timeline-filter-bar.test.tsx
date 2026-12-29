@@ -243,7 +243,7 @@ describe('Inline active filter bar, saved collection exemptions, and LeftRail bo
 
   it.each([
     { kind: 'bookmarks' as const, title: 'Bookmarks' },
-    { kind: 'favourites' as const, title: 'Favourites' },
+    { kind: 'favourites' as const, title: 'Favorites' },
   ])('exempts $kind from hideBoosts, hideReplies, and onlyMedia in both API query and rendering', async ({ kind, title }) => {
     const textOnlyPost = makeStatus('text-1', { content: '<p>Saved text-only note</p>' });
     const replyPost = makeStatus('reply-1', {

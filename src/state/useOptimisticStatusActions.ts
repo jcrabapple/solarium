@@ -29,7 +29,7 @@ export interface OptimisticStatusActionsResult {
 }
 
 /**
- * Shared optimistic toggle + rollback hook for Favourite, Boost, and Bookmark
+ * Shared optimistic toggle + rollback hook for Favorite, Boost, and Bookmark
  * actions on a `Status`, backed by `usePendingActions` synchronous ref guards.
  */
 export function useOptimisticStatusActions({
@@ -88,7 +88,7 @@ export function useOptimisticStatusActions({
           const next = await client.favouriteStatus(target.id, nextFav);
           statusRef.current = next;
           syncUpdateRef.current(next);
-          announce(next.favourited ? 'Favourited post' : 'Removed favourite', false);
+          announce(next.favourited ? 'Favorited post' : 'Removed favorite', false);
         } catch (err) {
           const rolledBack: Status = {
             ...statusRef.current,
@@ -97,7 +97,7 @@ export function useOptimisticStatusActions({
           };
           statusRef.current = rolledBack;
           syncUpdateRef.current(rolledBack);
-          announce(err instanceof Error ? err.message : 'Failed to update favourite');
+          announce(err instanceof Error ? err.message : 'Failed to update favorite');
         }
       });
     },

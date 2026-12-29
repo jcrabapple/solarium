@@ -54,7 +54,7 @@ export const PUSH_ALERT_DEFINITIONS: PushAlertDefinition[] = [
   },
   {
     type: 'favourite',
-    label: 'Favourites',
+    label: 'Favorites',
     description: 'When someone stars your post',
     group: 'activity',
   },

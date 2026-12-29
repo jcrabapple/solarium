@@ -1185,7 +1185,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
               >
                 <Star size={14} aria-hidden="true" />
                 <strong>{threadStatus.favourites_count}</strong>
-                <span>{threadStatus.favourites_count === 1 ? 'Favourite' : 'Favourites'}</span>
+                <span>{threadStatus.favourites_count === 1 ? 'Favorite' : 'Favorites'}</span>
               </button>
             </div>
           </div>

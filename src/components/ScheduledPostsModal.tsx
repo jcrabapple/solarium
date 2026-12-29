@@ -97,7 +97,7 @@ export const ScheduledPostsModal: React.FC = () => {
     try {
       await client.deleteScheduledStatus(id);
       setItems((prev) => prev.filter((s) => s.id !== id));
-      announce('Cancelled scheduled post');
+      announce('Canceled scheduled post');
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to cancel scheduled post');
     } finally {

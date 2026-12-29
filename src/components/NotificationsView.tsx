@@ -36,7 +36,7 @@ type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
 function describeNotificationVerb(type: NotificationType, collectionName?: string | null): string {
   switch (type) {
     case 'favourite':
-      return 'favourited your post';
+      return 'favorited your post';
     case 'reblog':
       return 'boosted your post';
     case 'follow':

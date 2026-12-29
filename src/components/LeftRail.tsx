@@ -129,7 +129,7 @@ export const LeftRail: React.FC = () => {
   const libraryItems = [
     { id: 'topics', label: 'Topics', icon: Hash, route: { view: 'topics' } as const },
     { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark, route: { view: 'bookmarks' } as const },
-    { id: 'favourites', label: 'Favourites', icon: Star, route: { view: 'favourites' } as const },
+    { id: 'favourites', label: 'Favorites', icon: Star, route: { view: 'favourites' } as const },
   ];
 
   return (
@@ -302,7 +302,7 @@ export const LeftRail: React.FC = () => {
         )}
       </section>
 
-      {/* Library: Topics, Bookmarks, Favourites (collapsible, collapsed by default) */}
+      {/* Library: Topics, Bookmarks, Favorites (collapsible, collapsed by default) */}
       {authed && (
         <section className="rail-section is-collapsible" aria-label="Library">
           <button
@@ -318,7 +318,7 @@ export const LeftRail: React.FC = () => {
                 <span>Library</span>
               </span>
               {!libraryOpen && (
-                <span className="rail-collapse-subtitle">Topics, Bookmarks, Favourites</span>
+                <span className="rail-collapse-subtitle">Topics, Bookmarks, Favorites</span>
               )}
             </span>
             <span className="rail-collapse-meta">

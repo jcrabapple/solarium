@@ -149,7 +149,7 @@ export function useProfileRelationship({
         }
         announce(
           wasRequested
-            ? `Cancelled follow request to @${targetAcct}`
+            ? `Canceled follow request to @${targetAcct}`
             : `Unfollowed @${targetAcct}`,
         );
       }

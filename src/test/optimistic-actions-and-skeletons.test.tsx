@@ -232,7 +232,7 @@ describe('Optimistic social actions and rollback', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it('optimistically updates Favourite, sets pending/aria-busy, blocks duplicate clicks, and rolls back on failure', async () => {
+  it('optimistically updates Favorite, sets pending/aria-busy, blocks duplicate clicks, and rolls back on failure', async () => {
     const req = deferred<Status>();
     const favouriteStatus = vi.fn().mockReturnValue(req.promise);
     const { announce } = setupMockApp({ client: { favouriteStatus } });
@@ -240,7 +240,7 @@ describe('Optimistic social actions and rollback', () => {
 
     render(<StatusCard status={status} />);
 
-    const favBtn = screen.getByRole('button', { name: /Favourite/i });
+    const favBtn = screen.getByRole('button', { name: /Favorite/i });
     expect(favBtn).toHaveAttribute('aria-pressed', 'false');
     expect(favBtn).toHaveTextContent('7');
 
@@ -372,13 +372,13 @@ describe('Optimistic social actions and rollback', () => {
     fireEvent.keyDown(window, { key: 'f' });
 
     expect(favouriteStatus).toHaveBeenCalledTimes(1);
-    const favBtn = screen.getByRole('button', { name: /Favourite/i });
+    const favBtn = screen.getByRole('button', { name: /Favorite/i });
     expect(favBtn).toHaveAttribute('aria-pressed', 'true');
     expect(favBtn).toHaveTextContent('6');
 
     // Reject -> reverts to 5 and announces error
     await act(async () => {
-      favReq.reject(new Error('Favourite failed'));
+      favReq.reject(new Error('Favorite failed'));
       await Promise.resolve();
     });
 
@@ -386,7 +386,7 @@ describe('Optimistic social actions and rollback', () => {
       expect(favBtn).toHaveAttribute('aria-pressed', 'false');
       expect(favBtn).toHaveTextContent('5');
     });
-    expect(announce).toHaveBeenCalledWith('Favourite failed');
+    expect(announce).toHaveBeenCalledWith('Favorite failed');
 
     // Press 'b' with confirmBeforeBoost enabled and rejected -> no boost API call
     fireEvent.keyDown(window, { key: 'b' });

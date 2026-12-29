@@ -163,7 +163,7 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
       }) as HTMLInputElement;
       expect(searchInput.value).toBe('design');
 
-      // Full StatusCard renders with interactive action buttons (Reply, Boost, Favourite, Bookmark)
+      // Full StatusCard renders with interactive action buttons (Reply, Boost, Favorite, Bookmark)
       await waitFor(() => {
         expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
       });

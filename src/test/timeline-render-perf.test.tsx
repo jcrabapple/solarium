@@ -220,14 +220,14 @@ describe('TimelineView / StatusCard render performance', () => {
     statusCardRenderCount = 0;
     renderedStatusIds = [];
     act(() => {
-      appApi!.announce('Favourited post');
+      appApi!.announce('Favorited post');
     });
-    expect(appApi!.toast).toBe('Favourited post');
+    expect(appApi!.toast).toBe('Favorited post');
     expect(appApi!.liveMessage).toBe('');
     act(() => {
       vi.advanceTimersByTime(20);
     });
-    expect(appApi!.liveMessage).toBe('Favourited post');
+    expect(appApi!.liveMessage).toBe('Favorited post');
     act(() => {
       vi.advanceTimersByTime(3200);
     });
@@ -319,7 +319,7 @@ describe('TimelineView / StatusCard render performance', () => {
     });
   });
 
-  it('favouriting a single post in SolariumWorkspace re-renders only the target card and keeps keyboard shortcuts working', async () => {
+  it('favoriting a single post in SolariumWorkspace re-renders only the target card and keeps keyboard shortcuts working', async () => {
     render(<App />);
 
     const demoBtn = await screen.findByRole('button', { name: /Try interactive demo/i });
@@ -335,18 +335,18 @@ describe('TimelineView / StatusCard render performance', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
 
-    // Favouriting post #1 should only re-render bench-status-1, not the other 29 cards
+    // Favoriting post #1 should only re-render bench-status-1, not the other 29 cards
     statusCardRenderCount = 0;
     renderedStatusIds = [];
     const firstCard = screen.getAllByRole('article')[0];
-    const favBtn = within(firstCard).getByRole('button', { name: /^Favourite 0$/i });
+    const favBtn = within(firstCard).getByRole('button', { name: /^Favorite 0$/i });
 
     await act(async () => {
       fireEvent.click(favBtn);
     });
 
     await waitFor(() => {
-      expect(within(firstCard).getByRole('button', { name: /^Favourite 1$/i })).toBeInTheDocument();
+      expect(within(firstCard).getByRole('button', { name: /^Favorite 1$/i })).toBeInTheDocument();
     });
 
     const uniqueRenderedIds = Array.from(new Set(renderedStatusIds));

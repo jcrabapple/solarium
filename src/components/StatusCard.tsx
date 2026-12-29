@@ -995,7 +995,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               />
 
               <StatusActionButton
-                label="Favourite"
+                label="Favorite"
                 count={localStatus.favourites_count}
                 className={localStatus.favourited ? 'is-faved' : undefined}
                 disabled={!canInteract}

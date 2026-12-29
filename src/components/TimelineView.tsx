@@ -560,11 +560,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           .favouriteStatus(prevStatus.id, nextFav)
           .then((updated) => {
             replaceStatusInPages(updated);
-            announce(updated.favourited ? 'Favourited post' : 'Removed favourite');
+            announce(updated.favourited ? 'Favorited post' : 'Removed favorite');
           })
           .catch((err) => {
             replaceStatusInPages(prevStatus);
-            announce(err instanceof Error ? err.message : 'Failed to update favourite');
+            announce(err instanceof Error ? err.message : 'Failed to update favorite');
           })
           .finally(() => {
             pendingShortcutActionsRef.current.delete(actionKey);
@@ -707,8 +707,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         };
       case 'favourites':
         return {
-          heading: 'No favourites yet.',
-          detail: 'Posts you favourite will appear here.',
+          heading: 'No favorites yet.',
+          detail: 'Posts you favorite will appear here.',
         };
       case 'home':
         return {

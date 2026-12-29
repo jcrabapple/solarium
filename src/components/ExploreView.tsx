@@ -426,7 +426,7 @@ export const ExploreView: React.FC = () => {
             </div>
             <p className="explore-fallback-desc">
               {!isRemoteSource && isGoToSocial
-                ? 'GoToSocial servers stay lightweight and don’t generate trending posts, hashtags, or news. Pick a public Fediverse server below to browse trends — replies, boosts, and favourites still go through your own account.'
+                ? 'GoToSocial servers stay lightweight and don’t generate trending posts, hashtags, or news. Pick a public Fediverse server below to browse trends — replies, boosts, and favorites still go through your own account.'
                 : 'This server doesn’t expose trending feeds right now. Pick another public Fediverse server below to browse trends — interactions will still resolve through your own account.'}
             </p>
             {renderServerChooser('explore-fallback')}

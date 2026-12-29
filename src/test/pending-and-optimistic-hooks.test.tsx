@@ -292,12 +292,12 @@ describe('usePendingActions', () => {
   });
 });
 
-describe('BoostsCarousel optimistic boost & favourite', () => {
+describe('BoostsCarousel optimistic boost & favorite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('optimistically updates Boost and Favourite, passes pending to StatusActionButton, blocks duplicate clicks, and rolls back on failure', async () => {
+  it('optimistically updates Boost and Favorite, passes pending to StatusActionButton, blocks duplicate clicks, and rolls back on failure', async () => {
     const boostReq = deferred<Status>();
     const favReq = deferred<Status>();
     const reblogStatus = vi.fn().mockReturnValue(boostReq.promise);
@@ -313,7 +313,7 @@ describe('BoostsCarousel optimistic boost & favourite', () => {
     render(<BoostsCarousel items={[boostedWrapper]} />);
 
     const boostBtn = screen.getByRole('button', { name: /^Boost\b/i });
-    const favBtn = screen.getByRole('button', { name: /^Favourite\b/i });
+    const favBtn = screen.getByRole('button', { name: /^Favorite\b/i });
 
     // Rapid double click on Boost -> only 1 API call, immediate optimistic update
     fireEvent.click(boostBtn);
@@ -326,7 +326,7 @@ describe('BoostsCarousel optimistic boost & favourite', () => {
     expect(boostBtn.className).toContain('is-pending');
     expect(boostBtn).toHaveTextContent('5');
 
-    // Independent Favourite works in parallel and also blocks duplicate clicks
+    // Independent Favorite works in parallel and also blocks duplicate clicks
     fireEvent.click(favBtn);
     fireEvent.click(favBtn);
 

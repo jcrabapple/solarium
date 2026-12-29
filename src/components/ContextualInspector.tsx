@@ -613,7 +613,7 @@ export const ContextualInspector: React.FC = () => {
                     openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'favourites' })
                   }
                 >
-                  <span>Favourited by</span>
+                  <span>Favorited by</span>
                   {favouritesCount !== null && <span className="reactions-tab-count">{favouritesCount}</span>}
                 </button>
               </div>
@@ -631,7 +631,7 @@ export const ContextualInspector: React.FC = () => {
                     count={3}
                     variant="card"
                     lines={1}
-                    label={activeReactionsTab === 'reblogs' ? 'Loading boosters' : 'Loading favouriters'}
+                    label={activeReactionsTab === 'reblogs' ? 'Loading boosters' : 'Loading favoriters'}
                   />
                 ) : currentTabState.error ? (
                   <ViewErrorState
@@ -643,10 +643,10 @@ export const ContextualInspector: React.FC = () => {
                     {activeExpectedCount && activeExpectedCount > 0
                       ? activeReactionsTab === 'reblogs'
                         ? 'No local boosters found. Reactions from remote servers may not be visible here.'
-                        : 'No local favouriters found. Reactions from remote servers may not be visible here.'
+                        : 'No local favoriters found. Reactions from remote servers may not be visible here.'
                       : activeReactionsTab === 'reblogs'
                         ? 'No boosts yet.'
-                        : 'No favourites yet.'}
+                        : 'No favorites yet.'}
                   </div>
                 ) : (
                   <>
