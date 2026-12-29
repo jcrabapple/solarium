@@ -526,6 +526,7 @@ export interface MastodonCapabilities {
   notificationRequests: boolean;
   quoteDisplay: boolean;
   quoteAuthoring: boolean;
+  mediaRedraft: boolean;
   collections: boolean;
   oauthPromptCreate: boolean;
   accountState: boolean;

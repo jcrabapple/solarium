@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation } from '../api/types';
 import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeExternalUrl } from '../utils/html';
+import type { DraftMediaItem } from '../utils/drafts';
+import { derivePollExpiresIn } from '../utils/poll';
 import { getStatusFilterWarning } from '../utils/timeline';
 import {
   useAppActions,
@@ -368,12 +370,9 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     if (!client?.isAuthenticated) return;
     await pending.run('delete-redraft', async () => {
       const hadMedia = localStatus.media_attachments.length > 0;
-      const confirmMsg = hadMedia
-        ? 'Delete this post and open its text in the composer? Attached media will need to be re-uploaded.'
-        : 'Delete this post and re-open it in the composer as a new draft?';
       const confirmed = await confirm({
         title: 'Delete and redraft post?',
-        description: confirmMsg,
+        description: 'Delete this post and re-open it in the composer as a new draft?',
         confirmLabel: 'Delete & redraft',
         tone: 'danger',
       });
@@ -389,34 +388,97 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
         // fall back to HTML-derived plain text
       }
 
-      let quotePolicy: QuoteApprovalPolicy | undefined;
-      if (localStatus.quote_approval) {
-        const auto = localStatus.quote_approval.automatic;
-        if (auto.includes('public')) quotePolicy = 'public';
-        else if (auto.includes('followers')) quotePolicy = 'followers';
-        else quotePolicy = 'nobody';
-      }
-
-      const initialPoll = localStatus.poll
-        ? {
-            options: localStatus.poll.options.map((o) => o.title),
-            multiple: localStatus.poll.multiple,
-          }
-        : null;
-
       try {
-        await client.deleteStatus(localStatus.id);
+        // Capture every metadata field from localStatus before DELETE so a malformed or
+        // partial delete response can never discard the user's redraft context.
+        const canPreserveMedia = capabilities.mediaRedraft;
+        const replyToId = localStatus.in_reply_to_id ?? null;
+        const quoteRef = localStatus.quote ?? null;
+        let quoteStatus: Status | null = quoteRef?.quoted_status ?? null;
+        const quoteStatusId = quoteStatus?.id ?? quoteRef?.quoted_status_id ?? null;
+        const quoteApproval = localStatus.quote_approval ?? null;
+        let quotePolicy: QuoteApprovalPolicy | undefined;
+        if (quoteApproval) {
+          const auto = quoteApproval.automatic;
+          if (auto.includes('public')) quotePolicy = 'public';
+          else if (auto.includes('followers')) quotePolicy = 'followers';
+          else quotePolicy = 'nobody';
+        }
+        const pollData = localStatus.poll ?? null;
+        const initialPoll = pollData
+          ? {
+              options: pollData.options.map((o) => o.title),
+              multiple: pollData.multiple,
+              expiresIn: derivePollExpiresIn(
+                pollData.expires_at,
+                localStatus.created_at,
+                capabilities.minPollExpiration,
+                capabilities.maxPollExpiration,
+              ),
+            }
+          : null;
+        const initialLanguage = localStatus.language || undefined;
+        const initialSensitive = Boolean(localStatus.sensitive);
+        const initialVisibility = localStatus.visibility;
+
+        const deleted = canPreserveMedia
+          ? await client.deleteStatus(localStatus.id, { deleteMedia: false })
+          : await client.deleteStatus(localStatus.id);
+        const returnedAttachments = Array.isArray(deleted?.media_attachments)
+          ? deleted.media_attachments
+          : [];
+        const preservedMedia: DraftMediaItem[] = canPreserveMedia
+          ? returnedAttachments.map((m) => ({
+              id: m.id,
+              type: m.type,
+              previewUrl: m.preview_url || m.url || null,
+              description: m.description ?? '',
+              focus: m.meta?.focus ?? null,
+              uploadedAt: Date.now(),
+            }))
+          : [];
+
+        const redraftNotice =
+          hadMedia && (!canPreserveMedia || preservedMedia.length === 0)
+            ? 'This server did not preserve the original media attachments when deleting the post — re-attach them before publishing.'
+            : hadMedia && preservedMedia.length < localStatus.media_attachments.length
+              ? 'Some original media attachments could not be preserved by the server — check or re-attach missing media before publishing.'
+              : null;
+
+        let replyToStatus: Status | null = null;
+        if (replyToId) {
+          try {
+            replyToStatus = await client.getStatus(replyToId);
+          } catch {
+            replyToStatus = null;
+          }
+        }
+
+        if (!quoteStatus && quoteStatusId) {
+          try {
+            quoteStatus = await client.getStatus(quoteStatusId);
+          } catch {
+            quoteStatus = null;
+          }
+        }
+
         onStatusDelete?.(localStatus.id);
         bumpTimeline();
         openComposer({
+          replyTo: replyToStatus,
+          initialReplyToId: replyToId,
+          quoteStatus,
+          initialQuoteStatusId: quoteStatusId,
           initialText: draftText,
           initialSpoiler: draftSpoiler,
-          initialVisibility: localStatus.visibility,
+          initialShowCW: Boolean(draftSpoiler),
+          initialVisibility,
+          initialLanguage,
+          initialSensitive,
+          initialMedia: preservedMedia.length > 0 ? preservedMedia : undefined,
           initialQuotePolicy: quotePolicy,
           initialPoll,
-          redraftNotice: hadMedia
-            ? 'Original media attachments were deleted with the post — re-attach them before publishing.'
-            : null,
+          redraftNotice,
         });
         announce('Post deleted — ready to redraft');
       } catch (err) {
@@ -437,7 +499,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       });
       if (!confirmed) return;
       try {
-        await client.deleteStatus(localStatus.id);
+        await client.deleteStatus(localStatus.id, { deleteMedia: true });
         onStatusDelete?.(localStatus.id);
         bumpTimeline();
         announce('Post deleted');

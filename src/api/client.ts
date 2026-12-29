@@ -159,7 +159,7 @@ export interface IMastodonClient {
   updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus>;
   deleteScheduledStatus(id: string): Promise<void>;
   editStatus(id: string, params: EditStatusParams): Promise<Status>;
-  deleteStatus(id: string): Promise<void>;
+  deleteStatus(id: string, opts?: { deleteMedia?: boolean }): Promise<Status>;
   favouriteStatus(id: string, active: boolean): Promise<Status>;
   reblogStatus(id: string, active: boolean, visibility?: Visibility): Promise<Status>;
   bookmarkStatus(id: string, active: boolean): Promise<Status>;
@@ -1185,8 +1185,11 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
-  async deleteStatus(id: string): Promise<void> {
-    await this.request(`/api/v1/statuses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  async deleteStatus(id: string, opts?: { deleteMedia?: boolean }): Promise<Status> {
+    const query = buildQuery({ delete_media: opts?.deleteMedia !== false });
+    return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}${query}`, {
+      method: 'DELETE',
+    });
   }
 
   favouriteStatus(id: string, active: boolean): Promise<Status> {

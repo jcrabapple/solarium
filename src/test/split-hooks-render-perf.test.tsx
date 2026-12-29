@@ -524,7 +524,7 @@ describe('Split-hook migration and stabilized card props render performance', ()
 
     // Deleting post1 should not re-render unaffected pinnedPost or post2 (would fail with inline onStatusDelete)
     vi.useRealTimers();
-    vi.spyOn(DemoMastodonClient.prototype, 'deleteStatus').mockResolvedValue();
+    vi.spyOn(DemoMastodonClient.prototype, 'deleteStatus').mockResolvedValue(post1);
     resetCounts();
     const articles = screen.getAllByRole('article');
     expect(within(articles[0]).getByText('Pinned profile post')).toBeInTheDocument();

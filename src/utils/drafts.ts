@@ -67,6 +67,10 @@ export interface DraftRecord {
   replyTo: DraftTargetMeta | null;
   quoteStatus: DraftTargetMeta | null;
   directTo: DraftDirectMeta | null;
+  /** Raw reply target id retained when the target status could not be fetched and replyTo is null. */
+  initialReplyToId?: string | null;
+  /** Raw quoted status id retained when the quoted status could not be fetched and quoteStatus is null. */
+  initialQuoteStatusId?: string | null;
   createdAt: number;
   updatedAt: number;
 }

@@ -18,6 +18,7 @@ describe('Mastodon 5.0 capability negotiation', () => {
     expect(caps.apiVersion).toBe(12);
     expect(caps.isMastodon5).toBe(true);
     expect(caps.quoteAuthoring).toBe(true);
+    expect(caps.mediaRedraft).toBe(true);
     expect(caps.collections).toBe(true);
     expect(caps.oauthPromptCreate).toBe(true);
     expect(caps.accountState).toBe(true);
@@ -39,6 +40,7 @@ describe('Mastodon 5.0 capability negotiation', () => {
     expect(caps.isMastodon5).toBe(false);
     expect(caps.quoteDisplay).toBe(true);
     expect(caps.quoteAuthoring).toBe(true);
+    expect(caps.mediaRedraft).toBe(true);
     expect(caps.groupedNotifications).toBe(true);
     expect(caps.collections).toBe(false);
     expect(caps.oauthPromptCreate).toBe(false);
@@ -54,5 +56,45 @@ describe('Mastodon 5.0 capability negotiation', () => {
     expect(caps.apiVersion).toBe(2);
     expect(caps.groupedNotifications).toBe(true);
     expect(caps.quoteDisplay).toBe(false);
+    expect(caps.mediaRedraft).toBe(false);
+  });
+
+  it('enables mediaRedraft only on Mastodon 4.4+ (not older releases or GoToSocial)', () => {
+    const mastodon44 = detectCapabilities({
+      domain: 'mastodon44.social',
+      title: 'Mastodon 4.4',
+      version: '4.4.0',
+      description: '',
+      api_versions: { mastodon: 4 },
+    });
+    expect(mastodon44.apiVersion).toBe(4);
+    expect(mastodon44.mediaRedraft).toBe(true);
+
+    const mastodon44Semver = detectCapabilities({
+      domain: 'mastodon44-semver.social',
+      title: 'Mastodon 4.4',
+      version: '4.4.2',
+      description: '',
+    });
+    expect(mastodon44Semver.apiVersion).toBe(4);
+    expect(mastodon44Semver.mediaRedraft).toBe(true);
+
+    const mastodon43 = detectCapabilities({
+      domain: 'mastodon43.social',
+      title: 'Mastodon 4.3',
+      version: '4.3.9',
+      description: '',
+      api_versions: { mastodon: 2 },
+    });
+    expect(mastodon43.mediaRedraft).toBe(false);
+
+    const gotosocial = detectCapabilities({
+      domain: 'social.hildebrind.space',
+      title: 'GoToSocial',
+      version: '0.22.6+git-bca68fa',
+      source_url: 'https://codeberg.org/superseriousbusiness/gotosocial',
+      description: '',
+    });
+    expect(gotosocial.mediaRedraft).toBe(false);
   });
 });

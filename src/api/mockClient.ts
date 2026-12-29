@@ -1638,9 +1638,25 @@ export class DemoMastodonClient implements IMastodonClient {
     this.scheduledStatuses = this.scheduledStatuses.filter((s) => s.id !== id);
   }
 
-  async deleteStatus(id: string): Promise<void> {
+  async deleteStatus(id: string, opts?: { deleteMedia?: boolean }): Promise<Status> {
+    const existing =
+      this.data.allById.get(id) ?? this.data.statuses.find((s) => s.id === id) ?? null;
+    if (!existing) throw new Error('Status not found');
+    const deleted = structuredClone(existing);
+    if (opts?.deleteMedia === false) {
+      for (const att of deleted.media_attachments) {
+        if (!this.uploadedMedia.has(att.id)) {
+          this.uploadedMedia.set(att.id, structuredClone(att));
+        }
+      }
+    } else {
+      for (const att of deleted.media_attachments) {
+        this.uploadedMedia.delete(att.id);
+      }
+    }
     this.data.statuses = this.data.statuses.filter((s) => s.id !== id);
     this.data.allById.delete(id);
+    return deleted;
   }
 
   private mutateStatus(id: string, fn: (st: Status) => void): Status {
