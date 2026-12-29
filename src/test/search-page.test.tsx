@@ -300,7 +300,7 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
       // Wait for debounced search results in RightRail popover
       const resultsRegion = await screen.findByRole('region', { name: 'Search results' });
       await waitFor(() => {
-        expect(within(resultsRegion).getByText(/CW: Plot spoiler ahead/)).toBeInTheDocument();
+        expect(within(resultsRegion).getByText(/Content warning: Plot spoiler ahead/)).toBeInTheDocument();
       });
 
       // CW body text must stay hidden when autoExpandCW is false

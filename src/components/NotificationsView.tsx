@@ -26,6 +26,7 @@ import type {
 import { CardSkeleton } from './Skeleton';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
+import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
 import { ViewErrorState } from './ViewErrorState';
@@ -78,6 +79,7 @@ export const NotificationsView: React.FC = () => {
   const [policy, setPolicy] = useState<NotificationPolicy | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const pending = usePendingActions();
 
   const isFeedTab = tab === 'all' || tab === 'mentions' || tab === 'quotes';
 
@@ -203,35 +205,91 @@ export const NotificationsView: React.FC = () => {
 
   const handlePolicyChange = async (key: keyof NotificationPolicy, val: NotificationPolicyRule) => {
     if (!client || !policy) return;
-    try {
-      const updated = await client.updateNotificationPolicy({ [key]: val });
-      setPolicy(updated);
-      announce('Notification policy updated');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not update policy');
-    }
+    await pending.run(`policy:${key}`, async () => {
+      try {
+        const updated = await client.updateNotificationPolicy({ [key]: val });
+        setPolicy(updated);
+        announce('Notification policy updated');
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not update policy');
+      }
+    });
   };
 
   const handleAuthorizeFollow = async (acc: Account) => {
     if (!client) return;
-    try {
-      await client.authorizeFollowRequest(acc.id);
-      setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-      announce(`Accepted follow request from @${acc.username}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not accept follow request');
-    }
+    await pending.run(`follow-req:${acc.id}`, async () => {
+      try {
+        await client.authorizeFollowRequest(acc.id);
+        setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+        announce(`Accepted follow request from @${acc.username}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not accept follow request');
+      }
+    });
   };
 
   const handleRejectFollow = async (acc: Account) => {
     if (!client) return;
-    try {
-      await client.rejectFollowRequest(acc.id);
-      setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
-      announce(`Declined follow request from @${acc.username}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not reject follow request');
-    }
+    await pending.run(`follow-req:${acc.id}`, async () => {
+      try {
+        await client.rejectFollowRequest(acc.id);
+        setFollowRequests((prev) => prev.filter((a) => a.id !== acc.id));
+        announce(`Declined follow request from @${acc.username}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not reject follow request');
+      }
+    });
+  };
+
+  const handleAcceptNotificationRequest = async (req: NotificationRequest) => {
+    if (!client) return;
+    await pending.run(`notif-req:${req.id}`, async () => {
+      try {
+        await client.acceptNotificationRequest(req.id);
+        setRequests((prev) => prev.filter((r) => r.id !== req.id));
+        announce(`Accepted notifications from @${req.account.username}`);
+      } catch (err) {
+        announce(extractErrorMessage(err, 'Could not accept notification request'));
+      }
+    });
+  };
+
+  const handleDismissNotificationRequest = async (req: NotificationRequest) => {
+    if (!client) return;
+    await pending.run(`notif-req:${req.id}`, async () => {
+      try {
+        await client.dismissNotificationRequest(req.id);
+        setRequests((prev) => prev.filter((r) => r.id !== req.id));
+        announce('Dismissed notification request');
+      } catch (err) {
+        announce(extractErrorMessage(err, 'Could not dismiss notification request'));
+      }
+    });
+  };
+
+  const handleClearNotifications = async () => {
+    if (!client) return;
+    await pending.run('clear-notifications', async () => {
+      const confirmed = await confirm({
+        title: 'Clear all notifications?',
+        description: 'This will permanently clear your notification history and cannot be undone.',
+        confirmLabel: 'Clear notifications',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.clearNotifications();
+        setGrouped(null);
+        setHasMore(false);
+        if (isFeedTab) {
+          feedState.retry();
+        }
+        announce('Cleared notifications');
+      } catch (err) {
+        announce(extractErrorMessage(err, 'Could not clear notifications'));
+      }
+    });
   };
 
   const totalRequestCount = requests.length + followRequests.length;
@@ -263,28 +321,10 @@ export const NotificationsView: React.FC = () => {
           </button>
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={async () => {
-              if (!client) return;
-              const confirmed = await confirm({
-                title: 'Clear all notifications?',
-                description: 'This will permanently clear your notification history and cannot be undone.',
-                confirmLabel: 'Clear notifications',
-                tone: 'danger',
-              });
-              if (!confirmed) return;
-              try {
-                await client.clearNotifications();
-                setGrouped(null);
-                setHasMore(false);
-                if (isFeedTab) {
-                  feedState.retry();
-                }
-                announce('Cleared notifications');
-              } catch (err) {
-                announce(extractErrorMessage(err, 'Could not clear notifications'));
-              }
-            }}
+            className={`btn btn-sm ${pending.isPending('clear-notifications') ? 'is-pending' : ''}`.trim()}
+            disabled={pending.isPending('clear-notifications')}
+            aria-busy={pending.isPending('clear-notifications') || undefined}
+            onClick={() => void handleClearNotifications()}
           >
             <Trash2 size={14} aria-hidden="true" />
             Clear
@@ -373,7 +413,9 @@ export const NotificationsView: React.FC = () => {
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
+                          className={`btn btn-primary btn-sm ${pending.isPending(`follow-req:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`follow-req:${acc.id}`)}
+                          aria-busy={pending.isPending(`follow-req:${acc.id}`) || undefined}
                           onClick={() => void handleAuthorizeFollow(acc)}
                         >
                           <Check size={14} aria-hidden="true" />
@@ -381,7 +423,9 @@ export const NotificationsView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          className="btn btn-sm"
+                          className={`btn btn-sm ${pending.isPending(`follow-req:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`follow-req:${acc.id}`)}
+                          aria-busy={pending.isPending(`follow-req:${acc.id}`) || undefined}
                           onClick={() => void handleRejectFollow(acc)}
                         >
                           <X size={14} aria-hidden="true" />
@@ -429,32 +473,20 @@ export const NotificationsView: React.FC = () => {
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={async () => {
-                            try {
-                              await client?.acceptNotificationRequest(req.id);
-                              setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              announce(`Accepted notifications from @${req.account.username}`);
-                            } catch (err) {
-                              announce(extractErrorMessage(err, 'Could not accept notification request'));
-                            }
-                          }}
+                          className={`btn btn-primary btn-sm ${pending.isPending(`notif-req:${req.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`notif-req:${req.id}`)}
+                          aria-busy={pending.isPending(`notif-req:${req.id}`) || undefined}
+                          onClick={() => void handleAcceptNotificationRequest(req)}
                         >
                           <Check size={14} aria-hidden="true" />
                           Accept
                         </button>
                         <button
                           type="button"
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            try {
-                              await client?.dismissNotificationRequest(req.id);
-                              setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              announce('Dismissed notification request');
-                            } catch (err) {
-                              announce(extractErrorMessage(err, 'Could not dismiss notification request'));
-                            }
-                          }}
+                          className={`btn btn-sm ${pending.isPending(`notif-req:${req.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`notif-req:${req.id}`)}
+                          aria-busy={pending.isPending(`notif-req:${req.id}`) || undefined}
+                          onClick={() => void handleDismissNotificationRequest(req)}
                         >
                           <X size={14} aria-hidden="true" />
                           Dismiss
@@ -488,8 +520,10 @@ export const NotificationsView: React.FC = () => {
                   </label>
                   <select
                     id={`pol-${key}`}
-                    className="select"
+                    className={`select ${pending.isPending(`policy:${key}`) ? 'is-pending' : ''}`.trim()}
                     style={{ width: 'auto' }}
+                    disabled={pending.isPending(`policy:${key}`)}
+                    aria-busy={pending.isPending(`policy:${key}`) || undefined}
                     value={String(policy[key] ?? 'accept')}
                     onChange={(e) => void handlePolicyChange(key, e.target.value as NotificationPolicyRule)}
                   >
@@ -611,7 +645,9 @@ export const NotificationsView: React.FC = () => {
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                           <button
                             type="button"
-                            className="btn btn-primary btn-sm stretched-card-interactive"
+                            className={`btn btn-primary btn-sm stretched-card-interactive ${pending.isPending(`follow-req:${firstActor.id}`) ? 'is-pending' : ''}`.trim()}
+                            disabled={pending.isPending(`follow-req:${firstActor.id}`)}
+                            aria-busy={pending.isPending(`follow-req:${firstActor.id}`) || undefined}
                             onClick={() => void handleAuthorizeFollow(firstActor)}
                           >
                             <Check size={13} aria-hidden="true" />
@@ -619,7 +655,9 @@ export const NotificationsView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-sm stretched-card-interactive"
+                            className={`btn btn-sm stretched-card-interactive ${pending.isPending(`follow-req:${firstActor.id}`) ? 'is-pending' : ''}`.trim()}
+                            disabled={pending.isPending(`follow-req:${firstActor.id}`)}
+                            aria-busy={pending.isPending(`follow-req:${firstActor.id}`) || undefined}
                             onClick={() => void handleRejectFollow(firstActor)}
                           >
                             <X size={13} aria-hidden="true" />
@@ -649,7 +687,13 @@ export const NotificationsView: React.FC = () => {
 
             {hasMore && (
               <div style={{ padding: 20, textAlign: 'center' }}>
-                <button type="button" className="btn" disabled={loadingMore} onClick={() => void loadOlder()}>
+                <button
+                  type="button"
+                  className={`btn ${loadingMore ? 'is-pending' : ''}`.trim()}
+                  disabled={loadingMore}
+                  aria-busy={loadingMore || undefined}
+                  onClick={() => void loadOlder()}
+                >
                   {loadingMore ? 'Loading older notifications…' : 'Load older notifications'}
                 </button>
               </div>

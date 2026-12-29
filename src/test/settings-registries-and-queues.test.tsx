@@ -8,7 +8,7 @@ import { VISIBILITY_OPTIONS } from '../constants/visibility';
 
 async function launchDemo(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+  await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
@@ -165,14 +165,14 @@ describe('Settings auto-save, registries, and focused sections', () => {
     expect(screen.getByRole('heading', { name: /Accessibility & Reading/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Timeline Behavior/i })).toBeInTheDocument();
 
-    // FediScrobble is collapsed by default when disabled
-    const fediToggle = screen.getByRole('button', { name: /FediScrobble Listening Pills/i });
+    // Music listening status is collapsed by default when disabled
+    const fediToggle = screen.getByRole('button', { name: /Music listening status/i });
     expect(fediToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('switch', { name: /Enable FediScrobble listening pills/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Show music listening status/i })).not.toBeInTheDocument();
 
     await user.click(fediToggle);
     expect(fediToggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('switch', { name: /Enable FediScrobble listening pills/i })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /Show music listening status/i })).toBeInTheDocument();
 
     // Timeline Lens shortcut expands LeftRail's Timeline Lens section
     const lensTrigger = screen.getByRole('button', { name: /Timeline Lens/i, expanded: false });

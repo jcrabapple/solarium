@@ -215,7 +215,7 @@ export async function subscribeBrowserPush(vapidPublicKey: string): Promise<{
   keys: { p256dh: string; auth: string };
 }> {
   if (!isBrowserPushSupported()) {
-    throw new Error('Browser push notifications require a browser with Service Worker and Push API support.');
+    throw new Error('Browser notifications are not supported in this browser.');
   }
   const permission = await window.Notification.requestPermission();
   if (permission !== 'granted') {
