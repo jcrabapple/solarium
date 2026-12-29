@@ -233,7 +233,9 @@ describe('Plain-language copy pass across Auth, Composer, Settings, and Push', (
       expect(screen.getByRole('heading', { name: /Settings & Accessibility/i })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Music listening status')).toBeInTheDocument();
+    const fediToggle = screen.getByRole('button', { name: /Music listening status/i });
+    expect(fediToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fediToggle);
     await user.click(screen.getByRole('switch', { name: /Show music listening status/i }));
     expect(screen.getByText('Only trust verified profile links')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Export settings/i })).toBeInTheDocument();

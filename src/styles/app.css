@@ -5248,3 +5248,136 @@ button {
   transition: none;
 }
 
+/* Settings inline auto-save feedback */
+.settings-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.settings-sync-status.is-error {
+  color: var(--danger-color);
+}
+
+.settings-sync-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-color);
+  background: var(--bg-surface-elevated);
+  color: var(--danger-color);
+  font-size: 0.82rem;
+}
+
+/* RightRail compact popovers (theme selector & Quick Compose visibility) */
+.right-rail-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.right-rail-popover {
+  position: absolute;
+  left: 0;
+  z-index: 70;
+  min-width: 210px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.right-rail-popover.is-above {
+  bottom: calc(100% + 6px);
+}
+
+.right-rail-popover.is-below {
+  top: calc(100% + 6px);
+}
+
+.right-rail-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.right-rail-menu-item:hover,
+.right-rail-menu-item:focus-visible {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.right-rail-menu-item.is-active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.right-rail-menu-item-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.right-rail-menu-item.is-active .right-rail-menu-item-label svg,
+.right-rail-menu-check {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.right-rail-theme-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.quick-visibility-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.quick-visibility-trigger:hover,
+.quick-visibility-trigger:focus-visible {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+/* Queue modals (Drafts / Scheduled) stack cleanly above ComposerModal */
+.modal-backdrop.queue-modal-backdrop {
+  z-index: 150;
+}

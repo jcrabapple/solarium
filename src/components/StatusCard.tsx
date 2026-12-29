@@ -38,8 +38,11 @@ import { LinkPreviewCard } from './LinkPreviewCard';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
-import { ListeningPill } from './ListeningPill';
 import { StatusActionButton } from './StatusActionButton';
+
+const ListeningPill = React.lazy(() =>
+  import('./ListeningPill').then((m) => ({ default: m.ListeningPill })),
+);
 
 interface StatusCardProps {
   status: Status;
@@ -937,26 +940,28 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 )}
 
                 {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnPosts && (
-                  <ListeningPill
-                    fields={localStatus.account.fields}
-                    note={localStatus.account.note}
-                    timestamp={localStatus.created_at}
-                    variant="post"
-                    status={localStatus}
-                    originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
-                    showArtwork={prefs.fediscrobbleShowArtwork}
-                    requireVerified={prefs.fediscrobbleRequireVerified}
-                    followingOnly={prefs.fediscrobbleFollowingOnly}
-                    accountId={localStatus.account.id}
-                    isKnownFollowing={
-                      isOwnPost ||
-                      mentionDirectory.some((m) => m.account.id === localStatus.account.id && m.following)
-                        ? true
-                        : undefined
-                    }
-                    sessionKey={activeSession?.id}
-                    mastodonClient={client}
-                  />
+                  <React.Suspense fallback={null}>
+                    <ListeningPill
+                      fields={localStatus.account.fields}
+                      note={localStatus.account.note}
+                      timestamp={localStatus.created_at}
+                      variant="post"
+                      status={localStatus}
+                      originalPostsOnly={prefs.fediscrobbleOriginalPostsOnly}
+                      showArtwork={prefs.fediscrobbleShowArtwork}
+                      requireVerified={prefs.fediscrobbleRequireVerified}
+                      followingOnly={prefs.fediscrobbleFollowingOnly}
+                      accountId={localStatus.account.id}
+                      isKnownFollowing={
+                        isOwnPost ||
+                        mentionDirectory.some((m) => m.account.id === localStatus.account.id && m.following)
+                          ? true
+                          : undefined
+                      }
+                      sessionKey={activeSession?.id}
+                      mastodonClient={client}
+                    />
+                  </React.Suspense>
                 )}
               </>
             )}

@@ -368,30 +368,38 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
     expect(announcer).not.toBeNull();
     expect(isElementInert(announcer)).toBe(false);
 
-    // Chain: ComposerModal -> DraftsModal
-    await user.click(within(composerDialog).getByRole('button', { name: /^Drafts/i }));
+    // Stack: ComposerModal -> DraftsModal (ComposerModal stays mounted underneath)
+    const draftsBtn = within(composerDialog).getByRole('button', { name: /^Drafts/i });
+    await user.click(draftsBtn);
     const draftsDialog = await screen.findByRole('dialog', { name: /Drafts/i });
-    expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /New Post/i })).toBeInTheDocument();
     expect(isElementInert(document.querySelector('.app-shell'))).toBe(true);
 
-    // Closing DraftsModal returns focus to New Post trigger and clears inert
+    // Closing DraftsModal returns focus to Drafts button in ComposerModal while keeping background inert
     await user.click(within(draftsDialog).getByRole('button', { name: 'Close drafts' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Drafts/i })).not.toBeInTheDocument();
     });
-    expect(isElementInert(document.querySelector('.app-shell'))).toBe(false);
-    expect(newPostBtn).toHaveFocus();
+    expect(isElementInert(document.querySelector('.app-shell'))).toBe(true);
+    expect(draftsBtn).toHaveFocus();
 
-    // Chain: ComposerModal -> ScheduledPostsModal -> close
-    await user.click(newPostBtn);
-    const reopenedComposer = await screen.findByRole('dialog', { name: /New Post/i });
-    await user.click(within(reopenedComposer).getByRole('button', { name: /^Scheduled/i }));
+    // Stack: ComposerModal -> ScheduledPostsModal -> close -> close ComposerModal
+    const scheduledBtn = within(composerDialog).getByRole('button', { name: /^Scheduled/i });
+    await user.click(scheduledBtn);
     const scheduledDialog = await screen.findByRole('dialog', { name: /Scheduled Posts/i });
-    expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /New Post/i })).toBeInTheDocument();
 
     await user.click(within(scheduledDialog).getByRole('button', { name: 'Close scheduled posts' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Scheduled Posts/i })).not.toBeInTheDocument();
+    });
+    expect(isElementInert(document.querySelector('.app-shell'))).toBe(true);
+    expect(scheduledBtn).toHaveFocus();
+
+    // Closing ComposerModal returns focus to root New Post trigger and clears inert
+    await user.click(within(composerDialog).getByRole('button', { name: 'Close composer' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
     });
     expect(isElementInert(document.querySelector('.app-shell'))).toBe(false);
     expect(newPostBtn).toHaveFocus();
@@ -458,8 +466,9 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
       await user.click(newPostBtn);
       const composerDialog = await screen.findByRole('dialog', { name: /New Post/i });
 
-      // Chain to ScheduledPostsModal from ComposerModal
-      await user.click(within(composerDialog).getByRole('button', { name: /^Scheduled/i }));
+      // Stack ScheduledPostsModal over ComposerModal
+      const scheduledBtn = within(composerDialog).getByRole('button', { name: /^Scheduled/i });
+      await user.click(scheduledBtn);
       const scheduledDialog = await screen.findByRole('dialog', { name: /Scheduled Posts/i });
 
       const cancelPostButtons = await within(scheduledDialog).findAllByRole('button', { name: /Cancel post/i });
@@ -478,10 +487,17 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
       expect(isElementInert(document.querySelector('.overlay-modals-host'))).toBe(false);
       expect(cancelPostButtons[0]).toHaveFocus();
 
-      // Closing ScheduledPostsModal still restores focus to New Post trigger from the start of the chain
+      // Closing ScheduledPostsModal returns focus to Scheduled button in ComposerModal
       await user.click(within(scheduledDialog).getByRole('button', { name: 'Close scheduled posts' }));
       await waitFor(() => {
         expect(screen.queryByRole('dialog', { name: /Scheduled Posts/i })).not.toBeInTheDocument();
+      });
+      expect(scheduledBtn).toHaveFocus();
+
+      // Closing ComposerModal restores focus to New Post trigger from the start of the stack
+      await user.click(within(composerDialog).getByRole('button', { name: 'Close composer' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
       });
       expect(newPostBtn).toHaveFocus();
     } finally {
