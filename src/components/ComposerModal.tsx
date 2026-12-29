@@ -39,6 +39,7 @@ import {
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { LanguagePicker } from './LanguagePicker';
 import { MentionTextarea } from './MentionTextarea';
 import { QuickEmojiPickerPopover } from './QuickEmojiPickerPopover';
 import { AccountName } from './RichText';
@@ -843,6 +844,15 @@ export const ComposerModal: React.FC = () => {
     const focusTimer = window.setTimeout(() => {
       const el = textareaRef.current;
       if (!el) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== el &&
+        active !== cardRef.current &&
+        cardRef.current?.contains(active)
+      ) {
+        return;
+      }
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     }, 30);
@@ -2294,7 +2304,8 @@ export const ComposerModal: React.FC = () => {
                             updateSegment(seg.id, (current) => ({ ...current, showCW: !current.showCW }));
                           }}
                         >
-                          CW
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          Content warning
                         </button>
                       </div>
                     </div>
@@ -2406,198 +2417,200 @@ export const ComposerModal: React.FC = () => {
           )}
 
           {/* Toolbar */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-            {!isThread && firstSegment && (
-              <>
-                <FileUploadButton
-                  className="btn btn-sm"
-                  accept="image/*,video/*,audio/*"
-                  multiple
-                  disabled={
-                    firstSegment.showPoll ||
-                    firstSegment.media.length +
-                      pendingUploads.filter((item) => item.segmentId === firstSegment.id).length >=
-                      capabilities.maxMediaAttachments
-                  }
-                  onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
-                >
-                  <ImageIcon size={14} aria-hidden="true" />
-                  {uploading ? 'Uploading…' : 'Media'}
-                </FileUploadButton>
-                {!isEditing && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {!isThread && firstSegment && (
+                <>
+                  <FileUploadButton
+                    className="btn btn-sm"
+                    accept="image/*,video/*,audio/*"
+                    multiple
+                    disabled={
+                      firstSegment.showPoll ||
+                      firstSegment.media.length +
+                        pendingUploads.filter((item) => item.segmentId === firstSegment.id).length >=
+                        capabilities.maxMediaAttachments
+                    }
+                    onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
+                  >
+                    <ImageIcon size={14} aria-hidden="true" />
+                    {uploading ? 'Uploading…' : 'Media'}
+                  </FileUploadButton>
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={uploading || firstSegment.media.length > 0}
+                      aria-pressed={firstSegment.showPoll}
+                      onClick={() =>
+                        updateSegment(firstSegment.id, (seg) => ({ ...seg, showPoll: !seg.showPoll }))
+                      }
+                    >
+                      <BarChart2 size={14} aria-hidden="true" />
+                      Poll
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={uploading || firstSegment.media.length > 0}
-                    aria-pressed={firstSegment.showPoll}
+                    aria-pressed={firstSegment.showCW}
                     onClick={() =>
-                      updateSegment(firstSegment.id, (seg) => ({ ...seg, showPoll: !seg.showPoll }))
+                      updateSegment(firstSegment.id, (seg) => ({ ...seg, showCW: !seg.showCW }))
                     }
                   >
-                    <BarChart2 size={14} aria-hidden="true" />
-                    Poll
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    Content warning
                   </button>
-                )}
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label="Add post to thread"
+                      title="Add another post to start a thread"
+                      disabled={submitting}
+                      onClick={addThreadSegment}
+                    >
+                      <Layers size={14} aria-hidden="true" />
+                      Add to thread
+                    </button>
+                  )}
+                </>
+              )}
+
+              {!isEditing && (
                 <button
                   type="button"
                   className="btn btn-sm"
-                  aria-pressed={firstSegment.showCW}
-                  onClick={() =>
-                    updateSegment(firstSegment.id, (seg) => ({ ...seg, showCW: !seg.showCW }))
+                  aria-pressed={scheduleOpen}
+                  aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
+                  disabled={isThread}
+                  onClick={() => setScheduleOpen((v) => !v)}
+                  title={
+                    isThread
+                      ? 'Scheduling is unavailable for multi-post threads'
+                      : 'Schedule post for later'
                   }
                 >
-                  CW
+                  <CalendarClock size={14} aria-hidden="true" />
+                  Schedule
                 </button>
-                {!isEditing && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    aria-label="Add post to thread"
-                    title="Add another post to start a thread"
-                    disabled={submitting}
-                    onClick={addThreadSegment}
-                  >
-                    <Layers size={14} aria-hidden="true" />
-                    Add to thread
-                  </button>
-                )}
-              </>
-            )}
-
-            {!isEditing && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                aria-pressed={scheduleOpen}
-                aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
-                disabled={isThread}
-                onClick={() => setScheduleOpen((v) => !v)}
-                title={
-                  isThread
-                    ? 'Scheduling is unavailable for multi-post threads'
-                    : 'Schedule post for later'
-                }
-              >
-                <CalendarClock size={14} aria-hidden="true" />
-                Schedule
-              </button>
-            )}
-
-            <div className="emoji-picker-wrap" ref={emojiWrapRef}>
-              <button
-                ref={emojiTriggerRef}
-                type="button"
-                className="btn btn-sm"
-                aria-haspopup="dialog"
-                aria-expanded={emojiOpen}
-                aria-label="Insert custom emoji"
-                title="Insert emoji (or type :shortcode:)"
-                onClick={() => setEmojiOpen((v) => !v)}
-              >
-                <Smile size={14} aria-hidden="true" />
-                Emoji
-              </button>
-
-              {emojiOpen && (
-                <QuickEmojiPickerPopover
-                  wrapperRef={emojiWrapRef}
-                  triggerRef={emojiTriggerRef}
-                  align="end"
-                  dialogLabel="Custom emoji picker"
-                  searchLabel="Search custom emojis"
-                  searchPlaceholder="Search emojis…"
-                  onSelect={insertEmoji}
-                  onClose={() => setEmojiOpen(false)}
-                />
               )}
+
+              <div className="emoji-picker-wrap" ref={emojiWrapRef}>
+                <button
+                  ref={emojiTriggerRef}
+                  type="button"
+                  className="btn btn-sm"
+                  aria-haspopup="dialog"
+                  aria-expanded={emojiOpen}
+                  aria-label="Insert custom emoji"
+                  title="Insert emoji (or type :shortcode:)"
+                  onClick={() => setEmojiOpen((v) => !v)}
+                >
+                  <Smile size={14} aria-hidden="true" />
+                  Emoji
+                </button>
+
+                {emojiOpen && (
+                  <QuickEmojiPickerPopover
+                    wrapperRef={emojiWrapRef}
+                    triggerRef={emojiTriggerRef}
+                    align="end"
+                    dialogLabel="Custom emoji picker"
+                    searchLabel="Search custom emojis"
+                    searchPlaceholder="Search emojis…"
+                    onSelect={insertEmoji}
+                    onClose={() => setEmojiOpen(false)}
+                  />
+                )}
+              </div>
             </div>
 
-            <select
-              className="select"
-              style={{ width: 'auto', padding: '5px 8px', fontSize: '0.82rem' }}
-              aria-label="Post visibility"
-              disabled={isEditing}
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as Visibility)}
-            >
-              <option value="public">Public</option>
-              <option value="unlisted">Quiet public (Unlisted)</option>
-              <option value="private">Followers only</option>
-              <option value="direct">Mentioned people only</option>
-            </select>
-
-            {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select
                 className="select"
-                style={{ width: 'auto', padding: '5px 8px', fontSize: '0.82rem' }}
-                aria-label="Who can quote this post"
-                value={quotePolicy}
-                onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                style={{ width: 'auto', maxWidth: 120, padding: '5px 8px', fontSize: '0.82rem' }}
+                aria-label="Post visibility"
+                disabled={isEditing}
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as Visibility)}
               >
-                <option value="public">Anyone can quote</option>
-                <option value="followers">Followers can quote</option>
-                <option value="nobody">No one can quote</option>
+                <option value="public">Public</option>
+                <option value="unlisted">Quiet public (Unlisted)</option>
+                <option value="private">Followers only</option>
+                <option value="direct">Mentioned people only</option>
               </select>
-            )}
 
-            <input
-              type="text"
-              className="input"
-              style={{ width: 54, padding: '5px 8px', fontSize: '0.82rem', textAlign: 'center' }}
-              aria-label="Post language code"
-              title="Post language (ISO 639-1, e.g. en, es, fr)"
-              placeholder="en"
-              maxLength={8}
-              value={postLanguage}
-              onChange={(e) => setPostLanguage(e.target.value)}
-            />
-
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-              {!isThread && (
-                <span
-                  style={{
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    fontVariantNumeric: 'tabular-nums',
-                    color:
-                      singleRemaining < 0
-                        ? 'var(--danger-color)'
-                        : singleRemaining < 50
-                          ? 'var(--fav-color)'
-                          : 'var(--text-muted)',
-                  }}
+              {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+                <select
+                  className="select"
+                  style={{ width: 'auto', maxWidth: 152, padding: '5px 8px', fontSize: '0.82rem' }}
+                  aria-label="Who can quote this post"
+                  value={quotePolicy}
+                  onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
                 >
-                  {singleRemaining}
-                </span>
+                  <option value="public">Anyone can quote</option>
+                  <option value="followers">Followers can quote</option>
+                  <option value="nobody">No one can quote</option>
+                </select>
               )}
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={submitting || uploading || loadingSource || anySegmentInvalid}
-              >
-                {isEditing ? (
-                  <Save size={15} aria-hidden="true" />
-                ) : scheduleOpen && !isThread ? (
-                  <CalendarClock size={15} aria-hidden="true" />
-                ) : (
-                  <Send size={15} aria-hidden="true" />
+
+              <LanguagePicker
+                value={postLanguage}
+                onChange={setPostLanguage}
+                compact
+                allowAuto
+                ariaLabel="Post language"
+                dialogLabel="Select post language"
+              />
+
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+                {!isThread && (
+                  <span
+                    style={{
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      fontVariantNumeric: 'tabular-nums',
+                      color:
+                        singleRemaining < 0
+                          ? 'var(--danger-color)'
+                          : singleRemaining < 50
+                            ? 'var(--fav-color)'
+                            : 'var(--text-muted)',
+                    }}
+                  >
+                    {singleRemaining}
+                  </span>
                 )}
-                {submitting
-                  ? isEditing
-                    ? 'Saving…'
-                    : scheduleOpen && !isThread
-                      ? 'Scheduling…'
-                      : publishProgress
-                        ? `Publishing ${publishProgress.current}/${publishProgress.total}…`
-                        : 'Publishing…'
-                  : isEditing
-                    ? 'Save Edit'
-                    : scheduleOpen && !isThread
-                      ? 'Schedule'
-                      : isThread
-                        ? `Publish thread (${segments.length})`
-                        : 'Publish'}
-              </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting || uploading || loadingSource || anySegmentInvalid}
+                >
+                  {isEditing ? (
+                    <Save size={15} aria-hidden="true" />
+                  ) : scheduleOpen && !isThread ? (
+                    <CalendarClock size={15} aria-hidden="true" />
+                  ) : (
+                    <Send size={15} aria-hidden="true" />
+                  )}
+                  {submitting
+                    ? isEditing
+                      ? 'Saving…'
+                      : scheduleOpen && !isThread
+                        ? 'Scheduling…'
+                        : publishProgress
+                          ? `Publishing ${publishProgress.current}/${publishProgress.total}…`
+                          : 'Publishing…'
+                    : isEditing
+                      ? 'Save Edit'
+                      : scheduleOpen && !isThread
+                        ? 'Schedule'
+                        : isThread
+                          ? `Publish thread (${segments.length})`
+                          : 'Publish'}
+                </button>
+              </div>
             </div>
           </div>
         </form>

@@ -139,7 +139,7 @@ describe('App document.title synchronization', () => {
     expect(document.title).toBe('Sign in — Solarium');
 
     // Launch Demo mode -> Home
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(screen.getByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -212,7 +212,7 @@ describe('App document.title synchronization', () => {
 
     render(<App />);
     await screen.findByText(/A calm, sunlit room for the Fediverse/i);
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(screen.getByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(document.title).toBe('Home — Solarium');
     });

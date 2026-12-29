@@ -164,11 +164,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
             type="button"
             className="auth-demo-link"
             disabled={Boolean(busy)}
-            aria-label={
-              busy === 'demo'
-                ? 'Launching interactive demo…'
-                : 'Try interactive demo (Launch Interactive Mastodon 5.0 Demo)'
-            }
             onClick={() => void runAction('demo')}
           >
             {busy === 'demo' ? 'Launching…' : 'Try interactive demo'}
