@@ -582,4 +582,62 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
       'var(--scroll-pad-buffer)',
     );
   });
+
+  it('measures depth-3 ThreadView headers and detects dynamic header swaps inside div.thread-page', async () => {
+    const ThreadShell: React.FC<{ headerKey: string }> = ({ headerKey }) => {
+      useChromeScrollOffsets({ active: true, route: { view: 'home' }, fontScale: 'md' });
+      return (
+        <>
+          <main id="main-timeline" className="center-column">
+            <div className="mobile-topbar" data-testid="mobile-topbar" />
+            <section data-testid="thread-section">
+              <div className="thread-page" data-testid="thread-page">
+                <header key={headerKey} className="center-header" data-testid="thread-header" />
+              </div>
+            </section>
+          </main>
+          <nav className="mobile-nav" data-testid="mobile-nav" />
+        </>
+      );
+    };
+
+    const { rerender, getByTestId } = render(<ThreadShell headerKey="thread-a" />);
+    const topbar = getByTestId('mobile-topbar');
+    const mobileNav = getByTestId('mobile-nav');
+    const firstHeader = getByTestId('thread-header');
+    topbar.style.display = 'none';
+    mobileNav.style.display = 'none';
+    mockElementHeight(firstHeader, 80);
+
+    const observer = MockResizeObserver.instances[0];
+    expect(observer.observed.has(firstHeader)).toBe(true);
+
+    act(() => {
+      observer.trigger();
+      flushAnimationFrames();
+    });
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(80px + var(--scroll-pad-buffer))',
+    );
+
+    // Replace the header in place inside div.thread-page with a taller one
+    rerender(<ThreadShell headerKey="thread-b" />);
+    const secondHeader = getByTestId('thread-header');
+    expect(secondHeader).not.toBe(firstHeader);
+    mockElementHeight(secondHeader, 112);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(observer.observed.has(firstHeader)).toBe(false);
+    expect(observer.observed.has(secondHeader)).toBe(true);
+
+    act(() => {
+      flushAnimationFrames();
+    });
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(112px + var(--scroll-pad-buffer))',
+    );
+  });
 });

@@ -39,23 +39,7 @@ function getDirectViewContainers(mainTimeline: Element | null): Element[] {
 }
 
 function findCenterHeader(mainTimeline: Element | null): Element | null {
-  if (!mainTimeline) {
-    return document.querySelector('#main-timeline .center-header');
-  }
-  for (const child of Array.from(mainTimeline.children)) {
-    if (child.classList.contains('center-header')) {
-      return child;
-    }
-    if (child.classList.contains('mobile-topbar')) {
-      continue;
-    }
-    for (const grandChild of Array.from(child.children)) {
-      if (grandChild.classList.contains('center-header')) {
-        return grandChild;
-      }
-    }
-  }
-  return null;
+  return mainTimeline?.querySelector('.center-header') ?? null;
 }
 
 /**
@@ -94,6 +78,7 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
     let observedHeader: Element | null = null;
     let observedMobileNav: Element | null = null;
     let observedMainTimeline: Element | null = null;
+    let observedHeaderParent: Element | null = null;
     const observedContainers = new Set<Element>();
 
     let lastScrollPadTop: string | null = root.style.getPropertyValue('--scroll-pad-top') || null;
@@ -156,17 +141,24 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
     const syncMutationTargets = (targetMainTimeline: Element | null) => {
       if (!mutationObserver) return;
       if (!targetMainTimeline) {
-        if (observedMainTimeline !== null || observedContainers.size > 0) {
+        if (
+          observedMainTimeline !== null ||
+          observedHeaderParent !== null ||
+          observedContainers.size > 0
+        ) {
           mutationObserver.disconnect();
           observedMainTimeline = null;
+          observedHeaderParent = null;
           observedContainers.clear();
         }
         return;
       }
 
       const nextContainers = getDirectViewContainers(targetMainTimeline);
+      const nextHeaderParent = findCenterHeader(targetMainTimeline)?.parentElement ?? null;
       const targetsChanged =
         targetMainTimeline !== observedMainTimeline ||
+        nextHeaderParent !== observedHeaderParent ||
         nextContainers.length !== observedContainers.size ||
         nextContainers.some((container) => !observedContainers.has(container));
 
@@ -175,10 +167,14 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       mutationObserver.disconnect();
       observedContainers.clear();
       observedMainTimeline = targetMainTimeline;
+      observedHeaderParent = nextHeaderParent;
       mutationObserver.observe(targetMainTimeline, { childList: true });
       for (const container of nextContainers) {
         mutationObserver.observe(container, { childList: true });
         observedContainers.add(container);
+      }
+      if (nextHeaderParent) {
+        mutationObserver.observe(nextHeaderParent, { childList: true });
       }
     };
 
@@ -287,6 +283,7 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       resizeObserver.disconnect();
       mutationObserver?.disconnect();
       observedMainTimeline = null;
+      observedHeaderParent = null;
       observedContainers.clear();
       window.removeEventListener('resize', onViewportChange);
       if (mediaQuery) {
