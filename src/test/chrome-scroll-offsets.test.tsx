@@ -126,9 +126,34 @@ describe('Tokenized scroll-padding CSS (WCAG 2.2 SC 2.4.11 / C43)', () => {
 describe('useChromeScrollOffsets dynamic chrome height sync', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
   const originalMatchMedia = window.matchMedia;
+  const originalRequestAnimationFrame = window.requestAnimationFrame;
+  const originalCancelAnimationFrame = window.cancelAnimationFrame;
+
+  let rafCallbacks: Map<number, FrameRequestCallback>;
+  let nextRafId: number;
+  let cancelAnimationFrameSpy: ReturnType<typeof vi.fn>;
+
+  const flushAnimationFrames = () => {
+    const entries = Array.from(rafCallbacks.entries());
+    rafCallbacks.clear();
+    for (const [, cb] of entries) {
+      cb(performance.now());
+    }
+  };
 
   beforeEach(() => {
     MockResizeObserver.instances = [];
+    rafCallbacks = new Map();
+    nextRafId = 1;
+    cancelAnimationFrameSpy = vi.fn((id: number) => {
+      rafCallbacks.delete(id);
+    });
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    window.cancelAnimationFrame = cancelAnimationFrameSpy as unknown as typeof window.cancelAnimationFrame;
     document.documentElement.style.removeProperty('--scroll-pad-top');
     document.documentElement.style.removeProperty('--scroll-pad-bottom');
     globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
@@ -137,6 +162,9 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
   afterEach(() => {
     globalThis.ResizeObserver = originalResizeObserver;
     window.matchMedia = originalMatchMedia;
+    window.requestAnimationFrame = originalRequestAnimationFrame;
+    window.cancelAnimationFrame = originalCancelAnimationFrame;
+    vi.restoreAllMocks();
     document.documentElement.style.removeProperty('--scroll-pad-top');
     document.documentElement.style.removeProperty('--scroll-pad-bottom');
   });
@@ -158,6 +186,7 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
 
     act(() => {
       observer.trigger();
+      flushAnimationFrames();
     });
 
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
@@ -171,6 +200,7 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
     mockElementHeight(header, 108);
     act(() => {
       observer.trigger();
+      flushAnimationFrames();
     });
 
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
@@ -213,6 +243,7 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
 
     act(() => {
       mediaListeners.forEach((cb) => cb());
+      flushAnimationFrames();
     });
 
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
@@ -229,6 +260,7 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
 
     act(() => {
       mediaListeners.forEach((cb) => cb());
+      flushAnimationFrames();
     });
 
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
@@ -263,7 +295,7 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
     expect(observer.observed.has(header)).toBe(true);
 
     act(() => {
-      observer.trigger();
+      flushAnimationFrames();
     });
 
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
@@ -278,5 +310,276 @@ describe('useChromeScrollOffsets dynamic chrome height sync', () => {
     expect(() => render(<ShellHarness />)).not.toThrow();
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe('');
     expect(document.documentElement.style.getPropertyValue('--scroll-pad-bottom')).toBe('');
+  });
+
+  it('performs only a single layout measurement pass on initial mount', () => {
+    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle');
+    render(<ShellHarness />);
+
+    // 3 chrome elements (.mobile-topbar, .center-header, .mobile-nav) measured once each
+    expect(getComputedStyleSpy).toHaveBeenCalledTimes(3);
+    expect(rafCallbacks.size).toBe(0);
+  });
+
+  it('ignores nested post container mutations inside #main-timeline without querying .center-header or recalculating offsets', async () => {
+    const OriginalMutationObserver = globalThis.MutationObserver;
+    let mutationCallbackCount = 0;
+    class CountingMutationObserver extends OriginalMutationObserver {
+      constructor(callback: MutationCallback) {
+        super((records, obs) => {
+          mutationCallbackCount += 1;
+          callback(records, obs);
+        });
+      }
+    }
+    globalThis.MutationObserver = CountingMutationObserver;
+
+    const TimelineShell: React.FC = () => {
+      useChromeScrollOffsets({ active: true, route: { view: 'home' }, fontScale: 'md' });
+      return (
+        <>
+          <main id="main-timeline" className="center-column">
+            <div className="mobile-topbar" data-testid="mobile-topbar" />
+            <div data-testid="timeline-view-root">
+              <header className="center-header" data-testid="center-header" />
+              <section data-testid="post-list" />
+            </div>
+          </main>
+          <nav className="mobile-nav" data-testid="mobile-nav" />
+        </>
+      );
+    };
+
+    try {
+      const { getByTestId } = render(<TimelineShell />);
+      const mainTimeline = document.getElementById('main-timeline')!;
+      const topbar = getByTestId('mobile-topbar');
+      const header = getByTestId('center-header');
+      const mobileNav = getByTestId('mobile-nav');
+      const postList = getByTestId('post-list');
+
+      topbar.style.display = 'none';
+      mobileNav.style.display = 'none';
+      mockElementHeight(header, 72);
+
+      act(() => {
+        MockResizeObserver.instances[0].trigger();
+        flushAnimationFrames();
+      });
+
+      const querySpy = vi.spyOn(mainTimeline, 'querySelector');
+      const rectSpy = vi.spyOn(header, 'getBoundingClientRect');
+      const setPropertySpy = vi.spyOn(document.documentElement.style, 'setProperty');
+      mutationCallbackCount = 0;
+
+      // Simulate streaming & pagination post appends inside nested <section>
+      for (let i = 0; i < 20; i += 1) {
+        const article = document.createElement('article');
+        article.className = 'status-card';
+        article.textContent = `Post ${i}`;
+        postList.appendChild(article);
+      }
+
+      await act(async () => {
+        await Promise.resolve();
+        flushAnimationFrames();
+      });
+
+      expect(mutationCallbackCount).toBe(0);
+      expect(querySpy).not.toHaveBeenCalled();
+      expect(rectSpy).not.toHaveBeenCalled();
+      expect(setPropertySpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.MutationObserver = OriginalMutationObserver;
+    }
+  });
+
+  it('coalesces consecutive resize and ResizeObserver triggers within one frame into a single measurement pass', () => {
+    const { getByTestId, unmount } = render(<ShellHarness />);
+    const topbar = getByTestId('mobile-topbar');
+    const header = getByTestId('center-header');
+    const mobileNav = getByTestId('mobile-nav');
+
+    topbar.style.display = 'none';
+    mobileNav.style.display = 'none';
+    mockElementHeight(header, 84);
+
+    const rectSpy = vi.spyOn(header, 'getBoundingClientRect');
+    rectSpy.mockClear();
+
+    const observer = MockResizeObserver.instances[0];
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event('resize'));
+      observer.trigger();
+      window.dispatchEvent(new Event('resize'));
+      observer.trigger();
+    });
+
+    // No synchronous layout read before rAF flushes, and only one rAF queued
+    expect(rectSpy).not.toHaveBeenCalled();
+    expect(rafCallbacks.size).toBe(1);
+
+    act(() => {
+      flushAnimationFrames();
+    });
+
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(84px + var(--scroll-pad-buffer))',
+    );
+
+    // Pending rAF handle is canceled on unmount
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(rafCallbacks.size).toBe(1);
+
+    unmount();
+    expect(cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+    expect(rafCallbacks.size).toBe(0);
+  });
+
+  it('skips root CSS setProperty writes when computed chrome heights are unchanged', () => {
+    const { getByTestId } = render(<ShellHarness />);
+    const topbar = getByTestId('mobile-topbar');
+    const header = getByTestId('center-header');
+    const mobileNav = getByTestId('mobile-nav');
+
+    topbar.style.display = 'none';
+    mobileNav.style.display = 'none';
+    mockElementHeight(header, 72);
+
+    const setPropertySpy = vi.spyOn(document.documentElement.style, 'setProperty');
+    const removePropertySpy = vi.spyOn(document.documentElement.style, 'removeProperty');
+
+    const observer = MockResizeObserver.instances[0];
+    act(() => {
+      observer.trigger();
+      flushAnimationFrames();
+    });
+
+    expect(setPropertySpy).toHaveBeenCalledTimes(2);
+    expect(removePropertySpy).not.toHaveBeenCalled();
+
+    // Trigger again with identical heights
+    setPropertySpy.mockClear();
+    removePropertySpy.mockClear();
+
+    act(() => {
+      observer.trigger();
+      flushAnimationFrames();
+    });
+
+    expect(setPropertySpy).not.toHaveBeenCalled();
+    expect(removePropertySpy).not.toHaveBeenCalled();
+  });
+
+  it('reuses ResizeObserver and preserves root scroll-padding properties across route and fontScale changes', () => {
+    const { getByTestId, rerender } = render(<ShellHarness route={{ view: 'home' }} fontScale="md" />);
+    const topbar = getByTestId('mobile-topbar');
+    const header = getByTestId('center-header');
+    const mobileNav = getByTestId('mobile-nav');
+
+    topbar.style.display = 'none';
+    mobileNav.style.display = 'none';
+    mockElementHeight(header, 72);
+
+    const initialObserver = MockResizeObserver.instances[0];
+    act(() => {
+      initialObserver.trigger();
+      flushAnimationFrames();
+    });
+
+    const removePropertySpy = vi.spyOn(document.documentElement.style, 'removeProperty');
+
+    rerender(<ShellHarness route={{ view: 'local' }} fontScale="md" />);
+
+    expect(MockResizeObserver.instances).toHaveLength(1);
+    expect(initialObserver.disconnected).toBe(false);
+    expect(removePropertySpy).not.toHaveBeenCalled();
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(72px + var(--scroll-pad-buffer))',
+    );
+
+    // Simulate header growing when fontScale changes to lg
+    mockElementHeight(header, 96);
+    rerender(<ShellHarness route={{ view: 'local' }} fontScale="lg" />);
+
+    expect(MockResizeObserver.instances).toHaveLength(1);
+    expect(initialObserver.disconnected).toBe(false);
+
+    act(() => {
+      flushAnimationFrames();
+    });
+
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(96px + var(--scroll-pad-buffer))',
+    );
+  });
+
+  it('observes depth-2 async headers (e.g. ProfileView skeleton-to-header swap) and Suspense view swaps', async () => {
+    const AsyncViewShell: React.FC<{ stage: 'suspense' | 'profile-loading' | 'profile-loaded' }> = ({ stage }) => {
+      useChromeScrollOffsets({ active: true, route: { view: 'profile', accountId: '1' }, fontScale: 'md' });
+      return (
+        <>
+          <main id="main-timeline" className="center-column">
+            <div className="mobile-topbar" data-testid="mobile-topbar" />
+            {stage === 'suspense' ? (
+              <div key="fallback" data-testid="suspense-fallback">
+                Loading view...
+              </div>
+            ) : (
+              <div key="profile-root" data-testid="profile-root">
+                {stage === 'profile-loading' ? (
+                  <div className="profile-header-skeleton" data-testid="profile-skeleton" />
+                ) : (
+                  <header className="center-header" data-testid="profile-header" />
+                )}
+                <section data-testid="profile-posts" />
+              </div>
+            )}
+          </main>
+          <nav className="mobile-nav" data-testid="mobile-nav" />
+        </>
+      );
+    };
+
+    const { rerender, getByTestId } = render(<AsyncViewShell stage="suspense" />);
+    const topbar = getByTestId('mobile-topbar');
+    const mobileNav = getByTestId('mobile-nav');
+    topbar.style.display = 'none';
+    mobileNav.style.display = 'none';
+
+    // Step 1: Suspense resolves to ProfileView loading skeleton (no .center-header yet)
+    rerender(<AsyncViewShell stage="profile-loading" />);
+    await act(async () => {
+      await Promise.resolve();
+      flushAnimationFrames();
+    });
+
+    // Step 2: Async profile load swaps skeleton for depth-2 <header className="center-header"> inside same root <div>
+    rerender(<AsyncViewShell stage="profile-loaded" />);
+    const profileHeader = getByTestId('profile-header');
+    mockElementHeight(profileHeader, 88);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const observer = MockResizeObserver.instances[0];
+    expect(MockResizeObserver.instances).toHaveLength(1);
+    expect(observer.observed.has(profileHeader)).toBe(true);
+
+    act(() => {
+      flushAnimationFrames();
+    });
+
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-top')).toBe(
+      'calc(88px + var(--scroll-pad-buffer))',
+    );
+    expect(document.documentElement.style.getPropertyValue('--scroll-pad-bottom')).toBe(
+      'var(--scroll-pad-buffer)',
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { FontScale, RouteState } from '../state/AppContext';
 
 const MOBILE_BREAKPOINT_QUERY = '(max-width: 820px)';
@@ -7,6 +7,10 @@ export interface UseChromeScrollOffsetsOptions {
   active: boolean;
   route: RouteState;
   fontScale: FontScale;
+}
+
+interface ChromeScrollOffsetsController {
+  onRouteOrFontScaleChange: () => void;
 }
 
 function measureVisibleHeight(el: Element | null): number {
@@ -22,12 +26,53 @@ function clearScrollPaddingOverrides(root: HTMLElement): void {
   root.style.removeProperty('--scroll-pad-bottom');
 }
 
+function getDirectViewContainers(mainTimeline: Element | null): Element[] {
+  if (!mainTimeline) return [];
+  const containers: Element[] = [];
+  for (const child of Array.from(mainTimeline.children)) {
+    if (child.classList.contains('mobile-topbar') || child.classList.contains('center-header')) {
+      continue;
+    }
+    containers.push(child);
+  }
+  return containers;
+}
+
+function findCenterHeader(mainTimeline: Element | null): Element | null {
+  if (!mainTimeline) {
+    return document.querySelector('#main-timeline .center-header');
+  }
+  for (const child of Array.from(mainTimeline.children)) {
+    if (child.classList.contains('center-header')) {
+      return child;
+    }
+    if (child.classList.contains('mobile-topbar')) {
+      continue;
+    }
+    for (const grandChild of Array.from(child.children)) {
+      if (grandChild.classList.contains('center-header')) {
+        return grandChild;
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Observes sticky/fixed shell chrome (`.mobile-topbar`, active `#main-timeline .center-header`,
  * and `.mobile-nav`) with ResizeObserver and syncs `--scroll-pad-top` / `--scroll-pad-bottom`
  * on `document.documentElement` so keyboard-focused controls stay unobscured (WCAG 2.2 SC 2.4.11 / C43).
  */
 export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeScrollOffsetsOptions): void {
+  const controllerRef = useRef<ChromeScrollOffsetsController | null>(null);
+  const latestRouteRef = useRef(route);
+  const latestFontScaleRef = useRef(fontScale);
+  const prevRouteRef = useRef(route);
+  const prevFontScaleRef = useRef(fontScale);
+
+  latestRouteRef.current = route;
+  latestFontScaleRef.current = fontScale;
+
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const root = document.documentElement;
@@ -41,10 +86,37 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       return;
     }
 
-    const mainTimeline = document.getElementById('main-timeline');
+    prevRouteRef.current = latestRouteRef.current;
+    prevFontScaleRef.current = latestFontScaleRef.current;
+
+    let mainTimeline = document.getElementById('main-timeline');
     let observedTopbar: Element | null = null;
     let observedHeader: Element | null = null;
     let observedMobileNav: Element | null = null;
+    let observedMainTimeline: Element | null = null;
+    const observedContainers = new Set<Element>();
+
+    let lastScrollPadTop: string | null = root.style.getPropertyValue('--scroll-pad-top') || null;
+    let lastScrollPadBottom: string | null = root.style.getPropertyValue('--scroll-pad-bottom') || null;
+
+    let rafId: number | null = null;
+    let pendingSync = false;
+
+    const applyRootProperty = (
+      prop: '--scroll-pad-top' | '--scroll-pad-bottom',
+      nextValue: string | null,
+      prevValue: string | null,
+    ): string | null => {
+      if (nextValue === prevValue) {
+        return prevValue;
+      }
+      if (nextValue !== null) {
+        root.style.setProperty(prop, nextValue);
+      } else {
+        root.style.removeProperty(prop);
+      }
+      return nextValue;
+    };
 
     const updateOffsets = () => {
       const topbarHeight = measureVisibleHeight(observedTopbar);
@@ -54,77 +126,140 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       const topChromeHeight = Math.ceil(topbarHeight + headerHeight);
       const bottomChromeHeight = Math.ceil(mobileNavHeight);
 
-      if (topChromeHeight > 0) {
-        root.style.setProperty('--scroll-pad-top', `calc(${topChromeHeight}px + var(--scroll-pad-buffer))`);
-      } else {
-        root.style.removeProperty('--scroll-pad-top');
+      const nextTop =
+        topChromeHeight > 0 ? `calc(${topChromeHeight}px + var(--scroll-pad-buffer))` : null;
+      const nextBottom =
+        bottomChromeHeight > 0
+          ? `calc(${bottomChromeHeight}px + var(--scroll-pad-buffer))`
+          : topChromeHeight > 0
+            ? 'var(--scroll-pad-buffer)'
+            : null;
+
+      lastScrollPadTop = applyRootProperty('--scroll-pad-top', nextTop, lastScrollPadTop);
+      lastScrollPadBottom = applyRootProperty('--scroll-pad-bottom', nextBottom, lastScrollPadBottom);
+    };
+
+    const cancelScheduledUpdate = () => {
+      if (rafId !== null) {
+        if (typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(rafId);
+        } else {
+          window.clearTimeout(rafId);
+        }
+        rafId = null;
+      }
+      pendingSync = false;
+    };
+
+    let mutationObserver: MutationObserver | null = null;
+
+    const syncMutationTargets = (targetMainTimeline: Element | null) => {
+      if (!mutationObserver) return;
+      if (!targetMainTimeline) {
+        if (observedMainTimeline !== null || observedContainers.size > 0) {
+          mutationObserver.disconnect();
+          observedMainTimeline = null;
+          observedContainers.clear();
+        }
+        return;
       }
 
-      if (bottomChromeHeight > 0) {
-        root.style.setProperty('--scroll-pad-bottom', `calc(${bottomChromeHeight}px + var(--scroll-pad-buffer))`);
-      } else if (topChromeHeight > 0) {
-        root.style.setProperty('--scroll-pad-bottom', 'var(--scroll-pad-buffer)');
-      } else {
-        root.style.removeProperty('--scroll-pad-bottom');
+      const nextContainers = getDirectViewContainers(targetMainTimeline);
+      const targetsChanged =
+        targetMainTimeline !== observedMainTimeline ||
+        nextContainers.length !== observedContainers.size ||
+        nextContainers.some((container) => !observedContainers.has(container));
+
+      if (!targetsChanged) return;
+
+      mutationObserver.disconnect();
+      observedContainers.clear();
+      observedMainTimeline = targetMainTimeline;
+      mutationObserver.observe(targetMainTimeline, { childList: true });
+      for (const container of nextContainers) {
+        mutationObserver.observe(container, { childList: true });
+        observedContainers.add(container);
       }
     };
 
     const resizeObserver = new ResizeObserver(() => {
-      updateOffsets();
+      scheduleUpdate(false);
     });
 
     const syncObservedElements = () => {
-      const nextTopbar = document.querySelector('.mobile-topbar');
-      const nextHeader = mainTimeline
-        ? mainTimeline.querySelector('.center-header')
-        : document.querySelector('#main-timeline .center-header');
-      const nextMobileNav = document.querySelector('.mobile-nav');
+      const currentMainTimeline = mainTimeline?.isConnected
+        ? mainTimeline
+        : document.getElementById('main-timeline');
+      mainTimeline = currentMainTimeline;
 
-      let changed = false;
+      syncMutationTargets(currentMainTimeline);
+
+      const nextTopbar = document.querySelector('.mobile-topbar');
+      const nextHeader = findCenterHeader(currentMainTimeline);
+      const nextMobileNav = document.querySelector('.mobile-nav');
 
       if (nextTopbar !== observedTopbar) {
         if (observedTopbar) resizeObserver.unobserve(observedTopbar);
         if (nextTopbar) resizeObserver.observe(nextTopbar);
         observedTopbar = nextTopbar;
-        changed = true;
       }
 
       if (nextHeader !== observedHeader) {
         if (observedHeader) resizeObserver.unobserve(observedHeader);
         if (nextHeader) resizeObserver.observe(nextHeader);
         observedHeader = nextHeader;
-        changed = true;
       }
 
       if (nextMobileNav !== observedMobileNav) {
         if (observedMobileNav) resizeObserver.unobserve(observedMobileNav);
         if (nextMobileNav) resizeObserver.observe(nextMobileNav);
         observedMobileNav = nextMobileNav;
-        changed = true;
-      }
-
-      if (changed) {
-        updateOffsets();
       }
     };
+
+    const flushScheduledUpdate = () => {
+      rafId = null;
+      const shouldSync = pendingSync;
+      pendingSync = false;
+      if (shouldSync) {
+        syncObservedElements();
+      }
+      updateOffsets();
+    };
+
+    const scheduleUpdate = (needsSync = false) => {
+      if (needsSync) {
+        pendingSync = true;
+      }
+      if (rafId !== null) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(flushScheduledUpdate);
+      } else {
+        rafId = window.setTimeout(flushScheduledUpdate, 0);
+      }
+    };
+
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(() => {
+        const currentMainTimeline = mainTimeline?.isConnected
+          ? mainTimeline
+          : document.getElementById('main-timeline');
+        mainTimeline = currentMainTimeline;
+        syncMutationTargets(currentMainTimeline);
+
+        const currentHeader = findCenterHeader(currentMainTimeline);
+        if (currentHeader !== observedHeader) {
+          syncObservedElements();
+          scheduleUpdate(false);
+        }
+      });
+    }
 
     syncObservedElements();
     updateOffsets();
 
-    let mutationObserver: MutationObserver | null = null;
-    if (mainTimeline && typeof MutationObserver !== 'undefined') {
-      mutationObserver = new MutationObserver(() => {
-        const currentHeader = mainTimeline.querySelector('.center-header');
-        if (currentHeader !== observedHeader) {
-          syncObservedElements();
-        }
-      });
-      mutationObserver.observe(mainTimeline, { childList: true, subtree: true });
-    }
-
     const onViewportChange = () => {
-      syncObservedElements();
-      updateOffsets();
+      scheduleUpdate(true);
     };
 
     window.addEventListener('resize', onViewportChange);
@@ -139,9 +274,20 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       }
     }
 
+    controllerRef.current = {
+      onRouteOrFontScaleChange: () => {
+        syncObservedElements();
+        scheduleUpdate(false);
+      },
+    };
+
     return () => {
+      controllerRef.current = null;
+      cancelScheduledUpdate();
       resizeObserver.disconnect();
       mutationObserver?.disconnect();
+      observedMainTimeline = null;
+      observedContainers.clear();
       window.removeEventListener('resize', onViewportChange);
       if (mediaQuery) {
         if (typeof mediaQuery.removeEventListener === 'function') {
@@ -152,5 +298,14 @@ export function useChromeScrollOffsets({ active, route, fontScale }: UseChromeSc
       }
       clearScrollPaddingOverrides(root);
     };
-  }, [active, route, fontScale]);
+  }, [active]);
+
+  useEffect(() => {
+    if (prevRouteRef.current === route && prevFontScaleRef.current === fontScale) {
+      return;
+    }
+    prevRouteRef.current = route;
+    prevFontScaleRef.current = fontScale;
+    controllerRef.current?.onRouteOrFontScaleChange();
+  }, [route, fontScale]);
 }
