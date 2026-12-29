@@ -2135,7 +2135,7 @@ export const ComposerModal: React.FC = () => {
                     placeholder={
                       loadingSource
                         ? 'Loading post text…'
-                        : 'What’s on your mind? Type @ to mention… (Ctrl+Enter to post)'
+                        : 'What’s on your mind? Type @ to mention or # for tags… (Ctrl+Enter to post)'
                     }
                     value={firstSegment.text}
                     onChange={(val) => updateSegment(firstSegment.id, (seg) => ({ ...seg, text: val }))}
@@ -2258,7 +2258,7 @@ export const ComposerModal: React.FC = () => {
                           style={{ minHeight: 88 }}
                           placeholder={
                             segIndex === 0
-                              ? 'What’s on your mind? Type @ to mention… (Ctrl+Enter to post)'
+                              ? 'What’s on your mind? Type @ to mention or # for tags… (Ctrl+Enter to post)'
                               : 'Add another post to your thread…'
                           }
                           value={seg.text}

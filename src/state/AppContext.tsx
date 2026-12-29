@@ -30,6 +30,10 @@ import {
   type DraftMediaItem,
   type DraftRecord,
 } from '../utils/drafts';
+import {
+  buildHashtagDirectory,
+  type HashtagCandidate,
+} from '../utils/hashtagAutocomplete';
 import type {
   Account,
   AuthSession,
@@ -42,6 +46,7 @@ import type {
   MediaAttachment,
   QuoteApprovalPolicy,
   Status,
+  Tag,
   UserAccountPreferences,
   Visibility,
 } from '../api/types';
@@ -257,6 +262,7 @@ export interface AppCoreContextValue {
   collections: Collection[];
   customEmojis: CustomEmoji[];
   mentionDirectory: MentionCandidate[];
+  tagDirectory: HashtagCandidate[];
   prefs: UserPreferences;
   hasServerPrefOverride: boolean;
   route: RouteState;
@@ -288,6 +294,7 @@ export interface AppActionsContextValue {
   refreshLists: () => Promise<void>;
   refreshCollections: () => Promise<void>;
   ensureCustomEmojis: () => Promise<CustomEmoji[]>;
+  ensureTagDirectory: () => Promise<HashtagCandidate[]>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
@@ -460,6 +467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [collections, setCollections] = useState<Collection[]>([]);
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>([]);
   const [mentionDirectory, setMentionDirectory] = useState<MentionCandidate[]>([]);
+  const [tagDirectory, setTagDirectory] = useState<HashtagCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [timelineVersion, setTimelineVersion] = useState(0);
@@ -474,6 +482,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const warmedMentionSessionRef = useRef<string | null>(null);
   const customEmojiCacheRef = useRef<Map<string, CustomEmoji[]>>(new Map());
   const customEmojiInFlightRef = useRef<Map<string, Promise<CustomEmoji[]>>>(new Map());
+  const tagDirectoryCacheRef = useRef<Map<string, HashtagCandidate[]>>(new Map());
+  const tagDirectoryInFlightRef = useRef<Map<string, Promise<HashtagCandidate[]>>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
@@ -946,6 +956,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCollections([]);
       setCustomEmojis([]);
       setMentionDirectory([]);
+      setTagDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
       warmedMentionSessionRef.current = null;
@@ -1185,6 +1196,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return req;
   }, [client, sessionInstance]);
 
+  const ensureTagDirectory = useCallback(async (): Promise<HashtagCandidate[]> => {
+    if (!client || !sessionKey) {
+      return [];
+    }
+    const key = sessionKey;
+    const cached = tagDirectoryCacheRef.current.get(key);
+    if (cached) {
+      setTagDirectory(cached);
+      return cached;
+    }
+    const existing = tagDirectoryInFlightRef.current.get(key);
+    if (existing) {
+      return existing;
+    }
+    const sessionGen = sessionGenRef.current;
+    const followedPromise = client.isAuthenticated
+      ? client.getFollowedTags().catch(() => [] as Tag[])
+      : Promise.resolve([] as Tag[]);
+    const trendingPromise = client.getTrendingTags().catch(() => [] as Tag[]);
+
+    const req = Promise.all([followedPromise, trendingPromise])
+      .then(([followed, trending]) => {
+        const merged = buildHashtagDirectory(followed, trending);
+        tagDirectoryCacheRef.current.set(key, merged);
+        tagDirectoryInFlightRef.current.delete(key);
+        if (sessionGenRef.current === sessionGen) {
+          setTagDirectory(merged);
+        }
+        return merged;
+      })
+      .catch(() => {
+        tagDirectoryInFlightRef.current.delete(key);
+        return [] as HashtagCandidate[];
+      });
+
+    tagDirectoryInFlightRef.current.set(key, req);
+    return req;
+  }, [client, sessionKey]);
+
   useEffect(() => {
     setServerPreferences(null);
     setLists([]);
@@ -1194,6 +1244,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUnreadMessagesCount(0);
     setCustomEmojis(
       sessionInstance ? (customEmojiCacheRef.current.get(sessionInstance) ?? []) : [],
+    );
+    setTagDirectory(
+      sessionKey ? (tagDirectoryCacheRef.current.get(sessionKey) ?? []) : [],
     );
     if (warmedMentionSessionRef.current !== sessionKey) {
       warmedMentionSessionRef.current = null;
@@ -1737,6 +1790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       collections,
       customEmojis,
       mentionDirectory,
+      tagDirectory,
       prefs,
       hasServerPrefOverride,
       route,
@@ -1757,6 +1811,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       collections,
       customEmojis,
       mentionDirectory,
+      tagDirectory,
       prefs,
       hasServerPrefOverride,
       route,
@@ -1790,6 +1845,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshLists,
       refreshCollections,
       ensureCustomEmojis,
+      ensureTagDirectory,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -1835,6 +1891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshLists,
       refreshCollections,
       ensureCustomEmojis,
+      ensureTagDirectory,
       subscribeUserStream,
       openLightbox,
       closeLightbox,

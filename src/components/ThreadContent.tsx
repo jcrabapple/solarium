@@ -1258,7 +1258,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
               variant === 'page' ? 'thread-page-inline-reply-input' : 'thread-inline-reply-input'
             }
             ariaLabel={`Reply to @${activeReplyTarget.account.username}`}
-            placeholder={`Reply to @${activeReplyTarget.account.username}… (@ to mention, : for emoji)`}
+            placeholder={`Reply to @${activeReplyTarget.account.username}… (@ to mention, # for tags, : for emoji)`}
             submitLabel="Reply"
             submittingLabel="Replying…"
             surface="inline-reply"
