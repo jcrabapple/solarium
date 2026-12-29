@@ -45,13 +45,25 @@ import type {
   WebPushSubscription,
 } from './types';
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 function makeAvatar(initials: string, bg1: string, bg2: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#g)"/><text x="60" y="72" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="44" fill="#fff">${initials}</text></svg>`;
+  const safeInitials = escapeXml(initials);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#g)"/><text x="60" y="72" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="44" fill="#fff">${safeInitials}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 function makeSceneImage(title: string, subtitle: string, c1: string, c2: string, c3: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="55%" stop-color="${c2}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs><rect width="900" height="540" fill="url(#bg)"/><circle cx="690" cy="140" r="88" fill="#ffffff" fill-opacity="0.18"/><path d="M0 390 Q240 280 460 365 T900 330 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.22"/><path d="M0 445 Q280 375 560 435 T900 410 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.32"/><text x="48" y="458" font-family="Georgia,serif" font-size="34" fill="#ffffff" fill-opacity="0.95">${title}</text><text x="48" y="494" font-family="system-ui,sans-serif" font-size="18" fill="#ffffff" fill-opacity="0.78">${subtitle}</text></svg>`;
+  const safeTitle = escapeXml(title);
+  const safeSubtitle = escapeXml(subtitle);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="55%" stop-color="${c2}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs><rect width="900" height="540" fill="url(#bg)"/><circle cx="690" cy="140" r="88" fill="#ffffff" fill-opacity="0.18"/><path d="M0 390 Q240 280 460 365 T900 330 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.22"/><path d="M0 445 Q280 375 560 435 T900 410 L900 540 L0 540 Z" fill="#000000" fill-opacity="0.32"/><text x="48" y="458" font-family="Georgia,serif" font-size="34" fill="#ffffff" fill-opacity="0.95">${safeTitle}</text><text x="48" y="494" font-family="system-ui,sans-serif" font-size="18" fill="#ffffff" fill-opacity="0.78">${safeSubtitle}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 

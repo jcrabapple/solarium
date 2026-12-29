@@ -47,26 +47,8 @@ const ListsView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
-const ComposerModal = lazy(() =>
-  import('./components/ComposerModal').then((m) => ({ default: m.ComposerModal })),
-);
-const EditProfileModal = lazy(() =>
-  import('./components/EditProfileModal').then((m) => ({ default: m.EditProfileModal })),
-);
-const MediaLightbox = lazy(() =>
-  import('./components/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
-);
-const ReportModal = lazy(() =>
-  import('./components/ReportModal').then((m) => ({ default: m.ReportModal })),
-);
-const ScheduledPostsModal = lazy(() =>
-  import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
-);
-const DraftsModal = lazy(() =>
-  import('./components/DraftsModal').then((m) => ({ default: m.DraftsModal })),
-);
-const ShortcutsModal = lazy(() =>
-  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
+const LazyOverlayModalsHost = lazy(() =>
+  import('./components/OverlayModalsHost').then((m) => ({ default: m.OverlayModalsHost })),
 );
 
 const ViewLoadingFallback: React.FC = () => (
@@ -259,124 +241,25 @@ const OverlayModalsHost: React.FC = () => {
     shortcutsOpen,
     authModalOpen,
   } = useAppOverlays();
-  const {
-    closeComposer,
-    setEditProfileOpen,
-    closeReportModal,
-    setScheduledModalOpen,
-    setDraftsModalOpen,
-    closeLightbox,
-    setShortcutsOpen,
-    setAuthModalOpen,
-  } = useAppActions();
+
+  const hasOverlayModal =
+    composer.open ||
+    editProfileOpen ||
+    Boolean(reportTarget) ||
+    scheduledModalOpen ||
+    draftsModalOpen ||
+    Boolean(lightbox) ||
+    shortcutsOpen ||
+    authModalOpen;
+
+  if (!hasOverlayModal) return null;
 
   return (
-    <>
-      {composer.open && (
-        <ErrorBoundary
-          variant="modal"
-          title="Composer could not load"
-          description="We couldn’t open the post composer right now. Your other views are unaffected."
-          resetKeys={[composer.open]}
-          onClose={closeComposer}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <ComposerModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {editProfileOpen && (
-        <ErrorBoundary
-          variant="modal"
-          title="Edit Profile could not load"
-          description="We couldn’t open the profile editor right now. Your drafts and other views are unaffected."
-          resetKeys={[editProfileOpen]}
-          onClose={() => setEditProfileOpen(false)}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <EditProfileModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {reportTarget && (
-        <ErrorBoundary
-          variant="modal"
-          title="Report dialog could not load"
-          description="We couldn’t open the report form right now. Your drafts and other views are unaffected."
-          resetKeys={[Boolean(reportTarget)]}
-          onClose={closeReportModal}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <ReportModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {scheduledModalOpen && (
-        <ErrorBoundary
-          variant="modal"
-          title="Scheduled Posts could not load"
-          description="We couldn’t open your scheduled posts right now. Your drafts and other views are unaffected."
-          resetKeys={[scheduledModalOpen]}
-          onClose={() => setScheduledModalOpen(false)}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <ScheduledPostsModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {draftsModalOpen && (
-        <ErrorBoundary
-          variant="modal"
-          title="Drafts could not load"
-          description="We couldn’t open your drafts right now. Your active workspace is unaffected."
-          resetKeys={[draftsModalOpen]}
-          onClose={() => setDraftsModalOpen(false)}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <DraftsModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {lightbox && (
-        <ErrorBoundary
-          variant="modal"
-          title="Media viewer could not load"
-          description="We couldn’t display this media right now. Your drafts and other views are unaffected."
-          resetKeys={[Boolean(lightbox)]}
-          onClose={closeLightbox}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <MediaLightbox />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {shortcutsOpen && (
-        <ErrorBoundary
-          variant="modal"
-          title="Keyboard Shortcuts could not load"
-          description="We couldn’t open the shortcuts guide right now. Your drafts and other views are unaffected."
-          resetKeys={[shortcutsOpen]}
-          onClose={() => setShortcutsOpen(false)}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <ShortcutsModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-      {authModalOpen && (
-        <ErrorBoundary
-          variant="modal"
-          title="Sign in could not load"
-          description="We couldn’t open the account sign-in dialog right now. Your current session is unaffected."
-          resetKeys={[authModalOpen]}
-          onClose={() => setAuthModalOpen(false)}
-        >
-          <Suspense fallback={<ModalLoadingFallback />}>
-            <AuthScreen isModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-    </>
+    <ErrorBoundary variant="modal" resetKeys={[hasOverlayModal]}>
+      <Suspense fallback={<ModalLoadingFallback />}>
+        <LazyOverlayModalsHost />
+      </Suspense>
+    </ErrorBoundary>
   );
 };
 
@@ -531,63 +414,46 @@ const SolariumWorkspace: React.FC = () => {
 
   const authed = activeSession.mode !== 'public';
   const routeResetKey = routeToPath(route);
-  const viewLabel = (() => {
-    switch (route.view) {
-      case 'home':
-        return 'Home';
-      case 'local':
-        return 'Local Timeline';
-      case 'federated':
-        return 'Federated Timeline';
-      case 'bookmarks':
-        return 'Bookmarks';
-      case 'favourites':
-        return 'Favourites';
-      case 'lists':
-        return 'Lists';
-      case 'list':
-        return 'List';
-      case 'tag':
-        return `#${route.tag}`;
-      case 'notifications':
-        return 'Notifications';
-      case 'messages':
-        return 'Messages';
-      case 'topics':
-        return 'Topics';
-      case 'explore':
-        return 'Explore';
-      case 'search':
-        return 'Search';
-      case 'profile':
-        return 'Profile';
-      case 'settings':
-        return 'Settings';
-      default:
-        return 'This view';
-    }
-  })();
+  const viewLabel =
+    route.view === 'tag'
+      ? `#${route.tag}`
+      : ({
+          home: 'Home',
+          local: 'Local Timeline',
+          federated: 'Federated Timeline',
+          bookmarks: 'Bookmarks',
+          favourites: 'Favourites',
+          lists: 'Lists',
+          list: 'List',
+          notifications: 'Notifications',
+          messages: 'Messages',
+          topics: 'Topics',
+          explore: 'Explore',
+          search: 'Search',
+          profile: 'Profile',
+          settings: 'Settings',
+        }[route.view] ?? 'This view');
 
   const renderCenter = () => {
     switch (route.view) {
       case 'home':
-        return <TimelineView key="home" kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
       case 'local':
-        return <TimelineView key="local" kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
+        return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
-        return <TimelineView key="federated" kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
+        return <TimelineView key={`${activeSession.id}:federated`} kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
       case 'bookmarks':
-        return <TimelineView key="bookmarks" kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
+        return <TimelineView key={`${activeSession.id}:bookmarks`} kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
-        return <TimelineView key="favourites" kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
+        return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
       case 'list': {
         const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
-        return <TimelineView key={`list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
+        return <TimelineView key={`${activeSession.id}:list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
       }
       case 'tag':
-        return <TimelineView key={`tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
+        return <TimelineView key={`${activeSession.id}:tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
       case 'messages':
@@ -603,7 +469,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'settings':
         return <SettingsView />;
       default:
-        return <TimelineView kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:default`} kind="home" title="Home" subtitle={activeSession.instance} />;
     }
   };
 

@@ -40,6 +40,47 @@ function getBaseUrl(): string {
   return typeof base === 'string' && base.trim() ? base : '/';
 }
 
+const ErrorCardContent: React.FC<{
+  isRoot?: boolean;
+  titleId?: string;
+  title: string;
+  description: string;
+  onRetry: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
+}> = ({ isRoot, titleId, title, description, onRetry, secondaryLabel, onSecondary }) => (
+  <>
+    <div className="error-boundary-badge">
+      {isRoot ? (
+        <AlertTriangle size={24} aria-hidden="true" />
+      ) : (
+        <AlertCircle size={20} aria-hidden="true" />
+      )}
+    </div>
+    {isRoot ? (
+      <h1 id={titleId} className="error-boundary-title error-boundary-title-root">
+        {title}
+      </h1>
+    ) : (
+      <h2 id={titleId} className="error-boundary-title">
+        {title}
+      </h2>
+    )}
+    <p className="error-boundary-description">{description}</p>
+    <div className="error-boundary-actions">
+      <button type="button" className="btn btn-primary" onClick={onRetry}>
+        <RotateCcw size={15} aria-hidden="true" />
+        Try again
+      </button>
+      {onSecondary && secondaryLabel && (
+        <button type="button" className="btn" onClick={onSecondary}>
+          {secondaryLabel}
+        </button>
+      )}
+    </div>
+  </>
+);
+
 const ModalErrorFallback: React.FC<{
   title: string;
   description: string;
@@ -82,24 +123,14 @@ const ModalErrorFallback: React.FC<{
             <X size={18} aria-hidden="true" />
           </button>
         )}
-        <div className="error-boundary-badge">
-          <AlertCircle size={20} aria-hidden="true" />
-        </div>
-        <h2 id="modal-error-boundary-title" className="error-boundary-title">
-          {title}
-        </h2>
-        <p className="error-boundary-description">{description}</p>
-        <div className="error-boundary-actions">
-          <button type="button" className="btn btn-primary" onClick={onRetry}>
-            <RotateCcw size={15} aria-hidden="true" />
-            Try again
-          </button>
-          {onClose && (
-            <button type="button" className="btn" onClick={onClose}>
-              Close
-            </button>
-          )}
-        </div>
+        <ErrorCardContent
+          titleId="modal-error-boundary-title"
+          title={title}
+          description={description}
+          onRetry={onRetry}
+          secondaryLabel="Close"
+          onSecondary={onClose}
+        />
       </div>
     </div>
   );
@@ -125,16 +156,11 @@ export class ErrorBoundary extends React.Component<
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {
     if (this.state.hasError && !areResetKeysEqual(prevProps.resetKeys, this.props.resetKeys)) {
-      this.setState((prev) => ({
-        hasError: false,
-        message: '',
-        retryCount: prev.retryCount + 1,
-      }));
+      this.clearError();
     }
   }
 
-  private handleReset = () => {
-    this.props.onReset?.();
+  private clearError = () => {
     this.setState((prev) => ({
       hasError: false,
       message: '',
@@ -142,13 +168,14 @@ export class ErrorBoundary extends React.Component<
     }));
   };
 
+  private handleReset = () => {
+    this.props.onReset?.();
+    this.clearError();
+  };
+
   private handleReturnHome = () => {
     if (this.props.onReturnHome) {
-      this.setState((prev) => ({
-        hasError: false,
-        message: '',
-        retryCount: prev.retryCount + 1,
-      }));
+      this.clearError();
       this.props.onReturnHome();
       return;
     }
@@ -156,11 +183,7 @@ export class ErrorBoundary extends React.Component<
   };
 
   private handleCloseModal = () => {
-    this.setState((prev) => ({
-      hasError: false,
-      message: '',
-      retryCount: prev.retryCount + 1,
-    }));
+    this.clearError();
     this.props.onClose?.();
   };
 
@@ -191,45 +214,23 @@ export class ErrorBoundary extends React.Component<
 
     if (variant === 'panel') {
       const Container = this.props.containerAs ?? 'section';
-      const containerClass = [
-        'error-boundary-panel',
-        this.props.containerClassName,
-      ]
-        .filter(Boolean)
-        .join(' ');
+      const containerClass = this.props.containerClassName
+        ? `error-boundary-panel ${this.props.containerClassName}`
+        : 'error-boundary-panel';
 
       return (
         <Container className={containerClass} role="alert">
           <div className="error-boundary-card">
-            <div className="error-boundary-badge">
-              <AlertCircle size={20} aria-hidden="true" />
-            </div>
-            <h2 className="error-boundary-title">
-              {this.props.title ?? 'This view could not load'}
-            </h2>
-            <p className="error-boundary-description">
-              {this.props.description ??
-                'Something went wrong while loading this section. Your drafts and other views are unaffected.'}
-            </p>
-            <div className="error-boundary-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={this.handleReset}
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                Try again
-              </button>
-              {this.props.onReturnHome && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={this.handleReturnHome}
-                >
-                  Return to Home
-                </button>
-              )}
-            </div>
+            <ErrorCardContent
+              title={this.props.title ?? 'This view could not load'}
+              description={
+                this.props.description ??
+                'Something went wrong while loading this section. Your drafts and other views are unaffected.'
+              }
+              onRetry={this.handleReset}
+              secondaryLabel="Return to Home"
+              onSecondary={this.props.onReturnHome ? this.handleReturnHome : undefined}
+            />
           </div>
         </Container>
       );
@@ -238,32 +239,14 @@ export class ErrorBoundary extends React.Component<
     return (
       <main className="auth-page" role="alert">
         <div className="modal-card error-boundary-card" style={{ maxWidth: 480 }}>
-          <div className="error-boundary-badge">
-            <AlertTriangle size={24} aria-hidden="true" />
-          </div>
-          <h1 className="error-boundary-title error-boundary-title-root">
-            {this.props.title ?? 'Something went wrong'}
-          </h1>
-          <p className="error-boundary-description">
-            {this.props.description ?? this.state.message}
-          </p>
-          <div className="error-boundary-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={this.handleReset}
-            >
-              <RotateCcw size={15} aria-hidden="true" />
-              Try again
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={this.handleReturnHome}
-            >
-              Return Home
-            </button>
-          </div>
+          <ErrorCardContent
+            isRoot
+            title={this.props.title ?? 'Something went wrong'}
+            description={this.props.description ?? this.state.message}
+            onRetry={this.handleReset}
+            secondaryLabel="Return Home"
+            onSecondary={this.handleReturnHome}
+          />
         </div>
       </main>
     );

@@ -18,6 +18,7 @@ import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import { ActiveFilterBar, getActiveLensFilters } from './ActiveFilterBar';
 
 function topicsDefaultKey(sessionId: string): string {
   return `solarium:topics-default:${sessionId}`;
@@ -43,7 +44,7 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
 
 export const TopicsView: React.FC = () => {
   const { client, activeSession, prefs, timelineVersion } = useAppCore();
-  const { announce, navigate } = useAppActions();
+  const { updatePrefs, announce, navigate } = useAppActions();
   const sessionId = activeSession?.id ?? null;
   const authed = activeSession?.mode !== 'public';
 
@@ -322,10 +323,26 @@ export const TopicsView: React.FC = () => {
   };
 
   const isFiltered = followedTags.length > 0 && enabledTags.length < followedTags.length;
+  const activeLensCount = getActiveLensFilters(prefs).length;
+  const hasAnyActiveFilter = isFiltered || activeLensCount > 0;
+  const showHashtagChips = !filtersOpen && isFiltered && enabledTags.length > 0;
+  const filterButtonCount =
+    isFiltered && activeLensCount > 0
+      ? ` (${enabledTags.length}/${followedTags.length} · ${activeLensCount})`
+      : isFiltered
+        ? ` (${enabledTags.length}/${followedTags.length})`
+        : activeLensCount > 0
+          ? ` (${activeLensCount})`
+          : '';
   const matchesSavedDefault =
     savedDefault !== null &&
     savedDefault.length === enabledTags.length &&
     [...savedDefault].sort().join(',') === enabledKey;
+
+  const handleClearLensFilters = () => {
+    updatePrefs({ hideBoosts: false, hideReplies: false, onlyMedia: false });
+    announce('Cleared all timeline filters');
+  };
 
   const subtitle = tagsError
     ? activeSession?.instance
@@ -350,14 +367,14 @@ export const TopicsView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
-            className={`btn btn-sm ${filtersOpen || isFiltered ? 'btn-primary' : ''}`}
+            className={`btn btn-sm ${filtersOpen || hasAnyActiveFilter ? 'btn-primary' : ''}`}
             aria-expanded={filtersOpen}
             aria-controls="topics-filter-panel"
             onClick={() => setFiltersOpen((v) => !v)}
           >
             <SlidersHorizontal size={14} aria-hidden="true" />
             <span>
-              Filters{isFiltered ? ` (${enabledTags.length}/${followedTags.length})` : ''}
+              Filters{filterButtonCount}
             </span>
           </button>
           <button
@@ -520,29 +537,36 @@ export const TopicsView: React.FC = () => {
         </div>
       )}
 
-      {/* Subtle active filter strip when panel is closed & custom subset is active */}
-      {!filtersOpen && isFiltered && enabledTags.length > 0 && (
-        <div className="topics-active-bar">
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            {enabledTags.slice(0, 8).map((tag) => (
-              <span key={tag} className="cap-chip is-on">
-                #{tag}
-              </span>
-            ))}
-            {enabledTags.length > 8 && (
-              <span className="cap-chip">+{enabledTags.length - 8} more</span>
-            )}
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ flexShrink: 0 }}
-            onClick={() => setFiltersOpen(true)}
-          >
-            Edit filters
-          </button>
-        </div>
-      )}
+      {/* Shared inline active filter strip for hashtag subset & Timeline Lens filters */}
+      <ActiveFilterBar
+        ariaLabel="Active topics and timeline filters"
+        leadingChips={
+          showHashtagChips ? (
+            <>
+              {enabledTags.slice(0, 8).map((tag) => (
+                <span key={tag} className="cap-chip is-on">
+                  #{tag}
+                </span>
+              ))}
+              {enabledTags.length > 8 && (
+                <span className="cap-chip">+{enabledTags.length - 8} more</span>
+              )}
+            </>
+          ) : undefined
+        }
+        trailingAction={
+          showHashtagChips ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ flexShrink: 0 }}
+              onClick={() => setFiltersOpen(true)}
+            >
+              Edit filters
+            </button>
+          ) : undefined
+        }
+      />
 
       {timelineError && entries.length > 0 && (
         <ViewErrorState
@@ -634,10 +658,31 @@ export const TopicsView: React.FC = () => {
         />
       ) : entries.length === 0 ? (
         <div className="empty-state">
-          <p style={{ margin: 0, fontWeight: 600 }}>No recent posts found for your selected hashtags.</p>
-          <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            Try enabling more hashtags in Filters or adjusting your Timeline Lens toggles.
-          </p>
+          {activeLensCount > 0 ? (
+            <>
+              <p style={{ margin: 0, fontWeight: 600 }}>
+                No posts match your active timeline filters for these hashtags.
+              </p>
+              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                Clear your active filters or enable more hashtags in Filters.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={handleClearLensFilters}
+              >
+                Clear filters
+              </button>
+            </>
+          ) : (
+            <>
+              <p style={{ margin: 0, fontWeight: 600 }}>No recent posts found for your selected hashtags.</p>
+              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                Try enabling more hashtags in Filters or checking back later.
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <section aria-label="Topics timeline">

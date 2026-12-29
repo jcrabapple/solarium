@@ -588,6 +588,7 @@ describe('Inline retry states across secondary views and modals', () => {
       filter_action: 'warn',
       expires_at: null,
       keywords: [{ id: 'kw-1', keyword: 'finale', whole_word: true }],
+      statuses: [],
     };
     const getFilters = vi
       .fn()
@@ -612,7 +613,6 @@ describe('Inline retry states across secondary views and modals', () => {
       id: 'col-1',
       name: 'Design Systems',
       description: 'Curated UI engineers',
-      visibility: 'public',
       created_at: '2026-01-01T00:00:00Z',
       item_count: 4,
     };
