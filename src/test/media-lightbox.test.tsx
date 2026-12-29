@@ -172,8 +172,13 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     dispatchPointer(zoomedImg, 'pointerup', { clientX: 130, clientY: 120 });
     fireEvent.click(zoomedImg);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A delayed click without a fresh pointerdown is still suppressed (no timer expiry).
+    await new Promise((resolve) => setTimeout(resolve, 10));
     const backdrop = screen.getByRole('dialog', { name: 'Media viewer' });
+    fireEvent.click(backdrop);
+    expect(screen.getByRole('dialog', { name: 'Media viewer' })).toBeInTheDocument();
+
+    // A subsequent real pointerdown+click on the backdrop closes the viewer.
     await user.click(backdrop);
     expect(screen.queryByRole('dialog', { name: 'Media viewer' })).toBeNull();
   });
@@ -291,6 +296,84 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     expect(audioEl.controls).toBe(true);
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+  });
+
+  it('does not advance slides on Arrow keys targeting native video/audio controls, and shows fallback panels on playback errors', async () => {
+    const user = userEvent.setup();
+    const mixedMedia: MediaAttachment[] = [
+      {
+        id: 'vid-err-1',
+        type: 'video',
+        url: 'https://cdn.example.invalid/missing-clip.mp4',
+        preview_url: null,
+        description: 'Missing clip',
+      },
+      {
+        id: 'aud-err-2',
+        type: 'audio',
+        url: 'https://cdn.example.invalid/missing-audio.mp3',
+        preview_url: null,
+        description: 'Missing audio',
+      },
+      {
+        id: 'img-3',
+        type: 'image',
+        url: 'https://cdn.example.invalid/final.jpg',
+        preview_url: null,
+        description: 'Final image',
+      },
+    ];
+
+    const { container } = render(
+      <AppProvider>
+        <LightboxHarness media={mixedMedia} />
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+    expect(screen.getByText('1 / 3')).toBeInTheDocument();
+
+    const videoEl = container.querySelector('video.lightbox-video') as HTMLVideoElement;
+    expect(videoEl).not.toBeNull();
+
+    // Arrow keys originating inside native media controls must not slide/navigate.
+    fireEvent.keyDown(videoEl, { key: 'ArrowRight' });
+    expect(screen.getByText('1 / 3')).toBeInTheDocument();
+    fireEvent.keyDown(videoEl, { key: 'ArrowLeft' });
+    expect(screen.getByText('1 / 3')).toBeInTheDocument();
+
+    // Video error shows fallback with Open original and Retry.
+    fireEvent.error(videoEl);
+    expect(screen.getByRole('alert')).toHaveTextContent('Video unavailable');
+    const videoOriginal = screen.getByRole('link', { name: /Open original/i });
+    expect(videoOriginal).toHaveAttribute('href', 'https://cdn.example.invalid/missing-clip.mp4');
+    expect(videoOriginal).toHaveAttribute('target', '_blank');
+
+    // Retry restores the video element.
+    await user.click(screen.getByRole('button', { name: 'Retry loading video' }));
+    expect(container.querySelector('video.lightbox-video')).not.toBeNull();
+
+    // Next -> audio; Arrow keys inside audio do not change slide.
+    await user.click(screen.getByRole('button', { name: 'Next media' }));
+    await waitFor(() => {
+      expect(screen.getByText('2 / 3')).toBeInTheDocument();
+    });
+    const audioEl = container.querySelector('audio.lightbox-audio') as HTMLAudioElement;
+    expect(audioEl).not.toBeNull();
+    fireEvent.keyDown(audioEl, { key: 'ArrowLeft' });
+    expect(screen.getByText('2 / 3')).toBeInTheDocument();
+
+    fireEvent.error(audioEl);
+    expect(screen.getByRole('alert')).toHaveTextContent('Audio unavailable');
+    const audioOriginal = screen.getByRole('link', { name: /Open original/i });
+    expect(audioOriginal).toHaveAttribute('href', 'https://cdn.example.invalid/missing-audio.mp3');
+
+    // Window-level ArrowRight still advances to the next slide.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(screen.getByText('3 / 3')).toBeInTheDocument();
+    });
+    expect(screen.getByAltText('Final image')).toBeInTheDocument();
   });
 
   it('adds an expand button on video and gifv tiles in MediaGrid that opens MediaLightbox without bubbling', async () => {

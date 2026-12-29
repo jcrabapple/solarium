@@ -32,6 +32,7 @@ export const MediaLightbox: React.FC = () => {
   const { closeLightbox } = useAppActions();
   const [idx, setIdx] = useState(0);
   const [loadStatus, setLoadStatus] = useState<LightboxLoadStatus>('loading');
+  const [playbackError, setPlaybackError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [zoom, setZoom] = useState(MIN_ZOOM);
@@ -89,6 +90,7 @@ export const MediaLightbox: React.FC = () => {
   useEffect(() => {
     if (!lightbox || !item) return;
     setLoadStatus(isImage ? 'loading' : 'loaded');
+    setPlaybackError(false);
     setAttempt(0);
     setPreviewFailed(false);
     setZoom(MIN_ZOOM);
@@ -111,6 +113,12 @@ export const MediaLightbox: React.FC = () => {
     if (!lightbox) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('video, audio, input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
       if (e.key === 'ArrowRight') {
         setIdx((i) => (i + 1) % lightbox.media.length);
       } else if (e.key === 'ArrowLeft') {
@@ -137,6 +145,7 @@ export const MediaLightbox: React.FC = () => {
   const goPrev = () => setIdx((i) => (i - 1 + lightbox.media.length) % lightbox.media.length);
   const goNext = () => setIdx((i) => (i + 1) % lightbox.media.length);
   const handleRetry = () => {
+    setPlaybackError(false);
     setLoadStatus('loading');
     setAttempt((prev) => prev + 1);
   };
@@ -146,6 +155,40 @@ export const MediaLightbox: React.FC = () => {
   const showZoomControls = isImage && loadStatus !== 'error';
   const zoomPercent = Math.round(zoom * 100);
   const isZoomed = zoom > MIN_ZOOM;
+
+  const renderUnavailablePanel = (title: string, description: string, retryLabel: string) => (
+    <div
+      className="lightbox-error-panel"
+      role="alert"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <ImageOff size={28} className="lightbox-error-icon" aria-hidden="true" />
+      <div className="lightbox-error-title">{title}</div>
+      <p className="lightbox-error-desc">{description}</p>
+      <div className="lightbox-error-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          aria-label={retryLabel}
+          onClick={handleRetry}
+        >
+          <RotateCcw size={14} aria-hidden="true" />
+          Retry
+        </button>
+        {safeOriginalUrl && (
+          <a
+            href={safeOriginalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-sm"
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+            Open original
+          </a>
+        )}
+      </div>
+    </div>
+  );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLImageElement>) => {
     if (!isImage || !isZoomed) return;
@@ -179,10 +222,9 @@ export const MediaLightbox: React.FC = () => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     if (drag.moved) {
+      // Kept set until the next pointerdown so a delayed touch click after a pan
+      // cannot fall through and close the lightbox.
       suppressBackdropClickRef.current = true;
-      window.setTimeout(() => {
-        suppressBackdropClickRef.current = false;
-      }, 0);
     }
     e.currentTarget.releasePointerCapture?.(e.pointerId);
     dragRef.current = null;
@@ -195,6 +237,9 @@ export const MediaLightbox: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
+      onPointerDown={() => {
+        suppressBackdropClickRef.current = false;
+      }}
       onClick={() => {
         if (suppressBackdropClickRef.current) {
           suppressBackdropClickRef.current = false;
@@ -268,7 +313,7 @@ export const MediaLightbox: React.FC = () => {
                 </button>
               </>
             )}
-            {safeOriginalUrl && !(isImage && loadStatus === 'error') && (
+            {safeOriginalUrl && !((isImage && loadStatus === 'error') || playbackError) && (
               <a
                 href={safeOriginalUrl}
                 target="_blank"
@@ -315,66 +360,56 @@ export const MediaLightbox: React.FC = () => {
             }}
           >
             {isVideo ? (
-              <video
-                key={`${item.id}-${item.url}`}
-                src={item.url}
-                poster={item.preview_url ?? undefined}
-                controls
-                playsInline
-                autoPlay={item.type === 'gifv' && prefs.autoplayGifs}
-                loop={item.type === 'gifv'}
-                muted={item.type === 'gifv'}
-                className="lightbox-video"
-                aria-label={
-                  item.description || (item.type === 'gifv' ? 'Animated GIF attachment' : 'Video attachment')
-                }
-                onClick={(e) => e.stopPropagation()}
-              />
-            ) : isAudio ? (
-              <div className="lightbox-audio-panel" onClick={(e) => e.stopPropagation()}>
-                <Volume2 size={32} className="lightbox-audio-icon" aria-hidden="true" />
-                <audio
-                  key={`${item.id}-${item.url}`}
+              playbackError ? (
+                renderUnavailablePanel(
+                  'Video unavailable',
+                  'The video attachment could not be loaded.',
+                  'Retry loading video',
+                )
+              ) : (
+                <video
+                  key={`${item.id}-${item.url}-${attempt}`}
                   src={item.url}
+                  poster={item.preview_url ?? undefined}
                   controls
-                  className="lightbox-audio"
-                  aria-label={item.description || 'Audio attachment'}
+                  playsInline
+                  autoPlay={item.type === 'gifv' && prefs.autoplayGifs}
+                  loop={item.type === 'gifv'}
+                  muted={item.type === 'gifv'}
+                  className="lightbox-video"
+                  aria-label={
+                    item.description || (item.type === 'gifv' ? 'Animated GIF attachment' : 'Video attachment')
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  onError={() => setPlaybackError(true)}
                 />
-              </div>
-            ) : loadStatus === 'error' ? (
-              <div
-                className="lightbox-error-panel"
-                role="alert"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ImageOff size={28} className="lightbox-error-icon" aria-hidden="true" />
-                <div className="lightbox-error-title">Image unavailable</div>
-                <p className="lightbox-error-desc">
-                  The full-resolution image could not be loaded.
-                </p>
-                <div className="lightbox-error-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    aria-label="Retry loading full image"
-                    onClick={handleRetry}
-                  >
-                    <RotateCcw size={14} aria-hidden="true" />
-                    Retry
-                  </button>
-                  {safeOriginalUrl && (
-                    <a
-                      href={safeOriginalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-sm"
-                    >
-                      <ExternalLink size={14} aria-hidden="true" />
-                      Open original
-                    </a>
-                  )}
+              )
+            ) : isAudio ? (
+              playbackError ? (
+                renderUnavailablePanel(
+                  'Audio unavailable',
+                  'The audio attachment could not be loaded.',
+                  'Retry loading audio',
+                )
+              ) : (
+                <div className="lightbox-audio-panel" onClick={(e) => e.stopPropagation()}>
+                  <Volume2 size={32} className="lightbox-audio-icon" aria-hidden="true" />
+                  <audio
+                    key={`${item.id}-${item.url}-${attempt}`}
+                    src={item.url}
+                    controls
+                    className="lightbox-audio"
+                    aria-label={item.description || 'Audio attachment'}
+                    onError={() => setPlaybackError(true)}
+                  />
                 </div>
-              </div>
+              )
+            ) : loadStatus === 'error' ? (
+              renderUnavailablePanel(
+                'Image unavailable',
+                'The full-resolution image could not be loaded.',
+                'Retry loading full image',
+              )
             ) : (
               <>
                 {showPreviewPlaceholder && item.preview_url && (
