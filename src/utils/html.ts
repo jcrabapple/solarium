@@ -28,10 +28,17 @@ const RICH_HTML_PURIFY_CONFIG = {
 
 const RAW_TEXT_PARENT_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'TITLE', 'NOSCRIPT', 'XMP']);
 
-interface ValidatedEmoji {
+export interface ValidatedEmoji {
   shortcode: string;
   safeUrl: string;
 }
+
+export interface EmojiReplacementContext {
+  emojiMap: Map<string, ValidatedEmoji>;
+  pattern: RegExp;
+}
+
+const emojiContextCache = new WeakMap<CustomEmoji[], EmojiReplacementContext | null>();
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,10 +57,13 @@ function getSafeEmojiUrl(rawUrl: string): string | null {
   }
 }
 
-function buildEmojiReplacementContext(
+export function buildEmojiReplacementContext(
   emojis: CustomEmoji[],
-): { emojiMap: Map<string, ValidatedEmoji>; pattern: RegExp } | null {
+): EmojiReplacementContext | null {
   if (!emojis.length) return null;
+  if (emojiContextCache.has(emojis)) {
+    return emojiContextCache.get(emojis) ?? null;
+  }
 
   const emojiMap = new Map<string, ValidatedEmoji>();
   for (const e of emojis) {
@@ -62,14 +72,19 @@ function buildEmojiReplacementContext(
     if (!safeUrl) continue;
     emojiMap.set(e.shortcode, { shortcode: e.shortcode, safeUrl });
   }
-  if (emojiMap.size === 0) return null;
+  if (emojiMap.size === 0) {
+    emojiContextCache.set(emojis, null);
+    return null;
+  }
 
   const codeAlternation = Array.from(emojiMap.keys())
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join('|');
   const pattern = new RegExp(`:(${codeAlternation}):`, 'g');
-  return { emojiMap, pattern };
+  const ctx: EmojiReplacementContext = { emojiMap, pattern };
+  emojiContextCache.set(emojis, ctx);
+  return ctx;
 }
 
 function replaceEmojisInDomRoot(
@@ -169,7 +184,7 @@ export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): stri
 
   const container = doc.createElement('div');
   container.appendChild(fragment);
-  return DOMPurify.sanitize(container.innerHTML, RICH_HTML_PURIFY_CONFIG);
+  return container.innerHTML;
 }
 
 export function htmlToPlainText(html: string): string {
@@ -232,8 +247,37 @@ export function safeHostname(rawUrl: string | null | undefined): string {
   }
 }
 
+const shortMonthDayFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+});
+
+const postTimestamp12hFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+const postTimestamp24hFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: false,
+});
+
+const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
 export function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
+  const date = new Date(iso);
+  const ts = date.getTime();
+  if (Number.isNaN(ts)) return 'Invalid Date';
+  const diffMs = Date.now() - ts;
   const sec = Math.max(1, Math.floor(diffMs / 1000));
   if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
@@ -242,7 +286,7 @@ export function formatRelativeTime(iso: string): string {
   if (hr < 24) return `${hr}h`;
   const day = Math.floor(hr / 24);
   if (day < 14) return `${day}d`;
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return shortMonthDayFormatter.format(date);
 }
 
 export function formatPostTimestamp(
@@ -252,20 +296,13 @@ export function formatPostTimestamp(
   if (mode === 'relative') return formatRelativeTime(iso);
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: mode === '12h',
-  });
+  return (mode === '12h' ? postTimestamp12hFormatter : postTimestamp24hFormatter).format(d);
 }
 
 export function formatFullDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Invalid Date';
+  return fullDateFormatter.format(d);
 }
 
 export function formatCompactNumber(num: number): string {
