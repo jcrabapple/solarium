@@ -47,11 +47,17 @@ import type {
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const DEFAULT_REMOTE_CONTEXT_TIMEOUT_MS = 8_000;
+export const DEFAULT_TOPICS_CONCURRENCY = 4;
 
 export interface RequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
 }
+
+export type TopicsTimelineOptions = TimelineQueryOptions &
+  RequestOptions & {
+    concurrency?: number;
+  };
 
 type InternalRequestInit = RequestInit & { timeoutMs?: number };
 
@@ -126,7 +132,7 @@ export interface IMastodonClient {
   getTag(name: string): Promise<Tag | null>;
   getFollowedTags(): Promise<Tag[]>;
   followTag(name: string, follow: boolean): Promise<Tag>;
-  getTopicsTimeline(tags: string[], opts?: TimelineQueryOptions): Promise<Status[]>;
+  getTopicsTimeline(tags: string[], opts?: TopicsTimelineOptions): Promise<Status[]>;
 
   getStatus(id: string): Promise<Status>;
   getStatusSource(id: string): Promise<StatusSource>;
@@ -1746,7 +1752,12 @@ export class RestMastodonClient implements IMastodonClient {
     );
   }
 
-  async getTopicsTimeline(tags: string[], opts: TimelineQueryOptions = {}): Promise<Status[]> {
+  async getTopicsTimeline(tags: string[], opts: TopicsTimelineOptions = {}): Promise<Status[]> {
+    const { concurrency: rawConcurrency, ...timelineOpts } = opts;
+    if (timelineOpts.signal?.aborted) {
+      throw createAbortError();
+    }
+
     const clean = Array.from(
       new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
     );
@@ -1758,19 +1769,47 @@ export class RestMastodonClient implements IMastodonClient {
       chunks.push(clean.slice(i, i + 5));
     }
 
-    const batches = await Promise.all(
-      chunks.map((chunk) =>
-        this.getTimeline('tag', {
-          ...opts,
-          tag: chunk[0],
-          anyTags: chunk.slice(1),
-          limit: opts.limit ?? 30,
-        }).catch(() => [] as Status[]),
-      ),
-    );
+    const normalizedConcurrency =
+      rawConcurrency !== undefined && Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+        ? Math.floor(rawConcurrency)
+        : DEFAULT_TOPICS_CONCURRENCY;
+    const workerCount = Math.min(chunks.length, normalizedConcurrency);
+
+    const batches: Status[][] = new Array(chunks.length);
+    let nextIndex = 0;
+
+    const worker = async (): Promise<void> => {
+      while (true) {
+        if (timelineOpts.signal?.aborted) {
+          throw createAbortError();
+        }
+        const idx = nextIndex++;
+        if (idx >= chunks.length) return;
+        const chunk = chunks[idx];
+        try {
+          batches[idx] = await this.getTimeline('tag', {
+            ...timelineOpts,
+            tag: chunk[0],
+            anyTags: chunk.slice(1),
+            limit: timelineOpts.limit ?? 30,
+          });
+        } catch (err) {
+          if (timelineOpts.signal?.aborted || isAbortError(err)) {
+            throw isAbortError(err) ? err : createAbortError();
+          }
+          batches[idx] = [];
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    if (timelineOpts.signal?.aborted) {
+      throw createAbortError();
+    }
 
     const byId = new Map<string, Status>();
     for (const list of batches) {
+      if (!list) continue;
       for (const st of list) {
         if (!byId.has(st.id)) byId.set(st.id, st);
       }

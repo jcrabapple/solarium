@@ -1,4 +1,9 @@
-import { createAbortError, type IMastodonClient, type RequestOptions } from './client';
+import {
+  createAbortError,
+  type IMastodonClient,
+  type RequestOptions,
+  type TopicsTimelineOptions,
+} from './client';
 import type {
   Account,
   Collection,
@@ -2341,7 +2346,10 @@ export class DemoMastodonClient implements IMastodonClient {
     return { name: clean, url: `#tag-${lower}`, following: false };
   }
 
-  async getTopicsTimeline(tags: string[], opts?: TimelineQueryOptions): Promise<Status[]> {
+  async getTopicsTimeline(tags: string[], opts?: TopicsTimelineOptions): Promise<Status[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const allowed = new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean));
     if (allowed.size === 0) return [];
     let items = this.data.statuses.filter((s) => {

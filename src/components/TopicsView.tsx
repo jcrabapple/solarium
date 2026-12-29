@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
+import { isAbortError } from '../api/client';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
@@ -28,6 +29,14 @@ function legacyTopicsDefaultKey(sessionId: string): string {
   return `solis:topics-default:${sessionId}`;
 }
 
+function getTagKey(tags: string[]): string {
+  return Array.from(
+    new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
+  )
+    .sort()
+    .join(',');
+}
+
 function loadSavedDefaultTags(sessionId: string | null): string[] | null {
   if (!sessionId) return null;
   try {
@@ -36,7 +45,11 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
       localStorage.getItem(legacyTopicsDefaultKey(sessionId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((t) => String(t).toLowerCase()) : null;
+    return Array.isArray(parsed)
+      ? Array.from(
+          new Set(parsed.map((t) => String(t).trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
+        )
+      : null;
   } catch {
     return null;
   }
@@ -50,12 +63,17 @@ export const TopicsView: React.FC = () => {
 
   const [followedTags, setFollowedTags] = useState<Tag[]>([]);
   const [savedDefault, setSavedDefault] = useState<string[] | null>(() => loadSavedDefaultTags(sessionId));
-  const [enabledTags, setEnabledTags] = useState<string[]>([]);
+  const [enabledTags, setEnabledTags] = useState<string[]>(() => {
+    const stored = loadSavedDefaultTags(sessionId);
+    return stored && stored.length > 0 ? stored : [];
+  });
   const [tagsLoaded, setTagsLoaded] = useState(false);
   const [tagsError, setTagsError] = useState<string | null>(null);
   const [tagsRetryTick, setTagsRetryTick] = useState(0);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersOpenRef = useRef(filtersOpen);
+  filtersOpenRef.current = filtersOpen;
   const [newTagInput, setNewTagInput] = useState('');
   const [addingTag, setAddingTag] = useState(false);
   const [trendingSuggestions, setTrendingSuggestions] = useState<Tag[]>([]);
@@ -66,6 +84,7 @@ export const TopicsView: React.FC = () => {
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const statuses = useMemo(() => pages.flat(), [pages]);
   const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
   const hasLoadedOnceRef = useRef(false);
   const filterModalRef = useRef<HTMLElement>(null);
 
@@ -114,12 +133,14 @@ export const TopicsView: React.FC = () => {
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
+    const storedDefault = loadSavedDefaultTags(sessionId);
+    const preloadedTags = storedDefault && storedDefault.length > 0 ? storedDefault : [];
     setTagsLoaded(false);
     setTagsError(null);
     setTimelineError(null);
     setLoading(true);
-    const storedDefault = loadSavedDefaultTags(sessionId);
     setSavedDefault(storedDefault);
+    setEnabledTags((prev) => (getTagKey(prev) === getTagKey(preloadedTags) ? prev : preloadedTags));
 
     void (async () => {
       try {
@@ -129,9 +150,9 @@ export const TopicsView: React.FC = () => {
         const allLower = tags.map((t) => t.name.toLowerCase());
         if (storedDefault !== null) {
           const valid = storedDefault.filter((t) => allLower.includes(t));
-          setEnabledTags(valid);
+          setEnabledTags((prev) => (getTagKey(prev) === getTagKey(valid) ? prev : valid));
         } else {
-          setEnabledTags(allLower);
+          setEnabledTags((prev) => (getTagKey(prev) === getTagKey(allLower) ? prev : allLower));
         }
         if (tags.length === 0) {
           const trending = await client.getTrendingTags().catch(() => []);
@@ -140,6 +161,9 @@ export const TopicsView: React.FC = () => {
         setTagsLoaded(true);
       } catch (err) {
         if (!cancelled) {
+          loadAbortRef.current?.abort();
+          loadAbortRef.current = null;
+          loadSeqRef.current += 1;
           setTagsError(
             extractErrorMessage(
               err,
@@ -147,6 +171,7 @@ export const TopicsView: React.FC = () => {
             ),
           );
           setLoading(false);
+          setLoadingMore(false);
         }
       }
     })();
@@ -156,17 +181,24 @@ export const TopicsView: React.FC = () => {
     };
   }, [client, sessionId, tagsRetryTick]);
 
-  const enabledKey = useMemo(() => [...enabledTags].sort().join(','), [enabledTags]);
+  const enabledKey = useMemo(() => getTagKey(enabledTags), [enabledTags]);
+  const canLoadTimeline = tagsLoaded || (savedDefault !== null && savedDefault.length > 0);
 
   const loadStatuses = useCallback(
     async (maxId?: string) => {
-      if (!client || !tagsLoaded || tagsError) return;
+      if (!client || !canLoadTimeline || tagsError) return;
       if (enabledTags.length === 0) {
+        loadAbortRef.current?.abort();
+        loadAbortRef.current = null;
         setPages([]);
         setTimelineError(null);
         setLoading(false);
+        setLoadingMore(false);
         return;
       }
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
       const seq = ++loadSeqRef.current;
       if (maxId) setLoadingMore(true);
       else setLoading(true);
@@ -176,8 +208,9 @@ export const TopicsView: React.FC = () => {
           max_id: maxId,
           limit: 30,
           only_media: prefs.onlyMedia ? true : undefined,
+          signal: controller.signal,
         });
-        if (loadSeqRef.current !== seq) return;
+        if (controller.signal.aborted || loadSeqRef.current !== seq) return;
         hasLoadedOnceRef.current = true;
         setPages((prev) => {
           if (!maxId) return res.length > 0 ? [res] : [];
@@ -186,9 +219,12 @@ export const TopicsView: React.FC = () => {
           return fresh.length > 0 ? [...prev, fresh] : prev;
         });
       } catch (err) {
-        if (loadSeqRef.current !== seq) return;
+        if (controller.signal.aborted || isAbortError(err) || loadSeqRef.current !== seq) return;
         setTimelineError(extractErrorMessage(err, 'Unable to load topics timeline'));
       } finally {
+        if (loadAbortRef.current === controller) {
+          loadAbortRef.current = null;
+        }
         if (loadSeqRef.current === seq) {
           setLoading(false);
           setLoadingMore(false);
@@ -196,21 +232,28 @@ export const TopicsView: React.FC = () => {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [client, tagsLoaded, tagsError, enabledKey, prefs.onlyMedia],
+    [client, canLoadTimeline, tagsError, enabledKey, prefs.onlyMedia],
   );
 
   useEffect(() => {
-    if (!tagsLoaded || tagsError) return;
-    const delay = filtersOpen && hasLoadedOnceRef.current ? 300 : 0;
+    if (!canLoadTimeline || tagsError) return;
+    const delay = filtersOpenRef.current && hasLoadedOnceRef.current ? 300 : 0;
     if (delay === 0) {
       void loadStatuses();
-      return;
+      return () => {
+        loadAbortRef.current?.abort();
+        loadAbortRef.current = null;
+      };
     }
     const timer = window.setTimeout(() => {
       void loadStatuses();
     }, delay);
-    return () => window.clearTimeout(timer);
-  }, [loadStatuses, timelineVersion, tagsLoaded, tagsError, filtersOpen]);
+    return () => {
+      window.clearTimeout(timer);
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+    };
+  }, [loadStatuses, timelineVersion, canLoadTimeline, tagsError]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -590,7 +633,7 @@ export const TopicsView: React.FC = () => {
             onClick: () => navigate(authed ? { view: 'home' } : { view: 'local' }),
           }}
         />
-      ) : followedTags.length === 0 ? (
+      ) : tagsLoaded && followedTags.length === 0 ? (
         <div className="empty-state">
           <p style={{ margin: 0, fontWeight: 700, color: 'var(--text-primary)' }}>
             You aren’t following any hashtags yet.
