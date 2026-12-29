@@ -33,9 +33,14 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
   );
   const canInteract = Boolean(client?.isAuthenticated);
   const boostAllowed = orig.visibility !== 'direct' && orig.visibility !== 'private';
+  const quoteApproval = orig.quote_approval;
   const quoteAllowed =
     capabilities.quoteAuthoring &&
-    orig.quote_approval?.current_user !== 'denied' &&
+    (canInteract
+      ? quoteApproval?.current_user !== 'denied'
+      : !quoteApproval ||
+        quoteApproval.automatic.includes(orig.visibility) ||
+        quoteApproval.manual.includes(orig.visibility)) &&
     orig.visibility !== 'private' &&
     orig.visibility !== 'direct';
 

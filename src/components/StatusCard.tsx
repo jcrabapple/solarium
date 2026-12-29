@@ -249,9 +249,14 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     localStatus.visibility !== 'direct' &&
     (localStatus.visibility !== 'private' || isOwnPost);
   const canBoost = canInteract && boostAllowed;
+  const quoteApproval = localStatus.quote_approval;
   const quoteAllowed =
     capabilities.quoteAuthoring &&
-    localStatus.quote_approval?.current_user !== 'denied' &&
+    (canInteract
+      ? quoteApproval?.current_user !== 'denied'
+      : !quoteApproval ||
+        quoteApproval.automatic.includes(localStatus.visibility) ||
+        quoteApproval.manual.includes(localStatus.visibility)) &&
     localStatus.visibility !== 'private' &&
     localStatus.visibility !== 'direct';
 

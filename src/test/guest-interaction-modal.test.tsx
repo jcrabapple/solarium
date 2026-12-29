@@ -271,6 +271,36 @@ describe('Guest remote interaction & sign-in modal', () => {
     }
   });
 
+  it('keeps Quote enabled for guests when Mastodon reports current_user denied but the public policy allows quotes', async () => {
+    const user = userEvent.setup();
+    const publicPolicyStatus = makeStatus({
+      id: 'st-public-policy',
+      content: '<p>Public quote policy despite guest current_user denied.</p>',
+      quote_approval: {
+        automatic: ['public'],
+        manual: [],
+        current_user: 'denied',
+      },
+    });
+
+    seedPublicSession('mastodon.social');
+    mockPublicTimelineFetch([publicPolicyStatus]);
+
+    render(<App />);
+
+    const articles = await screen.findAllByRole('article');
+    expect(articles.length).toBeGreaterThanOrEqual(1);
+
+    const quoteBtn = within(articles[0]).getByRole('button', { name: /Quote/i });
+    expect(quoteBtn).toBeEnabled();
+    expect(quoteBtn).toHaveAttribute('title', 'Sign in or interact to quote this post');
+
+    await user.click(quoteBtn);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: /Quote Elena Rostova’s post/i })).toBeInTheDocument();
+    expect(within(dialog).getByText(/Public quote policy despite guest current_user denied/i)).toBeInTheDocument();
+  });
+
   it('opens the modal from BoostsCarousel slides in public guest mode and fixes Quote tooltip there too', async () => {
     const user = userEvent.setup();
     const boostOrig1 = makeStatus({

@@ -98,7 +98,8 @@ export const GuestInteractionModal: React.FC = () => {
     : 'Choose how you want to interact with this post.';
 
   const postUrl = status ? status.url || status.uri : '';
-  const hasCanonicalPostUrl = Boolean(safeExternalUrl(postUrl));
+  const canonicalPostUrl = safeExternalUrl(postUrl);
+  const hasCanonicalPostUrl = Boolean(canonicalPostUrl);
   const previewText = status
     ? status.spoiler_text
       ? `CW: ${status.spoiler_text}`
@@ -154,12 +155,12 @@ export const GuestInteractionModal: React.FC = () => {
   };
 
   const handleCopyLink = async () => {
-    if (!postUrl) {
+    if (!canonicalPostUrl) {
       announce('Could not copy link');
       return;
     }
     try {
-      await navigator.clipboard.writeText(postUrl);
+      await navigator.clipboard.writeText(canonicalPostUrl);
       setCopied(true);
       if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2400);
@@ -337,7 +338,7 @@ export const GuestInteractionModal: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm guest-interaction-copy-btn"
-                  disabled={!postUrl}
+                  disabled={!hasCanonicalPostUrl}
                   onClick={() => void handleCopyLink()}
                 >
                   {copied ? (
