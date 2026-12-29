@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FolderHeart,
@@ -42,6 +42,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [inCollections, setInCollections] = useState<Collection[]>([]);
   const [collectionsRequestAccountId, setCollectionsRequestAccountId] = useState<string | null>(null);
   const [collectionsLoaded, setCollectionsLoaded] = useState(false);
+  const prevAccountIdRef = useRef(accountId);
+
+  useEffect(() => {
+    if (prevAccountIdRef.current !== accountId) {
+      prevAccountIdRef.current = accountId;
+      setCollectionsRequestAccountId(null);
+      setCollectionsLoaded(false);
+    }
+  }, [accountId]);
 
   const collectionsRequested = collectionsRequestAccountId === accountId;
 

@@ -52,7 +52,11 @@ export const ExploreView: React.FC = () => {
   const [postsError, setPostsError] = useState<string | null>(null);
   const [tagsError, setTagsError] = useState<string | null>(null);
   const [linksError, setLinksError] = useState<string | null>(null);
-  const [trendsUnsupported, setTrendsUnsupported] = useState(false);
+  const [trendsUnsupported, setTrendsUnsupported] = useState<Record<TrendingSection, boolean>>({
+    posts: false,
+    tags: false,
+    links: false,
+  });
 
   const handleStatusDelete = useCallback((id: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== id));
@@ -109,7 +113,7 @@ export const ExploreView: React.FC = () => {
     setPostsError(null);
     setTagsError(null);
     setLinksError(null);
-    setTrendsUnsupported(false);
+    setTrendsUnsupported({ posts: false, tags: false, links: false });
     setResolvedPostIds(new Set());
     setTabRequests({
       client: exploreClient,
@@ -160,10 +164,10 @@ export const ExploreView: React.FC = () => {
         if (nextPosts.length === 0 && !isRemoteSource && isGoToSocial) {
           setPosts([]);
           setPostsError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, posts: true }));
           return;
         }
-        setTrendsUnsupported(false);
+        setTrendsUnsupported((prev) => ({ ...prev, posts: false }));
         setPosts(nextPosts);
         setPostsError(null);
       },
@@ -171,7 +175,7 @@ export const ExploreView: React.FC = () => {
         setPosts([]);
         if (isTrendsUnsupportedError(err)) {
           setPostsError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, posts: true }));
           return;
         }
         setPostsError(message);
@@ -195,10 +199,10 @@ export const ExploreView: React.FC = () => {
         if (nextTags.length === 0 && !isRemoteSource && isGoToSocial) {
           setTags([]);
           setTagsError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, tags: true }));
           return;
         }
-        setTrendsUnsupported(false);
+        setTrendsUnsupported((prev) => ({ ...prev, tags: false }));
         setTags(nextTags);
         setTagsError(null);
       },
@@ -206,7 +210,7 @@ export const ExploreView: React.FC = () => {
         setTags([]);
         if (isTrendsUnsupportedError(err)) {
           setTagsError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, tags: true }));
           return;
         }
         setTagsError(message);
@@ -230,10 +234,10 @@ export const ExploreView: React.FC = () => {
         if (nextLinks.length === 0 && !isRemoteSource && isGoToSocial) {
           setLinks([]);
           setLinksError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, links: true }));
           return;
         }
-        setTrendsUnsupported(false);
+        setTrendsUnsupported((prev) => ({ ...prev, links: false }));
         setLinks(nextLinks);
         setLinksError(null);
       },
@@ -241,7 +245,7 @@ export const ExploreView: React.FC = () => {
         setLinks([]);
         if (isTrendsUnsupportedError(err)) {
           setLinksError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, links: true }));
           return;
         }
         setLinksError(message);
@@ -469,7 +473,7 @@ export const ExploreView: React.FC = () => {
           ) : (
             <CardSkeleton count={5} variant="card" lines={2} label="Loading Explore" />
           )
-        ) : trendsUnsupported ? (
+        ) : trendsUnsupported[tab] ? (
           <section className="explore-fallback-card" aria-label="Explore another Fediverse server">
             <div className="explore-fallback-header">
               <Globe size={18} color="var(--accent-text)" aria-hidden="true" />

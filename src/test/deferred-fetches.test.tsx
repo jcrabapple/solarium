@@ -524,6 +524,40 @@ describe('Deferred startup and hidden-tab fetches regression suite', () => {
     expect(measured.counts.getTrendingLinks).toBe(1);
   });
 
+  it('ExploreView scopes trendsUnsupported per tab so an unsupported tab does not hide loaded content on other tabs', async () => {
+    const author = makeAccount('a-1', 'pat', 'Pat');
+    const trendingPost = makeStatus('tp-1', author, '<p>Loaded trending post</p>');
+    const err404 = Object.assign(new Error('Not found'), { status: 404 });
+
+    const measured = createMeasuredClient({
+      trendingStatuses: [trendingPost],
+      overrides: {
+        getTrendingLinks: async () => {
+          throw err404;
+        },
+      },
+    });
+    mockClientFactory.create = () => measured.client;
+    seedAuthSession();
+
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <ExploreView />
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText('Loaded trending post')).toBeInTheDocument();
+
+    // News tab returns 404 (unsupported trends)
+    await user.click(screen.getByRole('tab', { name: 'News' }));
+    expect(await screen.findByText(/doesn’t publish trending feeds/i)).toBeInTheDocument();
+
+    // Switching back to Trending Posts still shows the already-loaded post
+    await user.click(screen.getByRole('tab', { name: 'Trending Posts' }));
+    expect(await screen.findByText('Loaded trending post')).toBeInTheDocument();
+  });
+
   it('NotificationsView gates requests behind Requests tab unless defaultNotifTab is requests', async () => {
     const follower = makeAccount('f-1', 'samira', 'Samira');
     const measured = createMeasuredClient({
@@ -598,6 +632,9 @@ describe('Deferred startup and hidden-tab fetches regression suite', () => {
       const [accId, setAccId] = useState('target-1');
       return (
         <div>
+          <button type="button" onClick={() => setAccId('target-1')}>
+            Profile 1
+          </button>
           <button type="button" onClick={() => setAccId('target-2')}>
             Switch Profile
           </button>
@@ -639,6 +676,13 @@ describe('Deferred startup and hidden-tab fetches regression suite', () => {
     expect(screen.getByRole('tab', { name: 'Featured' })).toBeInTheDocument();
     const target2ColCalls = getColsMock.mock.calls.filter((c) => c[0] === 'target-2').length;
     expect(target2ColCalls).toBe(0);
+
+    // Return to target-1 -> Featured remains unloaded without eager collection fetches
+    const target1CallsBeforeReturn = getColsMock.mock.calls.filter((c) => c[0] === 'target-1').length;
+    await user.click(screen.getByRole('button', { name: 'Profile 1' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'User target-1' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Featured' })).toBeInTheDocument();
+    expect(getColsMock.mock.calls.filter((c) => c[0] === 'target-1').length).toBe(target1CallsBeforeReturn);
   });
 
   it('measures request counts and serialized response bytes for startup and view mounts', async () => {
