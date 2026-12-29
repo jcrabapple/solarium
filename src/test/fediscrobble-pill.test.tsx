@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { ListeningPill } from '../components/ListeningPill';
+import {
+  ListeningPill,
+  resetFollowingRelationshipStateForTests,
+  setFollowingBatchDelayMsForTests,
+} from '../components/ListeningPill';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
   DEFAULT_FEDISCROBBLE_PREFERENCES,
@@ -10,7 +14,8 @@ import {
   shouldShowPostListeningPill,
 } from '../utils/fediscrobble';
 import { AppProvider, useApp } from '../state/AppContext';
-import type { AccountField } from '../api/types';
+import type { AccountField, Relationship } from '../api/types';
+import type { IMastodonClient } from '../api/client';
 
 const linkedFields: AccountField[] = [
   {
@@ -544,5 +549,483 @@ describe('Solarium FediScrobble ListeningPill integration', () => {
     expect(screen.queryByText(/Something went wrong/i)).toBeNull();
     expect(container.firstChild).toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+function makeAuthorFields(handle: string): AccountField[] {
+  return [
+    {
+      name: 'Listening',
+      value: `<a href="https://fediscrobble.app/users/${handle}" rel="me">fediscrobble.app/users/${handle}</a>`,
+      verified_at: '2026-12-08T12:00:00Z',
+    },
+  ];
+}
+
+function makeRelationship(id: string, following: boolean): Relationship {
+  return {
+    id,
+    following,
+    showing_reblogs: true,
+    notifying: false,
+    followed_by: false,
+    blocking: false,
+    blocked_by: false,
+    muting: false,
+    muting_notifications: false,
+    requested: false,
+    domain_blocking: false,
+    endorsed: false,
+    note: '',
+  };
+}
+
+function makeTrackResponseForHandle(handle: string): Response {
+  return new Response(
+    JSON.stringify({
+      matched: true,
+      live: false,
+      track: `Track-${handle}`,
+      artist: `Artist-${handle}`,
+      album: 'Album',
+      cover_url: null,
+      listened_at: '2026-12-08T17:14:30Z',
+      delta_seconds: 30,
+      url: `https://fediscrobble.app/users/${handle}`,
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
+describe('ListeningPill relationship micro-batching', () => {
+  beforeEach(() => {
+    resetFollowingRelationshipStateForTests();
+    setFollowingBatchDelayMsForTests(5);
+  });
+
+  afterEach(() => {
+    resetFollowingRelationshipStateForTests();
+  });
+
+  it('batches distinct unknown authors into one getRelationships call and only queries FediScrobble for followed authors', async () => {
+    const events: string[] = [];
+    const followedSet = new Set(['acct-1', 'acct-3']);
+    const getRelationships = vi.fn(async (ids: string[]): Promise<Relationship[]> => {
+      events.push(`rel:${ids.join(',')}`);
+      return ids.map((id) => makeRelationship(id, followedSet.has(id)));
+    });
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const match = url.match(/\/actors\/([^/]+)\//);
+      const handle = match?.[1] ?? 'unknown';
+      events.push(`scrobble:${handle}`);
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    render(
+      <div>
+        {['acct-1', 'acct-2', 'acct-3', 'acct-4'].map((id) => (
+          <ListeningPill
+            key={id}
+            fields={makeAuthorFields(id)}
+            timestamp="2026-12-08T17:15:00Z"
+            variant="post"
+            followingOnly
+            accountId={id}
+            sessionKey="session-batch"
+            mastodonClient={mastodonClient}
+            client={client}
+          />
+        ))}
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Listening to Artist-acct-1 — Track-acct-1/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Listening to Artist-acct-3 — Track-acct-3/i })).toBeInTheDocument();
+    });
+
+    // Must be coalesced into 1 batched call with all 4 unique IDs (not 4 per-author calls)
+    expect(getRelationships).toHaveBeenCalledTimes(1);
+    expect(getRelationships.mock.calls[0]?.[0]).toEqual(['acct-1', 'acct-2', 'acct-3', 'acct-4']);
+
+    // Privacy contract: FediScrobble queried strictly after getRelationships and only for followed authors
+    expect(events[0]).toBe('rel:acct-1,acct-2,acct-3,acct-4');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const queriedUrls = mockFetch.mock.calls.map((c) => String(c[0]));
+    expect(queriedUrls.some((u) => u.includes('/actors/acct-1/'))).toBe(true);
+    expect(queriedUrls.some((u) => u.includes('/actors/acct-3/'))).toBe(true);
+    expect(queriedUrls.some((u) => u.includes('/actors/acct-2/'))).toBe(false);
+    expect(queriedUrls.some((u) => u.includes('/actors/acct-4/'))).toBe(false);
+    expect(screen.queryByRole('link', { name: /acct-2/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /acct-4/i })).toBeNull();
+  });
+
+  it('deduplicates repeated accountIds within the same batch window', async () => {
+    const getRelationships = vi.fn(async (ids: string[]): Promise<Relationship[]> =>
+      ids.map((id) => makeRelationship(id, true)),
+    );
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'dup';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    render(
+      <div>
+        <ListeningPill
+          fields={makeAuthorFields('dup-author')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="dup-author"
+          sessionKey="session-dedup"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('dup-author')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="dup-author"
+          sessionKey="session-dedup"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('other-author')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="other-author"
+          sessionKey="session-dedup"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('link', { name: /Artist-dup-author/i })).toHaveLength(2);
+      expect(screen.getByRole('link', { name: /Artist-other-author/i })).toBeInTheDocument();
+    });
+
+    expect(getRelationships).toHaveBeenCalledTimes(1);
+    expect(getRelationships.mock.calls[0]?.[0]).toEqual(['dup-author', 'other-author']);
+  });
+
+  it('chunks batches exceeding 40 distinct unknown authors into ceil(U / 40) requests', async () => {
+    const getRelationships = vi.fn(async (ids: string[]): Promise<Relationship[]> =>
+      ids.map((id) => makeRelationship(id, id === 'user-1' || id === 'user-85')),
+    );
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'u';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const authors = Array.from({ length: 85 }, (_, i) => `user-${i + 1}`);
+    render(
+      <div>
+        {authors.map((id) => (
+          <ListeningPill
+            key={id}
+            fields={makeAuthorFields(id)}
+            timestamp="2026-12-08T17:15:00Z"
+            variant="post"
+            followingOnly
+            accountId={id}
+            sessionKey="session-chunk"
+            mastodonClient={mastodonClient}
+            client={client}
+          />
+        ))}
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Artist-user-1 — Track-user-1/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Artist-user-85 — Track-user-85/i })).toBeInTheDocument();
+    });
+
+    expect(getRelationships).toHaveBeenCalledTimes(3);
+    expect(getRelationships.mock.calls.map((c) => c[0].length)).toEqual([40, 40, 5]);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches resolved relationships (including omitted IDs as false) for 5 minutes with zero repeat calls', async () => {
+    const getRelationships = vi.fn(async (): Promise<Relationship[]> => [
+      // 'omitted-user' is intentionally omitted from the successful response
+      makeRelationship('cached-user', true),
+    ]);
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'u';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const { unmount } = render(
+      <div>
+        <ListeningPill
+          fields={makeAuthorFields('cached-user')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="cached-user"
+          sessionKey="session-cache"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('omitted-user')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="omitted-user"
+          sessionKey="session-cache"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Artist-cached-user/i })).toBeInTheDocument();
+    });
+    expect(getRelationships).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Subsequent mount within 5-minute TTL triggers zero additional getRelationships calls
+    render(
+      <div>
+        <ListeningPill
+          fields={makeAuthorFields('cached-user')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="cached-user"
+          sessionKey="session-cache"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('omitted-user')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="omitted-user"
+          sessionKey="session-cache"
+          mastodonClient={mastodonClient}
+          client={client}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Artist-cached-user/i })).toBeInTheDocument();
+    });
+    expect(getRelationships).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: /Artist-omitted-user/i })).toBeNull();
+  });
+
+  it('isolates queued batches and caches across sessionKey values and mastodonClient instances', async () => {
+    const getRelClientA = vi.fn(async (ids: string[]): Promise<Relationship[]> =>
+      ids.map((id) => makeRelationship(id, true)),
+    );
+    const getRelClientB = vi.fn(async (ids: string[]): Promise<Relationship[]> =>
+      ids.map((id) => makeRelationship(id, false)),
+    );
+    const clientA = { isAuthenticated: true, getRelationships: getRelClientA } as unknown as IMastodonClient;
+    const clientB = { isAuthenticated: true, getRelationships: getRelClientB } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'u';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const scrobbleClient = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    // Two different sessionKeys on clientA + same sessionKey on clientB
+    render(
+      <div>
+        <ListeningPill
+          fields={makeAuthorFields('shared-id')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="shared-id"
+          sessionKey="session-1"
+          mastodonClient={clientA}
+          client={scrobbleClient}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('shared-id')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="shared-id"
+          sessionKey="session-2"
+          mastodonClient={clientA}
+          client={scrobbleClient}
+        />
+        <ListeningPill
+          fields={makeAuthorFields('shared-id')}
+          timestamp="2026-12-08T17:15:00Z"
+          variant="post"
+          followingOnly
+          accountId="shared-id"
+          sessionKey="session-1"
+          mastodonClient={clientB}
+          client={scrobbleClient}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      // clientA renders 2 pills (session-1 and session-2), clientB returns false so renders 0
+      expect(screen.getAllByRole('link', { name: /Artist-shared-id/i })).toHaveLength(2);
+    });
+
+    // clientA had 2 separate session batches; clientB had its own isolated batch
+    expect(getRelClientA).toHaveBeenCalledTimes(2);
+    expect(getRelClientB).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves pending callers to false on getRelationships error without caching the failure', async () => {
+    let shouldFail = true;
+    const getRelationships = vi.fn(async (ids: string[]): Promise<Relationship[]> => {
+      if (shouldFail) {
+        throw new Error('Network error');
+      }
+      return ids.map((id) => makeRelationship(id, true));
+    });
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'u';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const { unmount } = render(
+      <ListeningPill
+        fields={makeAuthorFields('flaky-user')}
+        timestamp="2026-12-08T17:15:00Z"
+        variant="post"
+        followingOnly
+        accountId="flaky-user"
+        sessionKey="session-error"
+        mastodonClient={mastodonClient}
+        client={client}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getRelationships).toHaveBeenCalledTimes(1);
+    });
+    // Give microtasks a turn to settle and verify FediScrobble was never queried
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: /Artist-flaky-user/i })).toBeNull();
+    unmount();
+
+    // Now network recovers; since failure was not cached, retry succeeds
+    shouldFail = false;
+    render(
+      <ListeningPill
+        fields={makeAuthorFields('flaky-user')}
+        timestamp="2026-12-08T17:15:00Z"
+        variant="post"
+        followingOnly
+        accountId="flaky-user"
+        sessionKey="session-error"
+        mastodonClient={mastodonClient}
+        client={client}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Artist-flaky-user — Track-flaky-user/i })).toBeInTheDocument();
+    });
+    expect(getRelationships).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('benchmark: coalesces 20 distinct unknown authors under 100ms network delay into 1 getRelationships call', async () => {
+    setFollowingBatchDelayMsForTests(25);
+    const getRelationships = vi.fn(async (ids: string[]): Promise<Relationship[]> => {
+      await new Promise((r) => setTimeout(r, 100));
+      return ids.map((id) => makeRelationship(id, true));
+    });
+    const mastodonClient = {
+      isAuthenticated: true,
+      getRelationships,
+    } as unknown as IMastodonClient;
+
+    const mockFetch = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      const handle = url.match(/\/actors\/([^/]+)\//)?.[1] ?? 'u';
+      return Promise.resolve(makeTrackResponseForHandle(handle));
+    });
+    const client = new FediScrobbleClient({ fetchImpl: mockFetch, batchDelayMs: 1 });
+
+    const authors = Array.from({ length: 20 }, (_, i) => `bench-author-${i + 1}`);
+    const t0 = performance.now();
+    render(
+      <div>
+        {authors.map((id) => (
+          <ListeningPill
+            key={id}
+            fields={makeAuthorFields(id)}
+            timestamp="2026-12-08T17:15:00Z"
+            variant="post"
+            followingOnly
+            accountId={id}
+            sessionKey="session-bench"
+            mastodonClient={mastodonClient}
+            client={client}
+          />
+        ))}
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledTimes(20);
+    });
+    const elapsedMs = Math.round(performance.now() - t0);
+    expect(getRelationships).toHaveBeenCalledTimes(1);
+    expect(getRelationships.mock.calls[0]?.[0]).toHaveLength(20);
+    // Sanity check: single batched 100ms RTT + 25ms coalesce window resolves well under 1s
+    expect(elapsedMs).toBeLessThan(1000);
   });
 });
