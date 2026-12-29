@@ -4280,14 +4280,18 @@ button {
    Optimistic Pending States
    =========================== */
 .action-btn.is-pending,
-.btn.is-pending {
+.btn.is-pending,
+.select.is-pending,
+.status-menu-item.is-pending {
   opacity: 0.72;
   cursor: progress;
   animation: solarium-pending-pulse 1.1s ease-in-out infinite;
 }
 
 .action-btn.is-pending:disabled,
-.btn.is-pending:disabled {
+.btn.is-pending:disabled,
+.select.is-pending:disabled,
+.status-menu-item.is-pending:disabled {
   opacity: 0.72;
   cursor: progress;
 }
@@ -4540,7 +4544,9 @@ button {
     background: var(--bg-surface-hover);
   }
   .action-btn.is-pending,
-  .btn.is-pending {
+  .btn.is-pending,
+  .select.is-pending,
+  .status-menu-item.is-pending {
     animation: none;
   }
 }
@@ -4551,7 +4557,9 @@ button {
 }
 
 :root[data-reduce-motion='true'] .action-btn.is-pending,
-:root[data-reduce-motion='true'] .btn.is-pending {
+:root[data-reduce-motion='true'] .btn.is-pending,
+:root[data-reduce-motion='true'] .select.is-pending,
+:root[data-reduce-motion='true'] .status-menu-item.is-pending {
   animation: none;
 }
 

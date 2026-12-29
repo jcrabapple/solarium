@@ -27,10 +27,12 @@ import {
   Users,
   VolumeX,
 } from 'lucide-react';
-import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation, Visibility } from '../api/types';
+import type { CustomEmoji, QuoteApprovalPolicy, Status, Translation } from '../api/types';
 import { formatFullDate, formatPostTimestamp, htmlToPlainText, safeExternalUrl, safeHostname } from '../utils/html';
 import { getStatusFilterWarning } from '../utils/timeline';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { usePendingActions } from '../state/usePendingActions';
+import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
@@ -96,7 +98,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const [cwOpen, setCwOpen] = useState(prefs.autoExpandCW || !actual.spoiler_text);
   const filterTitle = getStatusFilterWarning(status);
   const [filterRevealed, setFilterRevealed] = useState(!filterTitle);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const pending = usePendingActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [translation, setTranslation] = useState<Translation | null>(null);
   const [translating, setTranslating] = useState(false);
@@ -249,105 +251,25 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     localStatus.visibility !== 'private' &&
     localStatus.visibility !== 'direct';
 
-  const handleFav = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!client?.isAuthenticated || busyAction) return;
-    const prevStatus = localStatus;
-    const nextFav = !prevStatus.favourited;
-    const optimisticStatus: Status = {
-      ...prevStatus,
-      favourited: nextFav,
-      favourites_count: Math.max(0, prevStatus.favourites_count + (nextFav ? 1 : -1)),
-    };
-    setBusyAction('fav');
-    syncUpdate(optimisticStatus);
-    try {
-      const target = await ensureLocalStatus(prevStatus, true);
-      if (!target) {
-        syncUpdate(prevStatus);
-        return;
-      }
-      const next = await client.favouriteStatus(target.id, nextFav);
-      syncUpdate(next);
-      announce(next.favourited ? 'Favourited post' : 'Removed favourite', false);
-    } catch (err) {
-      syncUpdate(prevStatus);
-      announce(err instanceof Error ? err.message : 'Failed to update favourite');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const performBoost = async (visibilityOverride?: Visibility) => {
-    if (!client?.isAuthenticated || busyAction) return;
-    if (!localStatus.reblogged && prefs.confirmBeforeBoost) {
-      const confirmed = await confirm({
-        title: 'Boost post?',
-        description: `Boost this post by @${localStatus.account.acct} to your followers?`,
-        confirmLabel: 'Boost post',
-        tone: 'default',
-      });
-      if (!confirmed) return;
-    }
-    const prevStatus = localStatus;
-    const nextBoost = !prevStatus.reblogged;
-    const optimisticStatus: Status = {
-      ...prevStatus,
-      reblogged: nextBoost,
-      reblogs_count: Math.max(0, prevStatus.reblogs_count + (nextBoost ? 1 : -1)),
-    };
-    setBusyAction('boost');
-    syncUpdate(optimisticStatus);
-    try {
-      const target = await ensureLocalStatus(prevStatus, true);
-      if (!target) {
-        syncUpdate(prevStatus);
-        return;
-      }
-      const next = await client.reblogStatus(
-        target.id,
-        nextBoost,
-        nextBoost ? (visibilityOverride ?? prefs.defaultBoostVisibility) : undefined,
-      );
-      const actualNext = next.reblog ?? next;
-      syncUpdate(actualNext);
-      announce(actualNext.reblogged ? 'Boosted post' : 'Unboosted post', false);
-    } catch (err) {
-      syncUpdate(prevStatus);
-      announce(err instanceof Error ? err.message : 'Failed to update boost');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleBoost = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    await performBoost();
-  };
-
-  const handleBookmark = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!client?.isAuthenticated || busyAction) return;
-    const prevStatus = localStatus;
-    const nextBookmarked = !prevStatus.bookmarked;
-    setBusyAction('bookmark');
-    syncUpdate({ ...prevStatus, bookmarked: nextBookmarked });
-    try {
-      const target = await ensureLocalStatus(prevStatus, true);
-      if (!target) {
-        syncUpdate(prevStatus);
-        return;
-      }
-      const next = await client.bookmarkStatus(target.id, nextBookmarked);
-      syncUpdate(next);
-      announce(next.bookmarked ? 'Saved to bookmarks' : 'Removed bookmark');
-    } catch (err) {
-      syncUpdate(prevStatus);
-      announce(err instanceof Error ? err.message : 'Failed to update bookmark');
-    } finally {
-      setBusyAction(null);
-    }
-  };
+  const { isPending, handleFav, performBoost, handleBoost, handleBookmark } =
+    useOptimisticStatusActions({
+      status: localStatus,
+      client,
+      syncUpdate,
+      announce,
+      pending,
+      resolveStatus: (sourceStatus) => ensureLocalStatus(sourceStatus, true),
+      confirmBoost: prefs.confirmBeforeBoost
+        ? (sourceStatus) =>
+            confirm({
+              title: 'Boost post?',
+              description: `Boost this post by @${sourceStatus.account.acct} to your followers?`,
+              confirmLabel: 'Boost post',
+              tone: 'default',
+            })
+        : undefined,
+      defaultBoostVisibility: prefs.defaultBoostVisibility,
+    });
 
   const handleCopyLink = async () => {
     setMenuOpen(false);
@@ -389,133 +311,140 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
   const handleToggleMuteConversation = async () => {
     setMenuOpen(false);
-    if (!client?.isAuthenticated || busyAction) return;
-    setBusyAction('mute-conv');
-    try {
-      const target = await ensureLocalStatus();
-      if (!target) return;
-      const next = await client.muteStatus(target.id, !target.muted);
-      syncUpdate(next);
-      announce(next.muted ? 'Conversation muted' : 'Conversation unmuted');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not update conversation mute');
-    } finally {
-      setBusyAction(null);
-    }
+    if (!client?.isAuthenticated) return;
+    await pending.run('mute-conv', async () => {
+      try {
+        const target = await ensureLocalStatus();
+        if (!target) return;
+        const next = await client.muteStatus(target.id, !target.muted);
+        syncUpdate(next);
+        announce(next.muted ? 'Conversation muted' : 'Conversation unmuted');
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not update conversation mute');
+      }
+    });
   };
 
   const handleDeleteAndRedraft = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    const hadMedia = localStatus.media_attachments.length > 0;
-    const confirmMsg = hadMedia
-      ? 'Delete this post and open its text in the composer? Attached media will need to be re-uploaded.'
-      : 'Delete this post and re-open it in the composer as a new draft?';
-    const confirmed = await confirm({
-      title: 'Delete and redraft post?',
-      description: confirmMsg,
-      confirmLabel: 'Delete & redraft',
-      tone: 'danger',
-    });
-    if (!confirmed) return;
-
-    let draftText = htmlToPlainText(localStatus.content);
-    let draftSpoiler = localStatus.spoiler_text ?? '';
-    try {
-      const src = await client.getStatusSource(localStatus.id);
-      draftText = src.text;
-      draftSpoiler = src.spoiler_text ?? '';
-    } catch {
-      // fall back to HTML-derived plain text
-    }
-
-    let quotePolicy: QuoteApprovalPolicy | undefined;
-    if (localStatus.quote_approval) {
-      const auto = localStatus.quote_approval.automatic;
-      if (auto.includes('public')) quotePolicy = 'public';
-      else if (auto.includes('followers')) quotePolicy = 'followers';
-      else quotePolicy = 'nobody';
-    }
-
-    const initialPoll = localStatus.poll
-      ? {
-          options: localStatus.poll.options.map((o) => o.title),
-          multiple: localStatus.poll.multiple,
-        }
-      : null;
-
-    try {
-      await client.deleteStatus(localStatus.id);
-      onStatusDelete?.(localStatus.id);
-      bumpTimeline();
-      openComposer({
-        initialText: draftText,
-        initialSpoiler: draftSpoiler,
-        initialVisibility: localStatus.visibility,
-        initialQuotePolicy: quotePolicy,
-        initialPoll,
-        redraftNotice: hadMedia
-          ? 'Original media attachments were deleted with the post — re-attach them before publishing.'
-          : null,
+    await pending.run('delete-redraft', async () => {
+      const hadMedia = localStatus.media_attachments.length > 0;
+      const confirmMsg = hadMedia
+        ? 'Delete this post and open its text in the composer? Attached media will need to be re-uploaded.'
+        : 'Delete this post and re-open it in the composer as a new draft?';
+      const confirmed = await confirm({
+        title: 'Delete and redraft post?',
+        description: confirmMsg,
+        confirmLabel: 'Delete & redraft',
+        tone: 'danger',
       });
-      announce('Post deleted — ready to redraft');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not delete post for redraft');
-    }
+      if (!confirmed) return;
+
+      let draftText = htmlToPlainText(localStatus.content);
+      let draftSpoiler = localStatus.spoiler_text ?? '';
+      try {
+        const src = await client.getStatusSource(localStatus.id);
+        draftText = src.text;
+        draftSpoiler = src.spoiler_text ?? '';
+      } catch {
+        // fall back to HTML-derived plain text
+      }
+
+      let quotePolicy: QuoteApprovalPolicy | undefined;
+      if (localStatus.quote_approval) {
+        const auto = localStatus.quote_approval.automatic;
+        if (auto.includes('public')) quotePolicy = 'public';
+        else if (auto.includes('followers')) quotePolicy = 'followers';
+        else quotePolicy = 'nobody';
+      }
+
+      const initialPoll = localStatus.poll
+        ? {
+            options: localStatus.poll.options.map((o) => o.title),
+            multiple: localStatus.poll.multiple,
+          }
+        : null;
+
+      try {
+        await client.deleteStatus(localStatus.id);
+        onStatusDelete?.(localStatus.id);
+        bumpTimeline();
+        openComposer({
+          initialText: draftText,
+          initialSpoiler: draftSpoiler,
+          initialVisibility: localStatus.visibility,
+          initialQuotePolicy: quotePolicy,
+          initialPoll,
+          redraftNotice: hadMedia
+            ? 'Original media attachments were deleted with the post — re-attach them before publishing.'
+            : null,
+        });
+        announce('Post deleted — ready to redraft');
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not delete post for redraft');
+      }
+    });
   };
 
   const handleDelete = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    const confirmed = await confirm({
-      title: 'Delete post?',
-      description: 'This post will be permanently deleted and cannot be recovered.',
-      confirmLabel: 'Delete post',
-      tone: 'danger',
+    await pending.run('delete', async () => {
+      const confirmed = await confirm({
+        title: 'Delete post?',
+        description: 'This post will be permanently deleted and cannot be recovered.',
+        confirmLabel: 'Delete post',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.deleteStatus(localStatus.id);
+        onStatusDelete?.(localStatus.id);
+        bumpTimeline();
+        announce('Post deleted');
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not delete post');
+      }
     });
-    if (!confirmed) return;
-    try {
-      await client.deleteStatus(localStatus.id);
-      onStatusDelete?.(localStatus.id);
-      bumpTimeline();
-      announce('Post deleted');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not delete post');
-    }
   };
 
   const handleMuteAuthor = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    try {
-      await client.muteAccount(localStatus.account.id, true, {
-        notifications: prefs.defaultMuteNotifications,
-        duration: prefs.defaultMuteDuration,
-      });
-      onAccountHidden?.(localStatus.account.id);
-      announce(`Muted @${localStatus.account.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not mute account');
-    }
+    await pending.run('mute-author', async () => {
+      try {
+        await client.muteAccount(localStatus.account.id, true, {
+          notifications: prefs.defaultMuteNotifications,
+          duration: prefs.defaultMuteDuration,
+        });
+        onAccountHidden?.(localStatus.account.id);
+        announce(`Muted @${localStatus.account.acct}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not mute account');
+      }
+    });
   };
 
   const handleBlockAuthor = async () => {
     setMenuOpen(false);
     if (!client?.isAuthenticated) return;
-    const confirmed = await confirm({
-      title: `Block @${localStatus.account.acct}?`,
-      description: 'You won’t see their posts or notifications.',
-      confirmLabel: 'Block account',
-      tone: 'danger',
+    await pending.run('block-author', async () => {
+      const confirmed = await confirm({
+        title: `Block @${localStatus.account.acct}?`,
+        description: 'You won’t see their posts or notifications.',
+        confirmLabel: 'Block account',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.blockAccount(localStatus.account.id, true);
+        onAccountHidden?.(localStatus.account.id);
+        announce(`Blocked @${localStatus.account.acct}`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not block account');
+      }
     });
-    if (!confirmed) return;
-    try {
-      await client.blockAccount(localStatus.account.id, true);
-      onAccountHidden?.(localStatus.account.id);
-      announce(`Blocked @${localStatus.account.acct}`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not block account');
-    }
   };
 
   const VisibilityIcon =
@@ -810,7 +739,9 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                           <button
                             type="button"
                             role="menuitem"
-                            className="status-menu-item"
+                            className={`status-menu-item ${isPending('mute-conv') ? 'is-pending' : ''}`.trim()}
+                            disabled={isPending('mute-conv')}
+                            aria-busy={isPending('mute-conv') || undefined}
                             onClick={() => void handleToggleMuteConversation()}
                           >
                             {localStatus.muted ? (
@@ -831,13 +762,22 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                             <button
                               type="button"
                               role="menuitem"
-                              className="status-menu-item"
+                              className={`status-menu-item ${isPending('delete-redraft') ? 'is-pending' : ''}`.trim()}
+                              disabled={isPending('delete-redraft') || isPending('delete')}
+                              aria-busy={isPending('delete-redraft') || undefined}
                               onClick={() => void handleDeleteAndRedraft()}
                             >
                               <RotateCcw size={14} aria-hidden="true" />
                               <span>Delete &amp; redraft</span>
                             </button>
-                            <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleDelete()}>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`status-menu-item is-danger ${isPending('delete') ? 'is-pending' : ''}`.trim()}
+                              disabled={isPending('delete') || isPending('delete-redraft')}
+                              aria-busy={isPending('delete') || undefined}
+                              onClick={() => void handleDelete()}
+                            >
                               <Trash2 size={14} aria-hidden="true" />
                               <span>Delete post</span>
                             </button>
@@ -846,11 +786,25 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                         {canInteract && !isOwnPost && (
                           <>
                             <div className="status-menu-sep" role="separator" />
-                            <button type="button" role="menuitem" className="status-menu-item" onClick={() => void handleMuteAuthor()}>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`status-menu-item ${isPending('mute-author') ? 'is-pending' : ''}`.trim()}
+                              disabled={isPending('mute-author')}
+                              aria-busy={isPending('mute-author') || undefined}
+                              onClick={() => void handleMuteAuthor()}
+                            >
                               <VolumeX size={14} aria-hidden="true" />
                               <span>Mute @{localStatus.account.username}</span>
                             </button>
-                            <button type="button" role="menuitem" className="status-menu-item is-danger" onClick={() => void handleBlockAuthor()}>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`status-menu-item is-danger ${isPending('block-author') ? 'is-pending' : ''}`.trim()}
+                              disabled={isPending('block-author')}
+                              aria-busy={isPending('block-author') || undefined}
+                              onClick={() => void handleBlockAuthor()}
+                            >
                               <ShieldBan size={14} aria-hidden="true" />
                               <span>Block @{localStatus.account.username}</span>
                             </button>
@@ -1068,7 +1022,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 count={localStatus.reblogs_count}
                 className={localStatus.reblogged ? 'is-boosted' : undefined}
                 disabled={!canBoost}
-                pending={busyAction === 'boost'}
+                pending={isPending('boost')}
                 pressed={Boolean(localStatus.reblogged)}
                 icon={<Repeat2 size={19} aria-hidden="true" />}
                 onClick={handleBoost}
@@ -1079,7 +1033,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 count={localStatus.favourites_count}
                 className={localStatus.favourited ? 'is-faved' : undefined}
                 disabled={!canInteract}
-                pending={busyAction === 'fav'}
+                pending={isPending('fav')}
                 pressed={Boolean(localStatus.favourited)}
                 icon={<Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
                 onClick={handleFav}
@@ -1105,13 +1059,13 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 className={[
                   'action-btn',
                   localStatus.bookmarked ? 'is-bookmarked' : '',
-                  busyAction === 'bookmark' ? 'is-pending' : '',
+                  isPending('bookmark') ? 'is-pending' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                disabled={!canInteract || busyAction === 'bookmark'}
+                disabled={!canInteract || isPending('bookmark')}
                 aria-pressed={Boolean(localStatus.bookmarked)}
-                aria-busy={busyAction === 'bookmark' || undefined}
+                aria-busy={isPending('bookmark') || undefined}
                 aria-label={localStatus.bookmarked ? 'Remove bookmark' : 'Bookmark post'}
                 onClick={handleBookmark}
               >
