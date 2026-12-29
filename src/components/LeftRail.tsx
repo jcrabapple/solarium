@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bookmark,
@@ -67,6 +67,7 @@ export const LeftRail: React.FC = () => {
   const { mobileMenuOpen } = useAppOverlays();
 
   const railRef = useRef<HTMLElement>(null);
+  const lensTriggerRef = useRef<HTMLButtonElement>(null);
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = mobileMenuOpen && isCompactViewport;
   useDialogFocusTrap(isDrawerDialogActive, railRef);
@@ -74,6 +75,18 @@ export const LeftRail: React.FC = () => {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [lensOpen, setLensOpen] = useState(false);
   const [spacesOpen, setSpacesOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenTimelineLens = () => {
+      setLensOpen(true);
+      window.setTimeout(() => {
+        lensTriggerRef.current?.scrollIntoView?.({ block: 'nearest' });
+        lensTriggerRef.current?.focus();
+      }, 20);
+    };
+    window.addEventListener('solarium:open-timeline-lens', onOpenTimelineLens);
+    return () => window.removeEventListener('solarium:open-timeline-lens', onOpenTimelineLens);
+  }, []);
   const authed = Boolean(activeSession?.mode !== 'public');
   const activeLensCount = [prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia].filter(Boolean).length;
 
@@ -205,6 +218,7 @@ export const LeftRail: React.FC = () => {
       {/* Phanpy-inspired Timeline Lens Controls (collapsible, collapsed by default) */}
       <section className="rail-section is-collapsible" aria-label="Timeline view controls">
         <button
+          ref={lensTriggerRef}
           type="button"
           className="rail-collapse-btn"
           aria-expanded={lensOpen}

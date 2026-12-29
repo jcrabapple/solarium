@@ -71,14 +71,8 @@ import {
   ProfileRelationshipToolbar,
 } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
+import { getVisibilityOption } from '../constants/visibility';
 import { ViewErrorState } from './ViewErrorState';
-
-const REPLY_VISIBILITY_LABELS: Record<Visibility, string> = {
-  public: 'Public',
-  unlisted: 'Unlisted',
-  private: 'Followers',
-  direct: 'Direct',
-};
 
 interface ReactionTabState {
   items: Account[];
@@ -1733,6 +1727,7 @@ export const ContextualInspector: React.FC = () => {
                   />
                   <div className="thread-inline-reply-footer">
                     <span
+                      title={getVisibilityOption(replyVisibility).label}
                       style={{
                         fontSize: '0.74rem',
                         color:
@@ -1744,7 +1739,7 @@ export const ContextualInspector: React.FC = () => {
                         fontVariantNumeric: 'tabular-nums',
                       }}
                     >
-                      {REPLY_VISIBILITY_LABELS[replyVisibility]} • {replyRemaining} left
+                      {getVisibilityOption(replyVisibility).badge} • {replyRemaining} left
                     </span>
                     <button
                       type="submit"

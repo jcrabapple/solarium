@@ -153,7 +153,7 @@ export const DraftsModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop queue-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drafts-modal-title"

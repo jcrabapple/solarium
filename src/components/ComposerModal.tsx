@@ -38,6 +38,7 @@ import {
   type DraftThreadItem,
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
+import { VISIBILITY_OPTIONS } from '../constants/visibility';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { MentionTextarea } from './MentionTextarea';
 import { QuickEmojiPickerPopover } from './QuickEmojiPickerPopover';
@@ -242,7 +243,7 @@ export const ComposerModal: React.FC = () => {
     announce,
     confirm,
   } = useAppActions();
-  const { composer, draftCount, confirmDialog } = useAppOverlays();
+  const { composer, draftCount, confirmDialog, draftsModalOpen, scheduledModalOpen } = useAppOverlays();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -290,7 +291,9 @@ export const ComposerModal: React.FC = () => {
     [segments],
   );
   const [focusedSegmentId, setFocusedSegmentId] = useState<string>('');
-  const [visibility, setVisibility] = useState<Visibility>(defaultVisibility);
+  const [visibility, setVisibility] = useState<Visibility>(
+    composer.initialVisibility ?? defaultVisibility,
+  );
   const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(defaultQuotePolicy);
   const [postLanguage, setPostLanguage] = useState(defaultLanguage);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -542,7 +545,7 @@ export const ComposerModal: React.FC = () => {
     if (!composer.open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (confirmDialog) return;
+        if (confirmDialog || draftsModalOpen || scheduledModalOpen) return;
         e.preventDefault();
         e.stopPropagation();
         if (closeConfirmOpen) {
@@ -554,7 +557,7 @@ export const ComposerModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer.open, confirmDialog, closeConfirmOpen, attemptClose]);
+  }, [composer.open, confirmDialog, draftsModalOpen, scheduledModalOpen, closeConfirmOpen, attemptClose]);
 
   // Track mobile visualViewport so composer stays cleanly above the on-screen keyboard (mobile widths only)
   useEffect(() => {
@@ -1882,7 +1885,6 @@ export const ComposerModal: React.FC = () => {
                   onClick={() => {
                     void (async () => {
                       await flushDraftNow();
-                      closeComposer();
                       setDraftsModalOpen(true);
                     })();
                   }}
@@ -1901,7 +1903,6 @@ export const ComposerModal: React.FC = () => {
                   onClick={() => {
                     void (async () => {
                       await flushDraftNow();
-                      closeComposer();
                       setScheduledModalOpen(true);
                     })();
                   }}
@@ -2520,10 +2521,11 @@ export const ComposerModal: React.FC = () => {
               value={visibility}
               onChange={(e) => setVisibility(e.target.value as Visibility)}
             >
-              <option value="public">Public</option>
-              <option value="unlisted">Quiet public (Unlisted)</option>
-              <option value="private">Followers only</option>
-              <option value="direct">Mentioned people only</option>
+              {VISIBILITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
 
             {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (

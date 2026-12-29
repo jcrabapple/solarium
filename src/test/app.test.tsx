@@ -185,7 +185,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(screen.getByRole('button', { name: /High Contrast \(AAA\)/i }));
     expect(document.documentElement.dataset.theme).toBe('high-contrast');
 
-    await user.click(screen.getByRole('button', { name: /Sunroom Dusk \(Default\)/i }));
+    await user.click(screen.getByRole('button', { name: /^Sunroom Dusk$/i }));
     expect(document.documentElement.dataset.theme).toBe('sunroom');
   });
 
