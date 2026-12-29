@@ -198,10 +198,11 @@ describe('OAuth callback error handling and global auth alerts', () => {
     expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(LEGACY_OAUTH_STORAGE_KEY)).toBeNull();
 
-    // Dismissing the alert clears it
+    // Dismissing the alert clears it and returns focus to the server input
     const dismissBtn = within(alert).getByRole('button', { name: /Dismiss alert/i });
     await user.click(dismissBtn);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Mastodon server domain/i)).toHaveFocus();
   });
 
   it('sanitizes and bounds untrusted error_description and clears pending storage even without state', async () => {

@@ -30,6 +30,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   const handleDismissError = () => {
     setLocalError(null);
     clearAuthError();
+    serverInputRef.current?.focus();
   };
 
   const handleServerChange = (nextValue: string) => {
