@@ -109,6 +109,30 @@ export type RouteState =
   | { view: 'thread'; statusId: string }
   | { view: 'settings'; tab?: 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about' };
 
+const SERVER_ID_SCOPED_VIEWS = new Set<RouteState['view']>(['list', 'profile', 'thread']);
+const AUTH_ONLY_VIEWS = new Set<RouteState['view']>([
+  'home',
+  'notifications',
+  'messages',
+  'bookmarks',
+  'favourites',
+  'lists',
+  'topics',
+]);
+
+export function resolveRouteForSessionSwitch(
+  currentRoute: RouteState,
+  targetMode: AuthSession['mode'],
+): RouteState {
+  if (SERVER_ID_SCOPED_VIEWS.has(currentRoute.view)) {
+    return targetMode === 'public' ? { view: 'local' } : { view: 'home' };
+  }
+  if (targetMode === 'public' && AUTH_ONLY_VIEWS.has(currentRoute.view)) {
+    return { view: 'local' };
+  }
+  return currentRoute;
+}
+
 export type ReactionsTab = 'reblogs' | 'favourites';
 
 export type InspectorTarget =
@@ -1308,17 +1332,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const switchSession = useCallback(
     (sessionId: string) => {
+      if (sessionId === activeSessionId) return;
       const target = sessions.find((s) => s.id === sessionId);
       if (!target) return;
       setActiveSessionId(sessionId);
       setInspectorStack([]);
       setDraftsModalOpen(false);
-      const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
+      const nextRoute = resolveRouteForSessionSwitch(routeRef.current, target.mode);
       setRoute(nextRoute);
       resetSessionStateForNavigation(nextRoute, true);
-      announce(`Switched to ${target.account ? `@${target.account.acct}` : target.instance}`);
+      const handle = target.account
+        ? `@${target.account.username}@${target.instance}`
+        : target.instance;
+      announce(`Switched to ${handle}`);
     },
-    [sessions, announce, resetSessionStateForNavigation],
+    [sessions, activeSessionId, announce, resetSessionStateForNavigation],
   );
 
   const removeSession = useCallback(
