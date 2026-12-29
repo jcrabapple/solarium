@@ -116,6 +116,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const ensureTagDirectory = actions?.ensureTagDirectory;
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const listboxRef = useRef<HTMLUListElement | null>(null);
   const listboxId = useId();
 
   const [caret, setCaret] = useState(value.length);
@@ -458,6 +460,38 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   };
 
   const showMenu = activeMode !== null;
+  const clampedActiveIndex = activeCount > 0 ? Math.min(activeIndex, activeCount - 1) : 0;
+
+  const dismissMenu = () => {
+    const tokenStart =
+      activeMention?.start ?? activeEmoji?.start ?? activeHashtag?.start ?? null;
+    if (tokenStart !== null) setDismissedAt(tokenStart);
+  };
+
+  // Dismiss fixed popover on outside pointer interaction so adjacent controls are never obscured
+  useEffect(() => {
+    if (!showMenu) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && containerRef.current?.contains(target)) {
+        return;
+      }
+      const tokenStart =
+        activeMention?.start ?? activeEmoji?.start ?? activeHashtag?.start ?? null;
+      if (tokenStart !== null) setDismissedAt(tokenStart);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [showMenu, activeMention?.start, activeEmoji?.start, activeHashtag?.start]);
+
+  // Keep the active option scrolled into view during keyboard navigation
+  useEffect(() => {
+    if (!showMenu) return;
+    const activeOption = document.getElementById(`${listboxId}-opt-${clampedActiveIndex}`);
+    activeOption?.scrollIntoView?.({ block: 'nearest' });
+  }, [showMenu, clampedActiveIndex, listboxId]);
 
   // Anchor popover with `position: fixed` so modal-card or rail overflow never clips suggestions
   useLayoutEffect(() => {
@@ -499,17 +533,15 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   }, [showMenu, elRef, activeCount]);
 
   const activeMentionSuggestion =
-    activeMode === 'mention' ? mentionSuggestions[activeIndex] : undefined;
+    activeMode === 'mention' ? mentionSuggestions[clampedActiveIndex] : undefined;
   const activeEmojiSuggestion =
-    activeMode === 'emoji' ? emojiSuggestions[activeIndex] : undefined;
+    activeMode === 'emoji' ? emojiSuggestions[clampedActiveIndex] : undefined;
   const activeHashtagSuggestion =
-    activeMode === 'hashtag' ? hashtagSuggestions[activeIndex] : undefined;
+    activeMode === 'hashtag' ? hashtagSuggestions[clampedActiveIndex] : undefined;
   const liveAnnouncement = activeMentionSuggestion
-    ? `${mentionSuggestions.length} mention ${mentionSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. ${
-        activeMentionSuggestion.account.display_name || activeMentionSuggestion.account.username
-      } (@${activeMentionSuggestion.account.acct}), ${activeIndex + 1} of ${mentionSuggestions.length}.`
+    ? `${mentionSuggestions.length} mention ${mentionSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available.`
     : activeEmojiSuggestion
-      ? `${emojiSuggestions.length} emoji ${emojiSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. :${activeEmojiSuggestion.shortcode}:, ${activeIndex + 1} of ${emojiSuggestions.length}.`
+      ? `${emojiSuggestions.length} emoji ${emojiSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available.`
       : activeHashtagSuggestion
         ? `${hashtagSuggestions.length} hashtag ${hashtagSuggestions.length === 1 ? 'suggestion' : 'suggestions'} available. #${activeHashtagSuggestion.name}${
             activeHashtagSuggestion.following
@@ -517,11 +549,22 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
               : activeHashtagSuggestion.trending
                 ? ', Trending'
                 : ''
-          }, ${activeIndex + 1} of ${hashtagSuggestions.length}.`
+          }, ${clampedActiveIndex + 1} of ${hashtagSuggestions.length}.`
         : '';
 
   return (
-    <div className="mention-field">
+    <div
+      ref={containerRef}
+      className="mention-field"
+      onBlur={(e) => {
+        if (!showMenu) return;
+        const nextTarget = e.relatedTarget as Node | null;
+        if (nextTarget && containerRef.current?.contains(nextTarget)) {
+          return;
+        }
+        dismissMenu();
+      }}
+    >
       <textarea
         ref={elRef}
         id={id}
@@ -530,9 +573,14 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
         placeholder={placeholder}
         value={value}
         maxLength={maxLength}
+        role="combobox"
         aria-label={ariaLabel}
+        aria-expanded={showMenu}
+        aria-haspopup="listbox"
+        aria-autocomplete="list"
         aria-controls={showMenu ? listboxId : undefined}
         onFocus={() => requestMentionDirectory()}
+        aria-activedescendant={showMenu ? `${listboxId}-opt-${clampedActiveIndex}` : undefined}
         onChange={(e) => {
           onChange(e.target.value);
           syncCaret(e.target);
@@ -554,35 +602,35 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
             e.preventDefault();
             setActiveIndex((i) => (i - 1 + activeCount) % activeCount);
           } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (!e.metaKey && !e.ctrlKey) {
-              if (activeMode === 'mention' && mentionSuggestions[activeIndex]) {
+            if (!e.shiftKey && !e.metaKey && !e.ctrlKey) {
+              if (activeMode === 'mention' && mentionSuggestions[clampedActiveIndex]) {
                 e.preventDefault();
                 e.stopPropagation();
-                insertMentionSuggestion(mentionSuggestions[activeIndex]);
-              } else if (activeMode === 'emoji' && emojiSuggestions[activeIndex]) {
+                insertMentionSuggestion(mentionSuggestions[clampedActiveIndex]);
+              } else if (activeMode === 'emoji' && emojiSuggestions[clampedActiveIndex]) {
                 e.preventDefault();
                 e.stopPropagation();
-                insertEmojiSuggestion(emojiSuggestions[activeIndex]);
-              } else if (activeMode === 'hashtag' && hashtagSuggestions[activeIndex]) {
+                insertEmojiSuggestion(emojiSuggestions[clampedActiveIndex]);
+              } else if (activeMode === 'hashtag' && hashtagSuggestions[clampedActiveIndex]) {
                 e.preventDefault();
                 e.stopPropagation();
-                insertHashtagSuggestion(hashtagSuggestions[activeIndex]);
+                insertHashtagSuggestion(hashtagSuggestions[clampedActiveIndex]);
               }
             }
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            const tokenStart =
-              activeMention?.start ?? activeEmoji?.start ?? activeHashtag?.start ?? null;
-            if (tokenStart !== null) setDismissedAt(tokenStart);
+            dismissMenu();
           }
         }}
       />
 
       {showMenu && (
         <ul
+          ref={listboxRef}
           id={listboxId}
           role="listbox"
+          tabIndex={0}
           className="mention-popover"
           style={popoverStyle}
           aria-label={
@@ -592,6 +640,39 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                 ? 'Hashtag suggestions'
                 : 'Mention suggestions'
           }
+          onKeyDown={(e) => {
+            if (e.target !== listboxRef.current) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              dismissMenu();
+              elRef.current?.focus();
+              return;
+            }
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActiveIndex((i) => (i + 1) % activeCount);
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveIndex((i) => (i - 1 + activeCount) % activeCount);
+            } else if (e.key === 'Enter' || e.key === 'Tab') {
+              if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+              if (activeMode === 'mention' && mentionSuggestions[clampedActiveIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertMentionSuggestion(mentionSuggestions[clampedActiveIndex]);
+              } else if (activeMode === 'emoji' && emojiSuggestions[clampedActiveIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertEmojiSuggestion(emojiSuggestions[clampedActiveIndex]);
+              } else if (activeMode === 'hashtag' && hashtagSuggestions[clampedActiveIndex]) {
+                e.preventDefault();
+                e.stopPropagation();
+                insertHashtagSuggestion(hashtagSuggestions[clampedActiveIndex]);
+              }
+            }
+          }}
         >
           {activeMode === 'mention'
             ? mentionSuggestions.map((cand, idx) => {
@@ -608,8 +689,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                     key={cand.account.id}
                     id={`${listboxId}-opt-${idx}`}
                     role="option"
-                    aria-selected={idx === activeIndex}
-                    className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                    aria-selected={idx === clampedActiveIndex}
+                    className={`mention-option ${idx === clampedActiveIndex ? 'is-active' : ''}`}
                     onMouseDown={(e) => {
                       // Keep focus in textarea (especially important on mobile touch keyboards)
                       e.preventDefault();
@@ -642,8 +723,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                     key={`${item.kind}:${item.shortcode}`}
                     id={`${listboxId}-opt-${idx}`}
                     role="option"
-                    aria-selected={idx === activeIndex}
-                    className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                    aria-selected={idx === clampedActiveIndex}
+                    className={`mention-option ${idx === clampedActiveIndex ? 'is-active' : ''}`}
                     onMouseDown={(e) => {
                       e.preventDefault();
                       insertEmojiSuggestion(item);
@@ -666,8 +747,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                       <div className="mention-option-name">:{item.shortcode}:</div>
                       <div className="mention-option-acct">
                         {item.kind === 'custom' ? item.category || 'Server emoji' : item.category}
-                      </div>
-                    </div>
+                      </div>                    </div>
                     {item.kind === 'custom' && <span className="mention-rel-pill">Server</span>}
                   </li>
                 ))
@@ -683,8 +763,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
                       key={item.name.toLowerCase()}
                       id={`${listboxId}-opt-${idx}`}
                       role="option"
-                      aria-selected={idx === activeIndex}
-                      className={`mention-option ${idx === activeIndex ? 'is-active' : ''}`}
+                      aria-selected={idx === clampedActiveIndex}
+                      className={`mention-option ${idx === clampedActiveIndex ? 'is-active' : ''}`}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         insertHashtagSuggestion(item);

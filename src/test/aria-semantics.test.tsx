@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
@@ -202,7 +202,7 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
     expect(within(list).getAllByText('Unread').length).toBe(unreadDots.length);
   });
 
-  it('keeps native textarea semantics in MentionTextarea and announces suggestion counts and active changes politely', async () => {
+  it('implements APG combobox semantics, Shift+Tab passthrough, and blur/outside-click dismissal in MentionTextarea', async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
@@ -213,12 +213,14 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
 
     await user.click(screen.getByRole('button', { name: /^New Post$/i }));
     const dialog = await screen.findByRole('dialog', { name: /New Post/i });
-    const textarea = within(dialog).getByRole('textbox', { name: /Post text/i }) as HTMLTextAreaElement;
+    const textarea = within(dialog).getByRole('combobox', { name: /Post text/i }) as HTMLTextAreaElement;
 
     expect(textarea.tagName).toBe('TEXTAREA');
-    expect(textarea).not.toHaveAttribute('role');
-    expect(textarea).not.toHaveAttribute('aria-expanded');
-    expect(textarea).not.toHaveAttribute('aria-autocomplete');
+    expect(textarea).toHaveAttribute('role', 'combobox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).toHaveAttribute('aria-haspopup', 'listbox');
+    expect(textarea).toHaveAttribute('aria-autocomplete', 'list');
+    expect(textarea).not.toHaveAttribute('aria-controls');
     expect(textarea).not.toHaveAttribute('aria-activedescendant');
 
     const mentionField = textarea.closest('.mention-field') as HTMLElement;
@@ -226,31 +228,93 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
     expect(liveStatus).toHaveAttribute('aria-live', 'polite');
     expect(liveStatus).toHaveTextContent('');
 
-    // Type '@' to open suggestions from demo directory
-    await user.type(textarea, 'Hello @');
+    // Spy on scrollIntoView to verify active option scrolling on ArrowDown
+    const origScrollIntoView = Element.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
 
-    const listbox = await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
-    const options = within(listbox).getAllByRole('option');
-    expect(options.length).toBeGreaterThan(1);
-    expect(liveStatus).toHaveTextContent(new RegExp(`${options.length} mention suggestions available\\.`, 'i'));
-    expect(liveStatus).toHaveTextContent(new RegExp(`1 of ${options.length}\\.`));
+    try {
+      // Type '@' to open suggestions from demo directory
+      await user.type(textarea, 'Hello @');
 
-    // ArrowDown moves selection and updates polite live region
-    const firstAnnouncement = liveStatus.textContent;
-    await user.keyboard('{ArrowDown}');
-    expect(liveStatus.textContent).not.toBe(firstAnnouncement);
-    expect(liveStatus).toHaveTextContent(new RegExp(`2 of ${options.length}\\.`));
+      const listbox = await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
+      const options = within(listbox).getAllByRole('option');
+      expect(options.length).toBeGreaterThan(1);
+      expect(listbox).toHaveAttribute('tabindex', '0');
+      expect(textarea).toHaveAttribute('aria-expanded', 'true');
+      expect(textarea).toHaveAttribute('aria-controls', listbox.id);
+      expect(textarea).toHaveAttribute('aria-activedescendant', options[0].id);
+      expect(options[0]).toHaveAttribute('aria-selected', 'true');
 
-    // Escape closes menu and clears live region
-    await user.keyboard('{Escape}');
-    expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
-    expect(liveStatus).toHaveTextContent('');
+      // Live region announces suggestion count only (no individual option text)
+      const countAnnouncement = `${options.length} mention suggestions available.`;
+      expect(liveStatus).toHaveTextContent(countAnnouncement);
+      expect(liveStatus.textContent).not.toMatch(/1 of/);
 
-    // Start a new @mention token and select with Enter
-    await user.type(textarea, ' @el');
-    await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
-    await user.keyboard('{Enter}');
-    expect(textarea.value).toContain('@elena@typo.social ');
-    expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      // ArrowDown moves selection, updates aria-activedescendant, scrolls active option into view, and does not repeat option text in live region
+      scrollIntoViewMock.mockClear();
+      await user.keyboard('{ArrowDown}');
+      expect(textarea).toHaveAttribute('aria-activedescendant', options[1].id);
+      expect(options[0]).toHaveAttribute('aria-selected', 'false');
+      expect(options[1]).toHaveAttribute('aria-selected', 'true');
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(liveStatus).toHaveTextContent(countAnnouncement);
+
+      // Escape while focused on ul.mention-popover closes the menu and returns focus to textarea
+      listbox.focus();
+      expect(document.activeElement).toBe(listbox);
+      await user.keyboard('{Escape}');
+      expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(textarea);
+      expect(textarea).toHaveAttribute('aria-expanded', 'false');
+      expect(textarea).not.toHaveAttribute('aria-controls');
+      expect(textarea).not.toHaveAttribute('aria-activedescendant');
+      expect(liveStatus).toHaveTextContent('');
+
+      // Shift+Tab while open moves focus backward without inserting a suggestion and dismisses the popover
+      await user.type(textarea, ' @el');
+      await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
+      const valueBeforeShiftTab = textarea.value;
+      await user.tab({ shift: true });
+      expect(document.activeElement).not.toBe(textarea);
+      expect(textarea.value).toBe(valueBeforeShiftTab);
+      expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      expect(textarea).toHaveAttribute('aria-expanded', 'false');
+
+      // Blur outside .mention-field dismisses the popover
+      await user.click(textarea);
+      await user.type(textarea, ' @el');
+      await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
+      const closeBtn = within(dialog).getByRole('button', { name: /Close/i });
+      closeBtn.focus();
+      await waitFor(() => {
+        expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      });
+
+      // Outside pointerdown / click dismisses the popover
+      await user.click(textarea);
+      await user.type(textarea, ' @el');
+      await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
+      const dialogHeading = within(dialog).getByRole('heading', { name: /New Post/i });
+      await user.click(dialogHeading);
+      await waitFor(() => {
+        expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      });
+
+      // Start a new @mention token and select with Enter
+      await user.click(textarea);
+      await user.type(textarea, ' @el');
+      await within(dialog).findByRole('listbox', { name: 'Mention suggestions' });
+      await user.keyboard('{Enter}');
+      expect(textarea.value).toContain('@elena@typo.social ');
+      expect(within(dialog).queryByRole('listbox', { name: 'Mention suggestions' })).not.toBeInTheDocument();
+      expect(textarea).toHaveAttribute('aria-expanded', 'false');
+
+      // Arrow keys while closed preserve aria-expanded="false"
+      await user.keyboard('{ArrowUp}{ArrowDown}');
+      expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView;
+    }
   });
 });

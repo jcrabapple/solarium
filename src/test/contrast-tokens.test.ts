@@ -337,6 +337,45 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
         }
       },
     );
+
+    it.each(THEMES)(
+      'theme "%s" autocomplete active option (--bg-option-active) and relationship pill (--mention-rel-pill-bg / --mention-rel-pill-fg) meet >= 4.5:1 across all 5 accents',
+      (theme) => {
+        for (const accent of ACCENT_PALETTES) {
+          const tokens = getEffectiveTokens(theme, accent);
+          const elevatedRgb = parseHexColor(resolveTokenValue(tokens, '--bg-surface-elevated'));
+          const optionActiveBg = compositeOver(
+            parseColor(resolveTokenValue(tokens, '--bg-option-active')),
+            elevatedRgb,
+          );
+
+          const textPrimaryRgb = parseHexColor(resolveTokenValue(tokens, '--text-primary'));
+          const textMutedRgb = parseHexColor(resolveTokenValue(tokens, '--text-muted'));
+          const pillBgRgba = parseColor(resolveTokenValue(tokens, '--mention-rel-pill-bg'));
+          const pillFgRgb = parseHexColor(resolveTokenValue(tokens, '--mention-rel-pill-fg'));
+
+          expect(
+            contrastRatioRgb(textPrimaryRgb, optionActiveBg),
+            `${theme}/${accent} --text-primary on --bg-option-active`,
+          ).toBeGreaterThanOrEqual(4.5);
+          expect(
+            contrastRatioRgb(textMutedRgb, optionActiveBg),
+            `${theme}/${accent} --text-muted on --bg-option-active`,
+          ).toBeGreaterThanOrEqual(4.5);
+
+          for (const [label, baseRgb] of [
+            ['--bg-surface-elevated', elevatedRgb],
+            ['--bg-option-active', optionActiveBg],
+          ] as const) {
+            const compositedPillBg = compositeOver(pillBgRgba, baseRgb);
+            expect(
+              contrastRatioRgb(pillFgRgb, compositedPillBg),
+              `${theme}/${accent} --mention-rel-pill-fg on --mention-rel-pill-bg over ${label}`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      },
+    );
   });
 
   describe('control stylesheet bindings in app.css', () => {
@@ -389,6 +428,23 @@ describe('WCAG 2.2 CSS token contrast compliance', () => {
 
       expect(checkedThumbMatch).not.toBeNull();
       expect(checkedThumbMatch![1]).toContain('background: var(--accent-fg);');
+    });
+
+    it('binds .mention-option active/hover and .mention-rel-pill to surface-safe tokens in app.css', () => {
+      const optionActiveMatch = APP_CSS.match(
+        /\.mention-option\.is-active,\s*\.mention-option:hover\s*\{([^}]+)\}/,
+      );
+      expect(optionActiveMatch).not.toBeNull();
+      expect(optionActiveMatch![1]).toContain('background: var(--bg-option-active);');
+      expect(optionActiveMatch![1]).toContain('box-shadow: inset 3px 0 0 var(--accent);');
+      expect(optionActiveMatch![1]).not.toContain('var(--accent-soft)');
+
+      const relPillMatch = APP_CSS.match(/\.mention-rel-pill\s*\{([^}]+)\}/);
+      expect(relPillMatch).not.toBeNull();
+      expect(relPillMatch![1]).toContain('background: var(--mention-rel-pill-bg);');
+      expect(relPillMatch![1]).toContain('color: var(--mention-rel-pill-fg);');
+      expect(relPillMatch![1]).toContain('border: 1px solid var(--border-subtle);');
+      expect(relPillMatch![1]).not.toContain('var(--badge-bg)');
     });
   });
 });
