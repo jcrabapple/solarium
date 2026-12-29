@@ -844,6 +844,15 @@ export const ComposerModal: React.FC = () => {
     const focusTimer = window.setTimeout(() => {
       const el = textareaRef.current;
       if (!el) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== el &&
+        active !== cardRef.current &&
+        cardRef.current?.contains(active)
+      ) {
+        return;
+      }
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     }, 30);

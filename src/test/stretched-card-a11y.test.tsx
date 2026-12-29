@@ -224,7 +224,7 @@ describe('Stretched primary action button across interactive cards (WCAG 2.2 SC 
 
     try {
       render(<App />);
-      await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+      await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
       });
@@ -279,7 +279,7 @@ describe('Stretched primary action button across interactive cards (WCAG 2.2 SC 
   it('renders MessagesView conversation rows with non-focusable articles and stretched primary buttons', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -315,7 +315,7 @@ describe('Stretched primary action button across interactive cards (WCAG 2.2 SC 
   it('preserves j, k, Enter, and o keyboard shortcuts in TimelineView', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
       expect(screen.getAllByRole('article').length).toBeGreaterThan(1);

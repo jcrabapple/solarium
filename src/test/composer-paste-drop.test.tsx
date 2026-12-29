@@ -63,7 +63,7 @@ function makeDragTransfer({
 async function openComposerInDemo() {
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+  await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });

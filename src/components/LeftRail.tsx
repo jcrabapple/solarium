@@ -223,13 +223,22 @@ export const LeftRail: React.FC = () => {
 
         {lensOpen && (
           <div id="left-rail-lens" className="rail-collapse-body">
-            <div className="toggle-row">
-              <label htmlFor="sw-group-boosts">Boosts carousel</label>
+            <div className={`toggle-row ${prefs.hideBoosts ? 'is-disabled' : ''}`}>
+              <div className="toggle-row-label">
+                <label htmlFor="sw-group-boosts">Boosts carousel</label>
+                {prefs.hideBoosts && (
+                  <span id="sw-group-boosts-note" className="toggle-row-note">
+                    Boosts are hidden
+                  </span>
+                )}
+              </div>
               <button
                 id="sw-group-boosts"
                 type="button"
                 role="switch"
-                aria-checked={prefs.groupBoosts}
+                aria-checked={prefs.hideBoosts ? false : prefs.groupBoosts}
+                aria-describedby={prefs.hideBoosts ? 'sw-group-boosts-note' : undefined}
+                disabled={prefs.hideBoosts}
                 className="switch-btn"
                 onClick={() => updatePrefs({ groupBoosts: !prefs.groupBoosts })}
               />

@@ -322,7 +322,7 @@ describe('TimelineView / StatusCard render performance', () => {
   it('favouriting a single post in SolariumWorkspace re-renders only the target card and keeps keyboard shortcuts working', async () => {
     render(<App />);
 
-    const demoBtn = await screen.findByRole('button', { name: /Launch Interactive Demo/i });
+    const demoBtn = await screen.findByRole('button', { name: /Try interactive demo/i });
     await act(async () => {
       fireEvent.click(demoBtn);
     });

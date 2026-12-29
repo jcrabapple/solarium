@@ -8,7 +8,7 @@ import { STANDARD_EMOJIS } from '../utils/standardEmojis';
 
 async function launchDemo(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+  await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });

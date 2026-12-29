@@ -3,6 +3,7 @@ import { CheckCheck, Mail, MessageCircle, PenSquare, RefreshCw, Trash2 } from 'l
 import type { Conversation } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
+import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
 import { CardSkeleton } from './Skeleton';
@@ -20,7 +21,7 @@ export const MessagesView: React.FC = () => {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [nextMaxId, setNextMaxId] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const pending = usePendingActions();
 
   const isAuthenticated = Boolean(client?.isAuthenticated);
 
@@ -59,32 +60,33 @@ export const MessagesView: React.FC = () => {
   }, [conversations, loading, messagesState.error, setUnreadMessagesCount]);
 
   const loadOlder = async () => {
-    if (!client?.isAuthenticated || !nextMaxId || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const page = await client.getConversations({ max_id: nextMaxId, limit: 25 });
-      setConversations((prev) => {
-        const seen = new Set(prev.map((c) => c.id));
-        return [...prev, ...page.items.filter((c) => !seen.has(c.id))];
-      });
-      setNextMaxId(page.nextMaxId);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load older conversations');
-    } finally {
-      setLoadingMore(false);
-    }
+    if (!client?.isAuthenticated || !nextMaxId) return;
+    await pending.run('load-older', async () => {
+      try {
+        const page = await client.getConversations({ max_id: nextMaxId, limit: 25 });
+        setConversations((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...page.items.filter((c) => !seen.has(c.id))];
+        });
+        setNextMaxId(page.nextMaxId);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to load older conversations');
+      }
+    });
   };
 
   const handleMarkRead = async (conv: Conversation) => {
     if (!client?.isAuthenticated || !conv.unread) return;
-    try {
-      const updated = await client.markConversationRead(conv.id);
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conv.id ? { ...c, unread: updated.unread } : c)),
-      );
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not mark conversation read');
-    }
+    await pending.run(`mark-read:${conv.id}`, async () => {
+      try {
+        const updated = await client.markConversationRead(conv.id);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === conv.id ? { ...c, unread: updated.unread } : c)),
+        );
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not mark conversation read');
+      }
+    });
   };
 
   const handleOpenConversation = (conv: Conversation) => {
@@ -98,20 +100,22 @@ export const MessagesView: React.FC = () => {
 
   const handleDeleteConversation = async (conv: Conversation) => {
     if (!client?.isAuthenticated) return;
-    const confirmed = await confirm({
-      title: 'Remove conversation?',
-      description: 'Remove this conversation from your inbox? Individual posts won’t be deleted.',
-      confirmLabel: 'Remove conversation',
-      tone: 'danger',
+    await pending.run(`delete-conv:${conv.id}`, async () => {
+      const confirmed = await confirm({
+        title: 'Remove conversation?',
+        description: 'Remove this conversation from your inbox? Individual posts won’t be deleted.',
+        confirmLabel: 'Remove conversation',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.deleteConversation(conv.id);
+        setConversations((prev) => prev.filter((c) => c.id !== conv.id));
+        announce('Conversation removed from inbox');
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not remove conversation');
+      }
     });
-    if (!confirmed) return;
-    try {
-      await client.deleteConversation(conv.id);
-      setConversations((prev) => prev.filter((c) => c.id !== conv.id));
-      announce('Conversation removed from inbox');
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not remove conversation');
-    }
   };
 
   const unreadCount = conversations.filter((c) => c.unread).length;
@@ -271,7 +275,8 @@ export const MessagesView: React.FC = () => {
 
                       <div className="conversation-preview">
                         {hasCw && (
-                          <span className="conversation-cw-badge" aria-label="Content warning">
+                          <span className="conversation-cw-badge">
+                            <span className="sr-only">Content warning: </span>
                             Warning
                           </span>
                         )}
@@ -295,7 +300,9 @@ export const MessagesView: React.FC = () => {
                         {conv.unread && (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm conversation-action-btn is-mark-read"
+                            className={`btn btn-ghost btn-sm conversation-action-btn is-mark-read ${pending.isPending(`mark-read:${conv.id}`) ? 'is-pending' : ''}`.trim()}
+                            disabled={pending.isPending(`mark-read:${conv.id}`)}
+                            aria-busy={pending.isPending(`mark-read:${conv.id}`) || undefined}
                             onClick={() => void handleMarkRead(conv)}
                           >
                             <CheckCheck size={13} aria-hidden="true" />
@@ -304,8 +311,10 @@ export const MessagesView: React.FC = () => {
                         )}
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm conversation-action-btn is-remove"
+                          className={`btn btn-ghost btn-sm conversation-action-btn is-remove ${pending.isPending(`delete-conv:${conv.id}`) ? 'is-pending' : ''}`.trim()}
                           aria-label="Remove conversation from inbox"
+                          disabled={pending.isPending(`delete-conv:${conv.id}`)}
+                          aria-busy={pending.isPending(`delete-conv:${conv.id}`) || undefined}
                           onClick={() => void handleDeleteConversation(conv)}
                         >
                           <Trash2 size={13} aria-hidden="true" />
@@ -321,8 +330,14 @@ export const MessagesView: React.FC = () => {
 
           {nextMaxId && (
             <div className="messages-load-more">
-              <button type="button" className="btn" disabled={loadingMore} onClick={() => void loadOlder()}>
-                {loadingMore ? 'Loading older messages…' : 'Load older conversations'}
+              <button
+                type="button"
+                className={`btn ${pending.isPending('load-older') ? 'is-pending' : ''}`.trim()}
+                disabled={pending.isPending('load-older')}
+                aria-busy={pending.isPending('load-older') || undefined}
+                onClick={() => void loadOlder()}
+              >
+                {pending.isPending('load-older') ? 'Loading older messages…' : 'Load older conversations'}
               </button>
             </div>
           )}

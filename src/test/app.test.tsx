@@ -15,7 +15,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
 
     // Welcome screen
     expect(await screen.findByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(screen.getByRole('button', { name: /Try interactive demo/i }));
 
     // Center timeline + Left & Right rails
     await waitFor(() => {
@@ -163,7 +163,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(document.documentElement.dataset.theme).toBe('sunroom');
     expect(document.documentElement.dataset.accent).toBe('amber');
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -193,7 +193,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     const user = userEvent.setup();
     const { unmount } = render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
@@ -235,7 +235,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     const signedOutRepoLink = await screen.findByRole('link', { name: /GitHub repository/i });
     expect(signedOutRepoLink).toHaveAttribute('href', 'https://github.com/jcrabapple/solarium');
 
-    await user.click(screen.getByRole('button', { name: /Launch Interactive Demo/i }));
+    await user.click(screen.getByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
