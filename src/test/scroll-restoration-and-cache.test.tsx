@@ -575,4 +575,61 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     });
     expect(window.scrollY).toBe(0);
   });
+
+  it('switches route to local, resets scroll and cache, and unmounts stale demo posts when signing out with a guest session remaining', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v2/instance')) {
+        return new Response(
+          JSON.stringify({ domain: 'mastodon.social', title: 'Mastodon', version: '4.3.0', description: '' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const publicSession = {
+      id: 'public:mastodon.social',
+      mode: 'public',
+      instance: 'mastodon.social',
+      accessToken: null,
+      account: null,
+    };
+    const demoSession = {
+      id: 'demo:solarium.demo',
+      mode: 'demo',
+      instance: 'solarium.demo',
+      accessToken: 'demo-token',
+      account: null,
+    };
+    window.localStorage.setItem('solarium:sessions:v1', JSON.stringify([publicSession, demoSession]));
+    window.localStorage.setItem('solarium:active-session:v1', demoSession.id);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('article')).toHaveLength(30);
+    });
+    expect(screen.getByText('inv post #1')).toBeInTheDocument();
+
+    setWindowScrollY(520);
+    const switcherBtn = screen.getByRole('button', { name: /Switch or add account/i });
+    fireEvent.click(switcherBtn);
+    const signOutBtn = screen.getByRole('button', { name: /Sign out of solarium\.demo/i });
+    await act(async () => {
+      fireEvent.click(signOutBtn);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Local Timeline' })).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/local');
+    });
+    expect(window.scrollY).toBe(0);
+    expect(screen.queryByText('inv post #1')).not.toBeInTheDocument();
+
+    fetchMock.mockRestore();
+  });
 });

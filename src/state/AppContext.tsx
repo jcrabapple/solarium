@@ -1333,8 +1333,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
       const removingActive = activeSessionRef.current?.id === sessionId || activeSessionId === sessionId;
+      const remaining = sessions.filter((s) => s.id !== sessionId);
+      const fallback = remaining[0] ?? null;
       if (removingActive) {
-        resetSessionStateForNavigation(undefined, false);
+        if (fallback) {
+          const nextRoute: RouteState = fallback.mode === 'public' ? { view: 'local' } : { view: 'home' };
+          setRoute(nextRoute);
+          resetSessionStateForNavigation(nextRoute, true);
+        } else {
+          resetSessionStateForNavigation(undefined, false);
+        }
       } else {
         timelineCacheRef.current.clearSession(sessionId);
       }
