@@ -250,7 +250,11 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
     const targetCard = within(feed).getAllByRole('article')[0];
     await user.click(within(targetCard).getByRole('button', { name: /^Open thread by/i }));
     const inspector = await screen.findByRole('region', { name: /Thread Inspector/i });
-    const replyInput = await within(inspector).findByPlaceholderText(/Reply to @.*# for tags/i);
+    const replyInput = (await within(inspector).findByPlaceholderText(
+      /Reply to @.*# for tags/i,
+    )) as HTMLTextAreaElement;
+    await user.click(replyInput);
+    await waitFor(() => expect(replyInput.value).toContain('@'));
     await user.type(replyInput, ' #Acc');
     const replyListbox = await screen.findByRole('listbox', { name: 'Hashtag suggestions' });
     const accOption = within(replyListbox).getByRole('option', { name: /#Accessibility/i });
