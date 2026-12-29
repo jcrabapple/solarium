@@ -15,6 +15,10 @@ const mockUseApp = vi.fn();
 const mockUseAppCore = vi.fn();
 const mockUseAppActions = vi.fn();
 const mockUseAppOverlays = vi.fn();
+const mockUseAppSession = vi.fn();
+const mockUseAppDirectory = vi.fn();
+const mockUseAppPrefs = vi.fn();
+const mockUseAppNavigation = vi.fn();
 
 vi.mock('../state/AppContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../state/AppContext')>();
@@ -24,6 +28,10 @@ vi.mock('../state/AppContext', async (importOriginal) => {
     useAppCore: () => mockUseAppCore(),
     useAppActions: () => mockUseAppActions(),
     useAppOverlays: () => mockUseAppOverlays(),
+    useAppSession: () => mockUseAppSession(),
+    useAppDirectory: () => mockUseAppDirectory(),
+    useAppPrefs: () => mockUseAppPrefs(),
+    useAppNavigation: () => mockUseAppNavigation(),
   };
 });
 
@@ -147,6 +155,7 @@ function setupAppMocks(client: Partial<IMastodonClient>, sessionId = 'sess-topic
     prefs: BASE_PREFS,
     timelineVersion: 0,
     mentionDirectory: [],
+    followingAccountIds: new Set<string>(),
     inspector: null,
     inspectorHistory: [],
     popInspector: vi.fn(),
@@ -169,6 +178,10 @@ function setupAppMocks(client: Partial<IMastodonClient>, sessionId = 'sess-topic
   mockUseAppCore.mockReturnValue(ctx);
   mockUseAppActions.mockReturnValue(ctx);
   mockUseAppOverlays.mockReturnValue(ctx);
+  mockUseAppSession.mockReturnValue(ctx);
+  mockUseAppDirectory.mockReturnValue(ctx);
+  mockUseAppPrefs.mockReturnValue(ctx);
+  mockUseAppNavigation.mockReturnValue(ctx);
   return ctx;
 }
 

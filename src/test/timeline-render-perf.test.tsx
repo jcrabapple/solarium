@@ -651,10 +651,12 @@ describe('TimelineView / StatusCard render performance', () => {
     statusCardRenderCount = 0;
     const tMentions = performance.now();
     await act(async () => {
+      const warmPromise = appApi!.ensureMentionDirectory();
       resolveFollowing(Array.from({ length: 80 }, (_, idx) => makeAccount(1000 + idx)));
       resolveFollowers(Array.from({ length: 80 }, (_, idx) => makeAccount(2000 + idx)));
       await Promise.resolve();
       await Promise.resolve();
+      await warmPromise;
     });
     await waitFor(() => {
       expect(latestDirectory!.mentionDirectory.length).toBeGreaterThanOrEqual(160);
@@ -893,6 +895,10 @@ describe('TimelineView / StatusCard render performance', () => {
 
     await act(async () => {
       await appApi!.startDemoSession();
+    });
+
+    await act(async () => {
+      await appApi!.ensureMentionDirectory();
     });
 
     await waitFor(() => {
