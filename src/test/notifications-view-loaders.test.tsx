@@ -190,7 +190,7 @@ describe('NotificationsView domain-scoped loaders', () => {
     vi.restoreAllMocks();
   });
 
-  it('fetches feed and requests on mount without policy, and isolates per-tab network calls and markNotificationsRead', async () => {
+  it('fetches feed on mount without requests or policy, and isolates per-tab network calls and markNotificationsRead', async () => {
     const user = userEvent.setup();
     const actor = makeAccount('acc-1', 'elena', 'Elena Rostova');
     const follower = makeAccount('acc-2', 'samira', 'Samira Osei');
@@ -231,17 +231,14 @@ describe('NotificationsView domain-scoped loaders', () => {
 
     render(<NotificationsView />);
 
-    // Initial mount on 'all': fetches feed + requests + followRequests, NOT policy
+    // Initial mount on 'all': fetches feed only, NOT requests, followRequests, or policy
     expect(await screen.findByText(/Great post!/i)).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByRole('tab', { name: 'Requests (2)' })).toBeInTheDocument();
-    });
+    expect(screen.getByRole('tab', { name: 'Requests' })).toBeInTheDocument();
 
     expect(getGroupedNotifications).toHaveBeenCalledTimes(1);
     expect(getGroupedNotifications).toHaveBeenLastCalledWith({ types: undefined, limit: 30 });
-    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledWith({ limit: 40 });
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
     expect(markNotificationsRead).toHaveBeenCalledTimes(1);
     expect(markNotificationsRead).toHaveBeenLastCalledWith('notif-all-1');
@@ -251,8 +248,8 @@ describe('NotificationsView domain-scoped loaders', () => {
     expect(await screen.findByText(/@viewer hi there/i)).toBeInTheDocument();
     expect(getGroupedNotifications).toHaveBeenCalledTimes(2);
     expect(getGroupedNotifications).toHaveBeenLastCalledWith({ types: ['mention'], limit: 30 });
-    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
     expect(markNotificationsRead).toHaveBeenCalledTimes(2);
     expect(markNotificationsRead).toHaveBeenLastCalledWith('notif-mention-1');
@@ -265,18 +262,20 @@ describe('NotificationsView domain-scoped loaders', () => {
       types: ['quote', 'quoted_update'],
       limit: 30,
     });
-    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
     expect(markNotificationsRead).toHaveBeenCalledTimes(3);
     expect(markNotificationsRead).toHaveBeenLastCalledWith('notif-quote-1');
 
-    // Switch to 'requests': 0 additional API calls and 0 markNotificationsRead calls
-    await user.click(screen.getByRole('tab', { name: 'Requests (2)' }));
+    // First visit to 'requests': fetches requests + followRequests once and updates label to Requests (2)
+    await user.click(screen.getByRole('tab', { name: 'Requests' }));
     expect(await screen.findByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Requests (2)' })).toBeInTheDocument();
     expect(getGroupedNotifications).toHaveBeenCalledTimes(3);
     expect(getNotificationRequests).toHaveBeenCalledTimes(1);
     expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getFollowRequests).toHaveBeenCalledWith({ limit: 40 });
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
     expect(markNotificationsRead).toHaveBeenCalledTimes(3);
 
@@ -289,14 +288,93 @@ describe('NotificationsView domain-scoped loaders', () => {
     expect(getFollowRequests).toHaveBeenCalledTimes(1);
     expect(markNotificationsRead).toHaveBeenCalledTimes(3);
 
-    // Repeat visit to 'policy' after switching away: 0 additional getNotificationPolicy calls
+    // Repeat visits to 'requests' and 'policy' after switching away: 0 additional API calls
     await user.click(screen.getByRole('tab', { name: 'Requests (2)' }));
     expect(await screen.findByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
+    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
+    expect(getFollowRequests).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('tab', { name: 'Filter Policy' }));
     expect(await screen.findByLabelText(/People you don’t follow/i)).toBeInTheDocument();
     expect(getNotificationPolicy).toHaveBeenCalledTimes(1);
     expect(getGroupedNotifications).toHaveBeenCalledTimes(3);
     expect(markNotificationsRead).toHaveBeenCalledTimes(3);
+  });
+
+  it('lazily loads follow requests when a follow_request notification is present and never shows Accept/Reject for already-accepted requests', async () => {
+    const user = userEvent.setup();
+    const requester = makeAccount('acc-3', 'requester', 'Requestor');
+
+    const followRequestGrouped: GroupedNotificationsResults = {
+      accounts: [requester],
+      statuses: [],
+      notification_groups: [
+        {
+          group_key: 'follow_request:grp-1',
+          notifications_count: 1,
+          type: 'follow_request',
+          most_recent_notification_id: 'nf-1',
+          page_min_id: 'nf-1',
+          page_max_id: 'nf-1',
+          latest_page_notification_at: '2026-12-01T12:00:00Z',
+          sample_account_ids: [requester.id],
+          status_id: null,
+        },
+      ],
+    };
+
+    let liveFollowRequests: Account[] = [requester];
+    const authorizeFollowRequest = vi.fn().mockResolvedValue(undefined);
+    const rejectFollowRequest = vi.fn().mockResolvedValue(undefined);
+    const getGroupedNotifications = vi.fn().mockResolvedValue(followRequestGrouped);
+    const getNotificationRequests = vi.fn().mockResolvedValue([]);
+    const getFollowRequests = vi
+      .fn()
+      .mockImplementation(async () => ({ items: liveFollowRequests, nextMaxId: null }));
+    const client = {
+      isAuthenticated: true,
+      getGroupedNotifications,
+      getNotificationRequests,
+      getFollowRequests,
+      authorizeFollowRequest,
+      rejectFollowRequest,
+    } as unknown as IMastodonClient;
+
+    setupApp(client);
+
+    const { unmount } = render(<NotificationsView />);
+    expect(await screen.findByText(/requested to follow you/i)).toBeInTheDocument();
+
+    // A follow_request notification triggers only the follow-requests lookup; the
+    // filtered-notification requests endpoint stays deferred on the normal tab.
+    await waitFor(() => {
+      expect(getFollowRequests).toHaveBeenCalledTimes(1);
+      expect(getFollowRequests).toHaveBeenCalledWith({ limit: 40 });
+    });
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+
+    const acceptBtn = await screen.findByRole('button', { name: /^Accept$/i });
+    expect(screen.getByRole('button', { name: /^Reject$/i })).toBeInTheDocument();
+
+    await user.click(acceptBtn);
+    await waitFor(() => {
+      expect(authorizeFollowRequest).toHaveBeenCalledWith(requester.id);
+    });
+    expect(screen.queryByRole('button', { name: /^Accept$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).toBeNull();
+
+    // Revisit after the request was accepted elsewhere: the follow_request
+    // notification remains, but the live request list no longer includes them,
+    // so stale Accept/Reject buttons must not come back.
+    liveFollowRequests = [];
+    unmount();
+    render(<NotificationsView />);
+    expect(await screen.findByText(/requested to follow you/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getFollowRequests).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByRole('button', { name: /^Accept$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).toBeNull();
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
   });
 
   it('isolates feed errors from requests and policy tabs and retries only the failed loader', async () => {
@@ -325,10 +403,11 @@ describe('NotificationsView domain-scoped loaders', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Feed offline');
 
-    // Switching to Requests is not blocked by the feed error
-    await user.click(screen.getByRole('tab', { name: 'Requests (1)' }));
+    // Switching to Requests is not blocked by the feed error and loads requests lazily
+    await user.click(screen.getByRole('tab', { name: 'Requests' }));
+    expect(await screen.findByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Requests (1)' })).toBeInTheDocument();
 
     // Switching to Filter Policy loads policy without being blocked by the feed error
     await user.click(screen.getByRole('tab', { name: 'Filter Policy' }));
@@ -378,8 +457,8 @@ describe('NotificationsView domain-scoped loaders', () => {
     expect(await screen.findByLabelText(/People you don’t follow/i)).toBeInTheDocument();
     expect(getNotificationPolicy).toHaveBeenCalledTimes(2);
     expect(getGroupedNotifications).toHaveBeenCalledTimes(1);
-    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
   });
 
   it('Clear resets grouped notifications and retries only feed loader when on a feed tab', async () => {
@@ -415,13 +494,14 @@ describe('NotificationsView domain-scoped loaders', () => {
     expect(await screen.findByText(/You’re all caught up/i)).toBeInTheDocument();
     expect(clearNotifications).toHaveBeenCalledTimes(1);
     expect(getGroupedNotifications).toHaveBeenCalledTimes(2);
-    expect(getNotificationRequests).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
     expect(announce).toHaveBeenCalledWith('Cleared notifications');
 
     // Clear while on 'requests' tab -> does NOT refetch feed loader
-    await user.click(screen.getByRole('tab', { name: 'Requests (0)' }));
+    await user.click(screen.getByRole('tab', { name: 'Requests' }));
+    expect(await screen.findByRole('tab', { name: 'Requests (0)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Clear/i }));
     await waitFor(() => {
       expect(clearNotifications).toHaveBeenCalledTimes(2);
@@ -457,9 +537,16 @@ describe('NotificationsView domain-scoped loaders', () => {
     ).toBeInTheDocument();
 
     expect(getGroupedNotifications).toHaveBeenCalledTimes(1);
-    expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    expect(getFollowRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationRequests).toHaveBeenCalledTimes(0);
     expect(getNotificationPolicy).toHaveBeenCalledTimes(0);
+
+    // Selecting Requests calls only getFollowRequests when notificationRequests capability is false
+    await user.click(screen.getByRole('tab', { name: 'Requests' }));
+    await waitFor(() => {
+      expect(getFollowRequests).toHaveBeenCalledTimes(1);
+    });
+    expect(getNotificationRequests).toHaveBeenCalledTimes(0);
   });
 
   it('does not rebuild lookup maps on re-renders when grouped data has not changed', async () => {

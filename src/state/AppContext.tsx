@@ -36,12 +36,14 @@ import type {
   Account,
   AuthSession,
   Collection,
+  Conversation,
   CredentialAccount,
   CustomEmoji,
   InstanceV2,
   List,
   MastodonCapabilities,
   MediaAttachment,
+  PaginatedResult,
   QuoteApprovalPolicy,
   Status,
   UserAccountPreferences,
@@ -372,6 +374,11 @@ export interface AppActionsContextValue {
   refreshLists: () => Promise<void>;
   refreshCollections: () => Promise<void>;
   ensureCustomEmojis: () => Promise<CustomEmoji[]>;
+  ensureMentionDirectory: () => Promise<MentionCandidate[]>;
+  consumePrefetchedConversations: () =>
+    | PaginatedResult<Conversation>
+    | Promise<PaginatedResult<Conversation>>
+    | null;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
@@ -562,7 +569,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const demoClientRef = useRef<IMastodonClient | null>(null);
   const sessionGenRef = useRef(0);
   const refreshGenRef = useRef(0);
-  const warmedMentionSessionRef = useRef<string | null>(null);
+  const mentionDirectoryCacheRef = useRef<Map<string, MentionCandidate[]>>(new Map());
+  const mentionDirectoryInFlightRef = useRef<Map<string, Promise<MentionCandidate[]>>>(new Map());
+  const recentNotifActorsRef = useRef<{ sessionKey: string; accounts: Account[] } | null>(null);
+  const prefetchedConversationsRef = useRef<{
+    sessionKey: string;
+    page: PaginatedResult<Conversation>;
+  } | null>(null);
+  const conversationsInFlightRef = useRef<{
+    sessionKey: string;
+    promise: Promise<PaginatedResult<Conversation>>;
+  } | null>(null);
+  const idleConversationsCancelRef = useRef<(() => void) | null>(null);
   const customEmojiCacheRef = useRef<Map<string, CustomEmoji[]>>(new Map());
   const customEmojiInFlightRef = useRef<Map<string, Promise<CustomEmoji[]>>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
@@ -1052,7 +1070,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMentionDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
-      warmedMentionSessionRef.current = null;
+      recentNotifActorsRef.current = null;
       return;
     }
 
@@ -1083,7 +1101,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMentionDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
-      warmedMentionSessionRef.current = null;
+      recentNotifActorsRef.current = null;
       const info = await instancePromise;
       if (!isStale() && info) {
         setSessions((prev) =>
@@ -1092,8 +1110,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return;
     }
-
-    const shouldWarmMentions = warmedMentionSessionRef.current !== sessionKey;
 
     const accountPromise = client
       .verifyCredentials(true)
@@ -1138,18 +1154,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const groups = groupedNotifs?.notification_groups ?? [];
         setUnreadNotifCount(countUnreadGroups(groups, effectiveMarker));
+        recentNotifActorsRef.current = {
+          sessionKey,
+          accounts: groupedNotifs?.accounts ?? [],
+        };
       },
     );
-
-    const convsPromise = client
-      .getConversations({ limit: 25 })
-      .catch(() => ({ items: [], nextMaxId: null }))
-      .then((convs) => {
-        if (!isStale()) {
-          setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
-        }
-        return convs;
-      });
 
     const collectionsPromise = Promise.all([accountPromise, instancePromise]).then(
       async ([acc, info]) => {
@@ -1179,44 +1189,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     );
 
-    if (shouldWarmMentions) {
-      void accountPromise.then((acc) => {
-        if (isStale() || !acc) return;
-        warmedMentionSessionRef.current = sessionKey;
-        // Warm the local @mention directory once in the background (following + followers + recent notif actors)
-        void Promise.all([
-          client.getFollowing(acc.id, 80).catch(() => []),
-          client.getFollowers(acc.id, 80).catch(() => []),
-          groupedNotifsPromise,
-        ]).then(([followingList, followersList, groupedNotifs]) => {
-          if (sessionGenRef.current !== sessionGen) return;
-          const byId = new Map<string, MentionCandidate>();
-          for (const a of followingList) {
-            if (a.id === acc.id) continue;
-            byId.set(a.id, { account: a, following: true, followedBy: false });
-          }
-          for (const a of followersList) {
-            if (a.id === acc.id) continue;
-            const prev = byId.get(a.id);
-            if (prev) prev.followedBy = true;
-            else byId.set(a.id, { account: a, following: false, followedBy: true });
-          }
-          for (const a of groupedNotifs?.accounts ?? []) {
-            if (a.id === acc.id || byId.has(a.id)) continue;
-            byId.set(a.id, { account: a, following: false, followedBy: false });
-          }
-          setMentionDirectory(Array.from(byId.values()));
-        });
-      });
-    }
-
     await Promise.all([
       instancePromise,
       accountPromise,
       prefsPromise,
       listsPromise,
       unreadNotifsPromise,
-      convsPromise,
       collectionsPromise,
     ]);
   }, [client, sessionKey, announce]);
@@ -1289,6 +1267,97 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return req;
   }, [client, sessionInstance]);
 
+  const ensureMentionDirectory = useCallback(async (): Promise<MentionCandidate[]> => {
+    if (!client || !sessionKey || !client.isAuthenticated) {
+      return [];
+    }
+    const key = sessionKey;
+    const cached = mentionDirectoryCacheRef.current.get(key);
+    if (cached) {
+      setMentionDirectory(cached);
+      return cached;
+    }
+    const existing = mentionDirectoryInFlightRef.current.get(key);
+    if (existing) {
+      return existing;
+    }
+    const sessionGen = sessionGenRef.current;
+    const req = (async () => {
+      try {
+        let accId = currentAccountRef.current?.id ?? activeSessionRef.current?.account?.id ?? null;
+        if (!accId) {
+          const acc = await client.verifyCredentials().catch(() => null);
+          if (sessionGenRef.current !== sessionGen || !acc) {
+            return [] as MentionCandidate[];
+          }
+          accId = acc.id;
+        }
+        const [followingResult, followersResult] = await Promise.allSettled([
+          client.getFollowing(accId, 80),
+          client.getFollowers(accId, 80),
+        ]);
+        if (sessionGenRef.current !== sessionGen) {
+          return [] as MentionCandidate[];
+        }
+        // If both directory requests failed, do not poison the cache with an empty result.
+        if (followingResult.status === 'rejected' && followersResult.status === 'rejected') {
+          return [] as MentionCandidate[];
+        }
+        const followingList = followingResult.status === 'fulfilled' ? followingResult.value : [];
+        const followersList = followersResult.status === 'fulfilled' ? followersResult.value : [];
+        const byId = new Map<string, MentionCandidate>();
+        for (const a of followingList) {
+          if (a.id === accId) continue;
+          byId.set(a.id, { account: a, following: true, followedBy: false });
+        }
+        for (const a of followersList) {
+          if (a.id === accId) continue;
+          const prev = byId.get(a.id);
+          if (prev) prev.followedBy = true;
+          else byId.set(a.id, { account: a, following: false, followedBy: true });
+        }
+        const notifActors =
+          recentNotifActorsRef.current?.sessionKey === key
+            ? recentNotifActorsRef.current.accounts
+            : [];
+        for (const a of notifActors) {
+          if (a.id === accId || byId.has(a.id)) continue;
+          byId.set(a.id, { account: a, following: false, followedBy: false });
+        }
+        const result = Array.from(byId.values());
+        mentionDirectoryCacheRef.current.set(key, result);
+        setMentionDirectory(result);
+        return result;
+      } catch {
+        return [] as MentionCandidate[];
+      } finally {
+        mentionDirectoryInFlightRef.current.delete(key);
+      }
+    })();
+    mentionDirectoryInFlightRef.current.set(key, req);
+    return req;
+  }, [client, sessionKey]);
+
+  const consumePrefetchedConversations = useCallback(():
+    | PaginatedResult<Conversation>
+    | Promise<PaginatedResult<Conversation>>
+    | null => {
+    idleConversationsCancelRef.current?.();
+    idleConversationsCancelRef.current = null;
+    if (!sessionKey) return null;
+    if (prefetchedConversationsRef.current?.sessionKey === sessionKey) {
+      const { page } = prefetchedConversationsRef.current;
+      prefetchedConversationsRef.current = null;
+      return page;
+    }
+    if (conversationsInFlightRef.current?.sessionKey === sessionKey) {
+      const { promise } = conversationsInFlightRef.current;
+      conversationsInFlightRef.current = null;
+      return promise;
+    }
+    return null;
+  }, [sessionKey]);
+
   useEffect(() => {
     setServerPreferences(null);
     setLists([]);
@@ -1296,17 +1365,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMentionDirectory([]);
     setUnreadNotifCount(0);
     setUnreadMessagesCount(0);
+    recentNotifActorsRef.current = null;
+    prefetchedConversationsRef.current = null;
+    conversationsInFlightRef.current = null;
+    idleConversationsCancelRef.current?.();
+    idleConversationsCancelRef.current = null;
     setCustomEmojis(
       sessionInstance ? (customEmojiCacheRef.current.get(sessionInstance) ?? []) : [],
     );
-    if (warmedMentionSessionRef.current !== sessionKey) {
-      warmedMentionSessionRef.current = null;
-    }
     void refreshSidebarData();
+
+    if (client && sessionKey && client.isAuthenticated) {
+      const sessionGen = sessionGenRef.current;
+      const runIdleConversationsFetch = () => {
+        idleConversationsCancelRef.current = null;
+        if (sessionGenRef.current !== sessionGen) return;
+        if (
+          prefetchedConversationsRef.current?.sessionKey === sessionKey ||
+          conversationsInFlightRef.current?.sessionKey === sessionKey
+        ) {
+          return;
+        }
+        const req = client
+          .getConversations({ limit: 25 })
+          .then((convs) => {
+            // If consumePrefetchedConversations() already took this in-flight request,
+            // do not re-cache the result behind the consumer's back.
+            if (conversationsInFlightRef.current?.promise !== req) return convs;
+            conversationsInFlightRef.current = null;
+            if (sessionGenRef.current !== sessionGen) return convs;
+            prefetchedConversationsRef.current = { sessionKey, page: convs };
+            setUnreadMessagesCount(convs.items.filter((c) => c.unread).length);
+            return convs;
+          })
+          .catch(() => {
+            if (conversationsInFlightRef.current?.promise === req) {
+              conversationsInFlightRef.current = null;
+            }
+            return { items: [] as Conversation[], nextMaxId: null };
+          });
+        conversationsInFlightRef.current = { sessionKey, promise: req };
+      };
+
+      const win = window as Window & {
+        requestIdleCallback?: (cb: IdleRequestCallback, opts?: IdleRequestOptions) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        const idleId = win.requestIdleCallback(() => runIdleConversationsFetch(), { timeout: 2500 });
+        idleConversationsCancelRef.current = () => win.cancelIdleCallback?.(idleId);
+      } else {
+        const timerId = window.setTimeout(runIdleConversationsFetch, 1500);
+        idleConversationsCancelRef.current = () => window.clearTimeout(timerId);
+      }
+    }
+
     return () => {
+      idleConversationsCancelRef.current?.();
+      idleConversationsCancelRef.current = null;
       sessionGenRef.current += 1;
     };
-  }, [refreshSidebarData, sessionKey, sessionInstance]);
+  }, [refreshSidebarData, client, sessionKey, sessionInstance]);
 
   // Handle OAuth callback query params (?error=... or ?code=...&state=...)
   useEffect(() => {
@@ -1538,6 +1657,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearRecentSearches(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
+      mentionDirectoryCacheRef.current.delete(sessionId);
+      mentionDirectoryInFlightRef.current.delete(sessionId);
+      if (prefetchedConversationsRef.current?.sessionKey === sessionId) {
+        prefetchedConversationsRef.current = null;
+      }
+      if (conversationsInFlightRef.current?.sessionKey === sessionId) {
+        conversationsInFlightRef.current = null;
+      }
       const removingActive =
         activeSessionRef.current?.id === sessionId || currentActiveSessionId === sessionId;
       const remaining = currentSessions.filter((s) => s.id !== sessionId);
@@ -1838,6 +1965,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const bumpTimeline = useCallback(() => {
     timelineCacheRef.current.clear();
+    prefetchedConversationsRef.current = null;
     setTimelineVersion((v) => v + 1);
   }, []);
 
@@ -2016,6 +2144,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshLists,
       refreshCollections,
       ensureCustomEmojis,
+      ensureMentionDirectory,
+      consumePrefetchedConversations,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -2064,6 +2194,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshLists,
       refreshCollections,
       ensureCustomEmojis,
+      ensureMentionDirectory,
+      consumePrefetchedConversations,
       subscribeUserStream,
       openLightbox,
       closeLightbox,

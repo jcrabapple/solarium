@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
 import type { Status, Tag, TrendLink } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
-import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   EXPLORE_SOURCE_EVENT,
   isTrendsUnsupportedError,
@@ -52,19 +52,14 @@ export const ExploreView: React.FC = () => {
   const [postsError, setPostsError] = useState<string | null>(null);
   const [tagsError, setTagsError] = useState<string | null>(null);
   const [linksError, setLinksError] = useState<string | null>(null);
-  const [trendsUnsupported, setTrendsUnsupported] = useState(false);
-  const [retryingSection, setRetryingSection] = useState<TrendingSection | null>(null);
-  const mountedRef = useRef(true);
+  const [trendsUnsupported, setTrendsUnsupported] = useState<Record<TrendingSection, boolean>>({
+    posts: false,
+    tags: false,
+    links: false,
+  });
 
   const handleStatusDelete = useCallback((id: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== id));
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -94,84 +89,166 @@ export const ExploreView: React.FC = () => {
     return client;
   }, [client, isRemoteSource, remoteHost]);
 
-  const exploreState = useAsyncViewState(
+  const [tabRequests, setTabRequests] = useState<{
+    client: typeof exploreClient;
+    tabs: Record<TrendingSection, boolean>;
+  }>(() => ({
+    client: exploreClient,
+    tabs: { posts: true, tags: false, links: false },
+  }));
+
+  const activeRequestedTabs: Record<TrendingSection, boolean> =
+    tabRequests.client === exploreClient
+      ? tabRequests.tabs
+      : {
+          posts: tab === 'posts',
+          tags: tab === 'tags',
+          links: tab === 'links',
+        };
+
+  useEffect(() => {
+    setPosts([]);
+    setTags([]);
+    setLinks([]);
+    setPostsError(null);
+    setTagsError(null);
+    setLinksError(null);
+    setTrendsUnsupported({ posts: false, tags: false, links: false });
+    setResolvedPostIds(new Set());
+    setTabRequests({
+      client: exploreClient,
+      tabs: {
+        posts: tab === 'posts',
+        tags: tab === 'tags',
+        links: tab === 'links',
+      },
+    });
+    // Reset only when exploreClient changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exploreClient]);
+
+  const selectTab = useCallback(
+    (nextTab: ExploreTab) => {
+      setTab(nextTab);
+      if (nextTab === 'posts' || nextTab === 'tags' || nextTab === 'links') {
+        setTabRequests((prev) => {
+          const baseTabs: Record<TrendingSection, boolean> =
+            prev.client === exploreClient
+              ? prev.tabs
+              : { posts: false, tags: false, links: false };
+          if (prev.client === exploreClient && baseTabs[nextTab]) return prev;
+          return {
+            client: exploreClient,
+            tabs: { ...baseTabs, [nextTab]: true },
+          };
+        });
+      }
+    },
+    [exploreClient],
+  );
+
+  const postsState = useAsyncViewState(
     async () => {
       if (!exploreClient) throw new Error('Not connected');
-      return Promise.allSettled([
-        exploreClient.getTrendingStatuses(),
-        exploreClient.getTrendingTags(),
-        exploreClient.getTrendingLinks(),
-      ]);
+      return exploreClient.getTrendingStatuses();
     },
     [exploreClient],
     {
-      enabled: Boolean(exploreClient),
+      enabled: Boolean(exploreClient && activeRequestedTabs.posts),
+      fallbackError: 'Unable to load trending posts',
       onStart: () => {
         setPostsError(null);
-        setTagsError(null);
-        setLinksError(null);
-        setTrendsUnsupported(false);
         setResolvedPostIds(new Set());
       },
-      onSuccess: ([postsRes, tagsRes, linksRes]) => {
-        const statusesEmptyOrUnsupported =
-          postsRes.status === 'fulfilled'
-            ? postsRes.value.length === 0
-            : isTrendsUnsupportedError(postsRes.reason);
-        const tagsEmptyOrUnsupported =
-          tagsRes.status === 'fulfilled'
-            ? tagsRes.value.length === 0
-            : isTrendsUnsupportedError(tagsRes.reason);
-        const linksEmptyOrUnsupported =
-          linksRes.status === 'fulfilled'
-            ? linksRes.value.length === 0
-            : isTrendsUnsupportedError(linksRes.reason);
-        const anyUnsupportedError =
-          (postsRes.status === 'rejected' && isTrendsUnsupportedError(postsRes.reason)) ||
-          (tagsRes.status === 'rejected' && isTrendsUnsupportedError(tagsRes.reason)) ||
-          (linksRes.status === 'rejected' && isTrendsUnsupportedError(linksRes.reason));
-
-        if (
-          statusesEmptyOrUnsupported &&
-          tagsEmptyOrUnsupported &&
-          linksEmptyOrUnsupported &&
-          ((!isRemoteSource && isGoToSocial) || anyUnsupportedError)
-        ) {
+      onSuccess: (nextPosts) => {
+        if (nextPosts.length === 0 && !isRemoteSource && isGoToSocial) {
           setPosts([]);
-          setTags([]);
-          setLinks([]);
           setPostsError(null);
-          setTagsError(null);
-          setLinksError(null);
-          setTrendsUnsupported(true);
+          setTrendsUnsupported((prev) => ({ ...prev, posts: true }));
           return;
         }
-
-        setTrendsUnsupported(false);
-
-        if (postsRes.status === 'fulfilled') {
-          setPosts(postsRes.value);
+        setTrendsUnsupported((prev) => ({ ...prev, posts: false }));
+        setPosts(nextPosts);
+        setPostsError(null);
+      },
+      onError: (message, err) => {
+        setPosts([]);
+        if (isTrendsUnsupportedError(err)) {
           setPostsError(null);
-        } else {
-          setPosts([]);
-          setPostsError(extractErrorMessage(postsRes.reason, 'Unable to load trending posts'));
+          setTrendsUnsupported((prev) => ({ ...prev, posts: true }));
+          return;
         }
+        setPostsError(message);
+      },
+    },
+  );
 
-        if (tagsRes.status === 'fulfilled') {
-          setTags(tagsRes.value);
-          setTagsError(null);
-        } else {
+  const tagsState = useAsyncViewState(
+    async () => {
+      if (!exploreClient) throw new Error('Not connected');
+      return exploreClient.getTrendingTags();
+    },
+    [exploreClient],
+    {
+      enabled: Boolean(exploreClient && activeRequestedTabs.tags),
+      fallbackError: 'Unable to load trending hashtags',
+      onStart: () => {
+        setTagsError(null);
+      },
+      onSuccess: (nextTags) => {
+        if (nextTags.length === 0 && !isRemoteSource && isGoToSocial) {
           setTags([]);
-          setTagsError(extractErrorMessage(tagsRes.reason, 'Unable to load trending hashtags'));
+          setTagsError(null);
+          setTrendsUnsupported((prev) => ({ ...prev, tags: true }));
+          return;
         }
+        setTrendsUnsupported((prev) => ({ ...prev, tags: false }));
+        setTags(nextTags);
+        setTagsError(null);
+      },
+      onError: (message, err) => {
+        setTags([]);
+        if (isTrendsUnsupportedError(err)) {
+          setTagsError(null);
+          setTrendsUnsupported((prev) => ({ ...prev, tags: true }));
+          return;
+        }
+        setTagsError(message);
+      },
+    },
+  );
 
-        if (linksRes.status === 'fulfilled') {
-          setLinks(linksRes.value);
-          setLinksError(null);
-        } else {
+  const linksState = useAsyncViewState(
+    async () => {
+      if (!exploreClient) throw new Error('Not connected');
+      return exploreClient.getTrendingLinks();
+    },
+    [exploreClient],
+    {
+      enabled: Boolean(exploreClient && activeRequestedTabs.links),
+      fallbackError: 'Unable to load trending news',
+      onStart: () => {
+        setLinksError(null);
+      },
+      onSuccess: (nextLinks) => {
+        if (nextLinks.length === 0 && !isRemoteSource && isGoToSocial) {
           setLinks([]);
-          setLinksError(extractErrorMessage(linksRes.reason, 'Unable to load trending news'));
+          setLinksError(null);
+          setTrendsUnsupported((prev) => ({ ...prev, links: true }));
+          return;
         }
+        setTrendsUnsupported((prev) => ({ ...prev, links: false }));
+        setLinks(nextLinks);
+        setLinksError(null);
+      },
+      onError: (message, err) => {
+        setLinks([]);
+        if (isTrendsUnsupportedError(err)) {
+          setLinksError(null);
+          setTrendsUnsupported((prev) => ({ ...prev, links: true }));
+          return;
+        }
+        setLinksError(message);
       },
     },
   );
@@ -233,40 +310,13 @@ export const ExploreView: React.FC = () => {
   );
 
   const retrySection = useCallback(
-    async (section: TrendingSection) => {
+    (section: TrendingSection) => {
       if (!exploreClient) return;
-      setRetryingSection(section);
-      if (section === 'posts') setPostsError(null);
-      else if (section === 'tags') setTagsError(null);
-      else setLinksError(null);
-
-      try {
-        if (section === 'posts') {
-          const next = await exploreClient.getTrendingStatuses();
-          if (mountedRef.current) setPosts(next);
-        } else if (section === 'tags') {
-          const next = await exploreClient.getTrendingTags();
-          if (mountedRef.current) setTags(next);
-        } else {
-          const next = await exploreClient.getTrendingLinks();
-          if (mountedRef.current) setLinks(next);
-        }
-      } catch (err) {
-        if (!mountedRef.current) return;
-        if (section === 'posts') {
-          setPostsError(extractErrorMessage(err, 'Unable to load trending posts'));
-        } else if (section === 'tags') {
-          setTagsError(extractErrorMessage(err, 'Unable to load trending hashtags'));
-        } else {
-          setLinksError(extractErrorMessage(err, 'Unable to load trending news'));
-        }
-      } finally {
-        if (mountedRef.current) {
-          setRetryingSection((curr) => (curr === section ? null : curr));
-        }
-      }
+      if (section === 'posts') postsState.retry();
+      else if (section === 'tags') tagsState.retry();
+      else linksState.retry();
     },
-    [exploreClient],
+    [exploreClient, postsState, tagsState, linksState],
   );
 
   const exploreTabs = showCollectionsTab
@@ -277,7 +327,14 @@ export const ExploreView: React.FC = () => {
     (host) => host !== activeExploreHost && host !== homeHost,
   );
 
-  const loading = exploreState.loading;
+  const loading =
+    tab === 'posts'
+      ? postsState.loading
+      : tab === 'tags'
+        ? tagsState.loading
+        : tab === 'links'
+          ? linksState.loading
+          : false;
 
   const renderServerChooser = (idPrefix: string) => (
     <div className="explore-server-chooser">
@@ -383,10 +440,10 @@ export const ExploreView: React.FC = () => {
           const i = exploreTabs.findIndex(([id]) => id === tab);
           if (e.key === 'ArrowRight') {
             e.preventDefault();
-            setTab(exploreTabs[(i + 1) % exploreTabs.length][0]);
+            selectTab(exploreTabs[(i + 1) % exploreTabs.length][0]);
           } else if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            setTab(exploreTabs[(i - 1 + exploreTabs.length) % exploreTabs.length][0]);
+            selectTab(exploreTabs[(i - 1 + exploreTabs.length) % exploreTabs.length][0]);
           }
         }}
       >
@@ -400,7 +457,7 @@ export const ExploreView: React.FC = () => {
             aria-controls={`explore-panel-${id}`}
             tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
-            onClick={() => setTab(id)}
+            onClick={() => selectTab(id)}
           >
             {label}
           </button>
@@ -410,13 +467,13 @@ export const ExploreView: React.FC = () => {
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
         {tab === 'collections' ? (
           <CollectionsView embedded />
-        ) : loading || retryingSection === tab ? (
+        ) : loading ? (
           tab === 'posts' ? (
             <StatusSkeleton count={3} showMedia label="Loading trending posts" />
           ) : (
             <CardSkeleton count={5} variant="card" lines={2} label="Loading Explore" />
           )
-        ) : trendsUnsupported ? (
+        ) : trendsUnsupported[tab] ? (
           <section className="explore-fallback-card" aria-label="Explore another Fediverse server">
             <div className="explore-fallback-header">
               <Globe size={18} color="var(--accent-text)" aria-hidden="true" />

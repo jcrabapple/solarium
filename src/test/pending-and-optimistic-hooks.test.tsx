@@ -538,9 +538,10 @@ describe('NotificationsView per-control and per-account pending guards', () => {
 
     render(<NotificationsView />);
 
-    const requestsTab = await screen.findByRole('tab', { name: /Requests \(3\)/i });
+    const requestsTab = await screen.findByRole('tab', { name: /^Requests$/i });
     fireEvent.click(requestsTab);
 
+    await screen.findByRole('tab', { name: /Requests \(3\)/i });
     const acceptButtons = await screen.findAllByRole('button', { name: /^Accept$/i });
     expect(acceptButtons).toHaveLength(3);
 

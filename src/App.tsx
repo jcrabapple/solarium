@@ -489,7 +489,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'search':
         return <SearchView query={route.query} tab={route.tab} />;
       case 'profile':
-        return <ProfileView accountId={route.accountId} />;
+        return <ProfileView key={route.accountId} accountId={route.accountId} />;
       case 'thread':
         return <ThreadView key={`${activeSession.id}:thread:${route.statusId}`} statusId={route.statusId} />;
       case 'settings':

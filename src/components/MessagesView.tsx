@@ -15,6 +15,7 @@ export const MessagesView: React.FC = () => {
     openInspector,
     openComposer,
     setUnreadMessagesCount,
+    consumePrefetchedConversations,
     announce,
     confirm,
   } = useAppActions();
@@ -36,6 +37,10 @@ export const MessagesView: React.FC = () => {
     async () => {
       if (!client?.isAuthenticated) {
         return { items: [] as Conversation[], nextMaxId: null };
+      }
+      const prefetched = consumePrefetchedConversations?.();
+      if (prefetched) {
+        return prefetched;
       }
       return client.getConversations({ limit: 25 });
     },

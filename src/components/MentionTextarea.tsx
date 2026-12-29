@@ -98,6 +98,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const { client, mentionDirectory, customEmojis = [] } = useAppCore();
   const actions = useAppActions();
   const ensureCustomEmojis = actions?.ensureCustomEmojis;
+  const ensureMentionDirectory = actions?.ensureMentionDirectory;
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const elRef = inputRef ?? internalRef;
   const listboxId = useId();
@@ -116,6 +117,18 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   const latestQueryRef = useRef<string>('');
   const pendingCaretRef = useRef<number | null>(null);
   const ensuredCustomEmojisForClientRef = useRef<object | null>(null);
+  const ensuredMentionDirectoryForClientRef = useRef<object | null>(null);
+
+  const requestMentionDirectory = () => {
+    if (
+      client?.isAuthenticated &&
+      ensureMentionDirectory &&
+      ensuredMentionDirectoryForClientRef.current !== client
+    ) {
+      ensuredMentionDirectoryForClientRef.current = client;
+      void ensureMentionDirectory();
+    }
+  };
 
   useLayoutEffect(() => {
     if (pendingCaretRef.current === null) return;
@@ -141,6 +154,19 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
     if (dismissedAt === found.start) return null;
     return found;
   }, [activeMention, value, caret, dismissedAt]);
+
+  // Lazily warm mention directory when the textarea is already focused on mount or an @mention is active
+  useEffect(() => {
+    if (
+      client?.isAuthenticated &&
+      ensureMentionDirectory &&
+      ensuredMentionDirectoryForClientRef.current !== client &&
+      (Boolean(activeMention) || document.activeElement === elRef.current)
+    ) {
+      ensuredMentionDirectoryForClientRef.current = client;
+      void ensureMentionDirectory();
+    }
+  }, [activeMention, client, elRef, ensureMentionDirectory]);
 
   // Lazily load standard Unicode emojis and server custom emojis only when the user types `:shortcode`
   useEffect(() => {
@@ -360,6 +386,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
         maxLength={maxLength}
         aria-label={ariaLabel}
         aria-controls={showMenu ? listboxId : undefined}
+        onFocus={() => requestMentionDirectory()}
         onChange={(e) => {
           onChange(e.target.value);
           syncCaret(e.target);

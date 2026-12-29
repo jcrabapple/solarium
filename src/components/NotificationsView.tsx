@@ -71,7 +71,11 @@ function describeNotificationVerb(type: NotificationType, collectionName?: strin
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, prefs } = useAppCore();
   const { navigate, openInspector, markNotificationsRead, announce, confirm } = useAppActions();
-  const [tab, setTab] = useState<NotifTab>(prefs.defaultNotifTab ?? 'all');
+  const initialTab: NotifTab = prefs.defaultNotifTab ?? 'all';
+  const [tab, setTab] = useState<NotifTab>(initialTab);
+  const [requestsRequested, setRequestsRequested] = useState(initialTab === 'requests');
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
+  const [followRequestsLoaded, setFollowRequestsLoaded] = useState(false);
   const [policyRequested, setPolicyRequested] = useState(false);
   const [grouped, setGrouped] = useState<GroupedNotificationsResults | null>(null);
   const [requests, setRequests] = useState<NotificationRequest[]>([]);
@@ -85,7 +89,9 @@ export const NotificationsView: React.FC = () => {
 
   const selectTab = (nextTab: NotifTab) => {
     setTab(nextTab);
-    if (nextTab === 'policy') {
+    if (nextTab === 'requests') {
+      setRequestsRequested(true);
+    } else if (nextTab === 'policy') {
       setPolicyRequested(true);
     }
   };
@@ -116,19 +122,43 @@ export const NotificationsView: React.FC = () => {
   const requestsState = useAsyncViewState(
     async () => {
       if (!client?.isAuthenticated) throw new Error('Not authenticated');
-      const [reqs, fReqs] = await Promise.all([
-        capabilities.notificationRequests ? client.getNotificationRequests() : Promise.resolve([]),
-        client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
-      ]);
-      return { reqs, fReqs };
+      return capabilities.notificationRequests
+        ? client.getNotificationRequests()
+        : Promise.resolve<NotificationRequest[]>([]);
     },
     [client, capabilities.notificationRequests],
     {
-      enabled: Boolean(client?.isAuthenticated),
+      enabled: Boolean(client?.isAuthenticated && requestsRequested),
       fallbackError: 'Failed to load notification requests',
-      onSuccess: ({ reqs, fReqs }) => {
+      onStart: () => {
+        setRequestsLoaded(false);
+      },
+      onSuccess: (reqs) => {
         setRequests(reqs);
-        setFollowRequests(fReqs.items);
+        setRequestsLoaded(true);
+      },
+    },
+  );
+
+  const hasFollowRequestGroup = Boolean(
+    grouped?.notification_groups.some((grp) => grp.type === 'follow_request'),
+  );
+
+  const followRequestsState = useAsyncViewState(
+    async () => {
+      if (!client?.isAuthenticated) throw new Error('Not authenticated');
+      return client.getFollowRequests({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null }));
+    },
+    [client],
+    {
+      enabled: Boolean(client?.isAuthenticated && (requestsRequested || hasFollowRequestGroup)),
+      fallbackError: 'Failed to load follow requests',
+      onStart: () => {
+        setFollowRequestsLoaded(false);
+      },
+      onSuccess: ({ items }) => {
+        setFollowRequests(items);
+        setFollowRequestsLoaded(true);
       },
     },
   );
@@ -149,7 +179,18 @@ export const NotificationsView: React.FC = () => {
   );
 
   const activeLoader =
-    tab === 'requests' ? requestsState : tab === 'policy' ? policyState : feedState;
+    tab === 'requests'
+      ? {
+          loading: requestsState.loading || followRequestsState.loading,
+          error: requestsState.error ?? followRequestsState.error,
+          retry: () => {
+            if (requestsState.error) requestsState.retry();
+            if (followRequestsState.error) followRequestsState.retry();
+          },
+        }
+      : tab === 'policy'
+        ? policyState
+        : feedState;
   const loading = activeLoader.loading;
 
   const loadOlder = async () => {
@@ -297,7 +338,7 @@ export const NotificationsView: React.FC = () => {
     ['all', 'All'],
     ['mentions', 'Mentions'],
     ['quotes', 'Quotes'],
-    ['requests', `Requests (${totalRequestCount})`],
+    ['requests', requestsLoaded && followRequestsLoaded ? `Requests (${totalRequestCount})` : 'Requests'],
     ['policy', 'Filter Policy'],
   ];
 
@@ -641,6 +682,7 @@ export const NotificationsView: React.FC = () => {
                     </div>
                     {grp.type === 'follow_request' &&
                       firstActor &&
+                      followRequestsLoaded &&
                       followRequests.some((r) => r.id === firstActor.id) && (
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                           <button

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FolderHeart,
@@ -18,7 +18,7 @@ import {
 } from './ProfileRelationshipExtras';
 import { StatusCard } from './StatusCard';
 import { ListeningPill } from './ListeningPill';
-import { ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
+import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 interface ProfileViewProps {
@@ -40,6 +40,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [hasMore, setHasMore] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
+  const [collectionsRequestAccountId, setCollectionsRequestAccountId] = useState<string | null>(null);
+  const [collectionsLoaded, setCollectionsLoaded] = useState(false);
+  const prevAccountIdRef = useRef(accountId);
+
+  useEffect(() => {
+    if (prevAccountIdRef.current !== accountId) {
+      prevAccountIdRef.current = accountId;
+      setCollectionsRequestAccountId(null);
+      setCollectionsLoaded(false);
+    }
+  }, [accountId]);
+
+  const collectionsRequested = collectionsRequestAccountId === accountId;
+
+  const selectTab = useCallback(
+    (nextTab: ProfileTab) => {
+      setTab(nextTab);
+      if (nextTab === 'collections') {
+        setCollectionsRequestAccountId(accountId);
+      }
+    },
+    [accountId],
+  );
 
   const handlePinnedStatusDelete = useCallback((id: string) => {
     setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
@@ -72,16 +95,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const profileState = useAsyncViewState(
     async () => {
       if (!client) throw new Error('Not connected');
-      const [acc, rels, cols, featuredIn, pinned] = await Promise.all([
+      const [acc, rels, pinned] = await Promise.all([
         client.getAccount(accountId),
         client.getRelationships([accountId]),
-        capabilities.collections ? client.getCollections(accountId).catch(() => []) : Promise.resolve([]),
-        capabilities.collections ? client.getInCollections(accountId).catch(() => []) : Promise.resolve([]),
         client.getAccountStatuses(accountId, { pinned: true }).catch(() => []),
       ]);
-      return { acc, rel: rels[0] ?? null, cols, featuredIn, pinned };
+      return { acc, rel: rels[0] ?? null, pinned };
     },
-    [client, accountId, capabilities.collections],
+    [client, accountId],
     {
       enabled: Boolean(client),
       fallbackError: 'Unable to load profile',
@@ -90,16 +111,42 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         setRel(null);
         setCollections([]);
         setInCollections([]);
+        setCollectionsLoaded(false);
+        setCollectionsRequestAccountId(null);
         setPinnedStatuses([]);
         setLoadMoreError(null);
         setTab('posts');
       },
-      onSuccess: ({ acc, rel: nextRel, cols, featuredIn, pinned }) => {
+      onSuccess: ({ acc, rel: nextRel, pinned }) => {
         setAccount(acc);
         setRel(nextRel);
+        setPinnedStatuses(pinned);
+      },
+    },
+  );
+
+  const collectionsState = useAsyncViewState(
+    async () => {
+      if (!client) throw new Error('Not connected');
+      const [cols, featuredIn] = await Promise.all([
+        client.getCollections(accountId),
+        client.getInCollections(accountId),
+      ]);
+      return { cols, featuredIn };
+    },
+    [client, accountId, capabilities.collections],
+    {
+      enabled: Boolean(client && capabilities.collections && collectionsRequested),
+      fallbackError: 'Unable to load featured collections',
+      onStart: () => {
+        setCollections([]);
+        setInCollections([]);
+        setCollectionsLoaded(false);
+      },
+      onSuccess: ({ cols, featuredIn }) => {
         setCollections(cols);
         setInCollections(featuredIn);
-        setPinnedStatuses(pinned);
+        setCollectionsLoaded(true);
       },
     },
   );
@@ -282,10 +329,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
           const i = order.indexOf(tab);
           if (e.key === 'ArrowRight') {
             e.preventDefault();
-            setTab(order[(i + 1) % order.length]);
+            selectTab(order[(i + 1) % order.length]);
           } else if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            setTab(order[(i - 1 + order.length) % order.length]);
+            selectTab(order[(i - 1 + order.length) % order.length]);
           }
         }}
       >
@@ -294,7 +341,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
             ['posts', 'Posts'],
             ['replies', 'Posts & Replies'],
             ['media', 'Media'],
-            ['collections', `Featured (${collections.length + inCollections.length})`],
+            [
+              'collections',
+              collectionsLoaded
+                ? `Featured (${collections.length + inCollections.length})`
+                : 'Featured',
+            ],
           ] as Array<[ProfileTab, string]>
         ).map(([id, label]) => (
           <button
@@ -306,7 +358,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
             aria-controls={`profile-panel-${id}`}
             tabIndex={tab === id ? 0 : -1}
             className="tab-btn"
-            onClick={() => setTab(id)}
+            onClick={() => selectTab(id)}
           >
             {label}
           </button>
@@ -315,42 +367,51 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
       <div id={`profile-panel-${tab}`} role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
         {tab === 'collections' ? (
-          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {collections.length === 0 && inCollections.length === 0 ? (
-              <div className="empty-state">No public collections yet.</div>
-            ) : (
-              <>
-                {collections.map((c) => (
-                  <div key={c.id} className="profile-field-row">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <FolderHeart size={16} color="var(--accent)" aria-hidden="true" />
-                      <strong>{c.name}</strong>
-                      <span style={{ color: 'var(--text-muted)' }}>({c.item_count ?? c.items_count ?? 0} accounts)</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => openInspector({ kind: 'collection', collectionId: c.id })}
-                    >
-                      Open
-                    </button>
-                  </div>
-                ))}
-                {inCollections.map((c) => (
-                  <div key={`in-${c.id}`} className="profile-field-row">
-                    <span>Featured in <strong>{c.name}</strong></span>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => openInspector({ kind: 'collection', collectionId: c.id })}
-                    >
-                      View
-                    </button>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
+          collectionsState.loading ? (
+            <CardSkeleton count={3} variant="row" lines={2} label="Loading featured collections" />
+          ) : collectionsState.error ? (
+            <ViewErrorState
+              message={collectionsState.error}
+              onRetry={collectionsState.retry}
+            />
+          ) : (
+            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {collections.length === 0 && inCollections.length === 0 ? (
+                <div className="empty-state">No public collections yet.</div>
+              ) : (
+                <>
+                  {collections.map((c) => (
+                    <div key={c.id} className="profile-field-row">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <FolderHeart size={16} color="var(--accent)" aria-hidden="true" />
+                        <strong>{c.name}</strong>
+                        <span style={{ color: 'var(--text-muted)' }}>({c.item_count ?? c.items_count ?? 0} accounts)</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => openInspector({ kind: 'collection', collectionId: c.id })}
+                      >
+                        Open
+                      </button>
+                    </div>
+                  ))}
+                  {inCollections.map((c) => (
+                    <div key={`in-${c.id}`} className="profile-field-row">
+                      <span>Featured in <strong>{c.name}</strong></span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => openInspector({ kind: 'collection', collectionId: c.id })}
+                      >
+                        View
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )
         ) : tabState.loading ? (
           <StatusSkeleton count={3} label="Loading posts" />
         ) : tabState.error ? (

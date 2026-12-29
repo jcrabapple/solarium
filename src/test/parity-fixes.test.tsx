@@ -180,8 +180,9 @@ describe('Mastodon 5.0.0 API parity & OAuth security fixes', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
     });
-    const reqTab = await screen.findByRole('tab', { name: /Requests \(2\)/i });
+    const reqTab = await screen.findByRole('tab', { name: /^Requests$/i });
     await user.click(reqTab);
+    expect(await screen.findByRole('tab', { name: /Requests \(2\)/i })).toBeInTheDocument();
     expect(await screen.findByText(/Follow Requests \(1\)/i)).toBeInTheDocument();
     const acceptBtns = screen.getAllByRole('button', { name: /^Accept$/i });
     await user.click(acceptBtns[0]);
