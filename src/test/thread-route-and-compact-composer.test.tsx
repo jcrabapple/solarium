@@ -37,7 +37,7 @@ describe('Thread routing & CompactComposer controls', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     const feed = await screen.findByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
 
@@ -223,7 +223,7 @@ describe('Thread routing & CompactComposer controls', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await screen.findByRole('region', { name: 'Home' });
 
     const quickRegion = screen.getByRole('region', { name: /Quick post composer/i });
@@ -263,7 +263,7 @@ describe('Thread routing & CompactComposer controls', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     const feed = await screen.findByRole('region', { name: 'Home' });
 
     const targetCard = within(feed).getAllByRole('article')[0];
@@ -318,7 +318,7 @@ describe('Thread routing & CompactComposer controls', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /Launch Interactive Mastodon 5.0 Demo/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     const feed = await screen.findByRole('region', { name: 'Home' });
     const firstCard = within(feed).getAllByRole('article')[0];
 

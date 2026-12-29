@@ -1,8 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { FolderHeart, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
+import { usePendingActions } from '../state/usePendingActions';
+import { CollectionsView } from './CollectionsView';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
   list: 'Replies within list',
@@ -11,7 +15,7 @@ const REPLIES_LABELS: Record<List['replies_policy'], string> = {
 };
 
 export const ListsView: React.FC = () => {
-  const { client, lists, collections, capabilities } = useAppCore();
+  const { client, lists, collections, capabilities, route } = useAppCore();
   const {
     navigate,
     openInspector,
@@ -21,11 +25,19 @@ export const ListsView: React.FC = () => {
   } = useAppActions();
 
   const [filter, setFilter] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(
+    () => route?.view === 'lists' && Boolean(route.createList),
+  );
+
+  useEffect(() => {
+    if (route?.view === 'lists' && route.createList) {
+      setCreating(true);
+    }
+  }, [route]);
   const [title, setTitle] = useState('');
   const [repliesPolicy, setRepliesPolicy] = useState<List['replies_policy']>('list');
   const [exclusive, setExclusive] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const pending = usePendingActions();
 
   // Edit list state
   const [editingListId, setEditingListId] = useState<string | null>(null);
@@ -37,8 +49,21 @@ export const ListsView: React.FC = () => {
   const [membersListId, setMembersListId] = useState<string | null>(null);
   const [members, setMembers] = useState<Account[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
   const [memberQuery, setMemberQuery] = useState('');
   const [memberResults, setMemberResults] = useState<Account[]>([]);
+  const [memberSearchError, setMemberSearchError] = useState<string | null>(null);
+  const membersSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const searchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current);
+      }
+    };
+  }, []);
 
   const q = filter.trim().toLowerCase();
 
@@ -47,59 +72,48 @@ export const ListsView: React.FC = () => {
     [lists, q],
   );
 
-  const filteredCollections = useMemo(
-    () =>
-      q
-        ? collections.filter(
-            (c) =>
-              c.name.toLowerCase().includes(q) ||
-              (c.description ?? '').toLowerCase().includes(q),
-          )
-        : collections,
-    [collections, q],
-  );
-
   const handleCreateList = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !title.trim()) return;
-    setSaving(true);
-    try {
-      const created = await client.createList({
-        title: title.trim(),
-        replies_policy: repliesPolicy,
-        exclusive,
-      });
-      setTitle('');
-      setRepliesPolicy('list');
-      setExclusive(false);
-      setCreating(false);
-      await refreshLists();
-      announce(`Created list “${created.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to create list');
-    } finally {
-      setSaving(false);
-    }
+    await pending.run('create-list', async () => {
+      try {
+        const created = await client.createList({
+          title: title.trim(),
+          replies_policy: repliesPolicy,
+          exclusive,
+        });
+        setTitle('');
+        setRepliesPolicy('list');
+        setExclusive(false);
+        setCreating(false);
+        await refreshLists();
+        announce(`Created list “${created.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to create list');
+      }
+    });
   };
 
   const handleDeleteList = async (list: List) => {
     if (!client?.isAuthenticated) return;
-    const confirmed = await confirm({
-      title: `Delete list “${list.title}”?`,
-      description: 'This list will be deleted. Accounts in it will remain followed.',
-      confirmLabel: 'Delete list',
-      tone: 'danger',
+    await pending.run(`delete-list:${list.id}`, async () => {
+      const confirmed = await confirm({
+        title: `Delete list “${list.title}”?`,
+        description: 'This list will be deleted. Accounts in it will remain followed.',
+        confirmLabel: 'Delete list',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        await client.deleteList(list.id);
+        if (editingListId === list.id) setEditingListId(null);
+        if (membersListId === list.id) setMembersListId(null);
+        await refreshLists();
+        announce(`Deleted list “${list.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to delete list');
+      }
     });
-    if (!confirmed) return;
-    try {
-      await client.deleteList(list.id);
-      if (editingListId === list.id) setEditingListId(null);
-      if (membersListId === list.id) setMembersListId(null);
-      await refreshLists();
-      announce(`Deleted list “${list.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to delete list');
-    }
   };
 
   const startEditList = (list: List) => {
@@ -117,76 +131,139 @@ export const ListsView: React.FC = () => {
   const handleSaveEditList = async (e: React.SubmitEvent<HTMLFormElement>, listId: string) => {
     e.preventDefault();
     if (!client?.isAuthenticated || !editTitle.trim()) return;
-    setSaving(true);
-    try {
-      const updated = await client.updateList(listId, {
-        title: editTitle.trim(),
-        replies_policy: editRepliesPolicy,
-        exclusive: editExclusive,
-      });
-      setEditingListId(null);
-      await refreshLists();
-      announce(`Updated list “${updated.title}”`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to update list');
-    } finally {
-      setSaving(false);
-    }
+    await pending.run(`edit-list:${listId}`, async () => {
+      try {
+        const updated = await client.updateList(listId, {
+          title: editTitle.trim(),
+          replies_policy: editRepliesPolicy,
+          exclusive: editExclusive,
+        });
+        setEditingListId(null);
+        await refreshLists();
+        announce(`Updated list “${updated.title}”`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Failed to update list');
+      }
+    });
   };
 
+  const clearPendingMemberSearch = useCallback(() => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    searchSeqRef.current += 1;
+  }, []);
+
+  const loadMembers = useCallback(
+    async (listId: string) => {
+      if (!client) return;
+      const seq = ++membersSeqRef.current;
+      setLoadingMembers(true);
+      setMembersError(null);
+      try {
+        const accs = await client.getListAccounts(listId);
+        if (membersSeqRef.current !== seq) return;
+        setMembers(accs);
+      } catch (err) {
+        if (membersSeqRef.current !== seq) return;
+        setMembersError(extractErrorMessage(err, 'Could not load list members'));
+      } finally {
+        if (membersSeqRef.current === seq) {
+          setLoadingMembers(false);
+        }
+      }
+    },
+    [client],
+  );
+
   const toggleMembersPanel = async (listId: string) => {
+    clearPendingMemberSearch();
     if (membersListId === listId) {
+      membersSeqRef.current += 1;
       setMembersListId(null);
+      setMembersError(null);
+      setMemberSearchError(null);
       return;
     }
     setEditingListId(null);
     setMembersListId(listId);
+    setMembers([]);
+    setMembersError(null);
     setMemberQuery('');
     setMemberResults([]);
-    if (!client) return;
-    setLoadingMembers(true);
-    try {
-      const accs = await client.getListAccounts(listId);
-      setMembers(accs);
-    } catch {
-      setMembers([]);
-    } finally {
-      setLoadingMembers(false);
-    }
+    setMemberSearchError(null);
+    await loadMembers(listId);
   };
 
-  const handleSearchMembers = async (q: string) => {
-    setMemberQuery(q);
-    if (!client || !q.trim()) {
+  const runSearchMembers = useCallback(
+    async (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (!client || !trimmed) {
+        searchSeqRef.current += 1;
+        setMemberResults([]);
+        setMemberSearchError(null);
+        return;
+      }
+      const seq = ++searchSeqRef.current;
+      setMemberSearchError(null);
+      try {
+        const found = await client.searchAccounts(trimmed, { following: true, limit: 6 });
+        if (searchSeqRef.current !== seq) return;
+        setMemberResults(found);
+      } catch (err) {
+        if (searchSeqRef.current !== seq) return;
+        setMemberResults([]);
+        setMemberSearchError(extractErrorMessage(err, 'Could not search followed accounts'));
+      }
+    },
+    [client],
+  );
+
+  const handleSearchMembers = (nextQuery: string) => {
+    setMemberQuery(nextQuery);
+    setMemberSearchError(null);
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    if (!client || !nextQuery.trim()) {
+      searchSeqRef.current += 1;
       setMemberResults([]);
       return;
     }
-    const found = await client.searchAccounts(q, { following: true, limit: 6 });
-    setMemberResults(found);
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
+      void runSearchMembers(nextQuery);
+    }, 200);
   };
 
   const handleAddMember = async (listId: string, acc: Account) => {
     if (!client) return;
-    try {
-      await client.addListAccounts(listId, [acc.id]);
-      setMembers((prev) => (prev.some((m) => m.id === acc.id) ? prev : [...prev, acc]));
-      setMemberQuery('');
-      setMemberResults([]);
-      announce(`Added @${acc.username} to list`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not add account to list');
-    }
+    await pending.run(`add-member:${listId}:${acc.id}`, async () => {
+      try {
+        await client.addListAccounts(listId, [acc.id]);
+        setMembers((prev) => (prev.some((m) => m.id === acc.id) ? prev : [...prev, acc]));
+        setMemberQuery('');
+        setMemberResults([]);
+        announce(`Added @${acc.username} to list`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not add account to list');
+      }
+    });
   };
 
   const handleRemoveMember = async (listId: string, acc: Account) => {
     if (!client) return;
-    try {
-      await client.removeListAccounts(listId, [acc.id]);
-      setMembers((prev) => prev.filter((m) => m.id !== acc.id));
-      announce(`Removed @${acc.username} from list`);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not remove account from list');
-    }
+    await pending.run(`remove-member:${listId}:${acc.id}`, async () => {
+      try {
+        await client.removeListAccounts(listId, [acc.id]);
+        setMembers((prev) => prev.filter((m) => m.id !== acc.id));
+        announce(`Removed @${acc.username} from list`);
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not remove account from list');
+      }
+    });
   };
 
   const totalCount = lists.length + collections.length;
@@ -197,7 +274,7 @@ export const ListsView: React.FC = () => {
         <div>
           <h1 className="center-header-title">
             <ListIcon size={20} color="var(--accent-text)" aria-hidden="true" />
-            Spaces &amp; Lists
+            Lists &amp; Spaces
           </h1>
           <div className="center-header-subtitle">
             {lists.length} {lists.length === 1 ? 'list' : 'lists'}
@@ -269,8 +346,13 @@ export const ListsView: React.FC = () => {
             <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || saving}>
-              {saving ? 'Creating…' : 'Create List'}
+            <button
+              type="submit"
+              className={`btn btn-primary btn-sm ${pending.isPending('create-list') ? 'is-pending' : ''}`.trim()}
+              disabled={!title.trim() || pending.isPending('create-list')}
+              aria-busy={pending.isPending('create-list') || undefined}
+            >
+              {pending.isPending('create-list') ? 'Creating…' : 'Create List'}
             </button>
           </div>
         </form>
@@ -313,6 +395,7 @@ export const ListsView: React.FC = () => {
                   <div className="profile-field-row" style={{ gap: 10 }}>
                     <button
                       type="button"
+                      title="Open list timeline"
                       onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
                       style={{
                         display: 'flex',
@@ -334,6 +417,7 @@ export const ListsView: React.FC = () => {
                           {list.exclusive && <span className="cap-chip is-on">Exclusive</span>}
                         </div>
                       </div>
+                      <ChevronRight size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
                     </button>
                     {client?.isAuthenticated && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -359,8 +443,10 @@ export const ListsView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-icon"
+                          className={`btn btn-ghost btn-icon ${pending.isPending(`delete-list:${list.id}`) ? 'is-pending' : ''}`.trim()}
                           aria-label={`Delete list ${list.title}`}
+                          disabled={pending.isPending(`delete-list:${list.id}`)}
+                          aria-busy={pending.isPending(`delete-list:${list.id}`) || undefined}
                           onClick={() => void handleDeleteList(list)}
                         >
                           <Trash2 size={15} aria-hidden="true" />
@@ -419,8 +505,13 @@ export const ListsView: React.FC = () => {
                         <button type="button" className="btn btn-sm" onClick={() => setEditingListId(null)}>
                           Cancel
                         </button>
-                        <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !editTitle.trim()}>
-                          {saving ? 'Saving…' : 'Save changes'}
+                        <button
+                          type="submit"
+                          className={`btn btn-primary btn-sm ${pending.isPending(`edit-list:${list.id}`) ? 'is-pending' : ''}`.trim()}
+                          disabled={pending.isPending(`edit-list:${list.id}`) || !editTitle.trim()}
+                          aria-busy={pending.isPending(`edit-list:${list.id}`) || undefined}
+                        >
+                          {pending.isPending(`edit-list:${list.id}`) ? 'Saving…' : 'Save changes'}
                         </button>
                       </div>
                     </form>
@@ -447,9 +538,17 @@ export const ListsView: React.FC = () => {
                           placeholder="Search followed accounts to add…"
                           aria-label={`Add account to ${list.title}`}
                           value={memberQuery}
-                          onChange={(e) => void handleSearchMembers(e.target.value)}
+                          onChange={(e) => handleSearchMembers(e.target.value)}
                         />
                       </div>
+                      {memberSearchError && (
+                        <ViewErrorState
+                          variant="banner"
+                          compact
+                          message={memberSearchError}
+                          onRetry={() => void runSearchMembers(memberQuery)}
+                        />
+                      )}
                       {memberResults.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {memberResults
@@ -465,7 +564,9 @@ export const ListsView: React.FC = () => {
                                 </span>
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-primary"
+                                  className={`btn btn-sm btn-primary ${pending.isPending(`add-member:${list.id}:${acc.id}`) ? 'is-pending' : ''}`.trim()}
+                                  disabled={pending.isPending(`add-member:${list.id}:${acc.id}`)}
+                                  aria-busy={pending.isPending(`add-member:${list.id}:${acc.id}`) || undefined}
                                   onClick={() => void handleAddMember(list.id, acc)}
                                 >
                                   <UserPlus size={13} aria-hidden="true" />
@@ -477,6 +578,13 @@ export const ListsView: React.FC = () => {
                       )}
                       {loadingMembers ? (
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Loading members…</div>
+                      ) : membersError ? (
+                        <ViewErrorState
+                          variant="banner"
+                          compact
+                          message={membersError}
+                          onRetry={() => void loadMembers(list.id)}
+                        />
                       ) : members.length === 0 ? (
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                           No accounts in this list yet. Search followed accounts above to add them.
@@ -498,8 +606,10 @@ export const ListsView: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-sm"
+                                className={`btn btn-ghost btn-sm ${pending.isPending(`remove-member:${list.id}:${acc.id}`) ? 'is-pending' : ''}`.trim()}
                                 aria-label={`Remove @${acc.username} from ${list.title}`}
+                                disabled={pending.isPending(`remove-member:${list.id}:${acc.id}`)}
+                                aria-busy={pending.isPending(`remove-member:${list.id}:${acc.id}`) || undefined}
                                 onClick={() => void handleRemoveMember(list.id, acc)}
                               >
                                 <UserMinus size={13} aria-hidden="true" />
@@ -520,51 +630,9 @@ export const ListsView: React.FC = () => {
         {(collections.length > 0 || capabilities.collections) && (
           <section aria-label="Collections">
             <h2 className="rail-section-title" style={{ marginBottom: 10 }}>
-              <span>Collections ({filteredCollections.length})</span>
+              <span>Collections ({collections.length})</span>
             </h2>
-            {filteredCollections.length === 0 ? (
-              <div className="empty-state" style={{ padding: '24px 12px' }}>
-                {collections.length === 0
-                  ? 'No collections yet. You can create and manage collections in Explore → Collections.'
-                  : 'No collections match your filter.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {filteredCollections.map((col) => (
-                  <div key={col.id} className="profile-field-row" style={{ gap: 10 }}>
-                    <button
-                      type="button"
-                      onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        flex: 1,
-                        minWidth: 0,
-                        textAlign: 'left',
-                        padding: '2px 0',
-                      }}
-                    >
-                      <FolderHeart size={17} color="var(--accent-text)" style={{ flexShrink: 0 }} aria-hidden="true" />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
-                          {col.name}
-                        </div>
-                        {col.description && (
-                          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                            {col.description}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                      <Users size={13} aria-hidden="true" />
-                      {col.item_count ?? col.items_count ?? 0}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <CollectionsView embedded flush filterQuery={q} />
           </section>
         )}
       </div>

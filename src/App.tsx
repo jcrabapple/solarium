@@ -9,12 +9,11 @@ import {
   useAppUnread,
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ConfirmDialog } from './components/ConfirmDialog';
 import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
-import { formatDocumentTitle, routeToTitle } from './utils/routing';
+import { formatDocumentTitle, routeToPath, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 import { useCompactViewport } from './utils/useCompactViewport';
@@ -50,26 +49,11 @@ const ListsView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
-const ComposerModal = lazy(() =>
-  import('./components/ComposerModal').then((m) => ({ default: m.ComposerModal })),
+const LazyOverlayModalsHost = lazy(() =>
+  import('./components/OverlayModalsHost').then((m) => ({ default: m.OverlayModalsHost })),
 );
-const EditProfileModal = lazy(() =>
-  import('./components/EditProfileModal').then((m) => ({ default: m.EditProfileModal })),
-);
-const MediaLightbox = lazy(() =>
-  import('./components/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
-);
-const ReportModal = lazy(() =>
-  import('./components/ReportModal').then((m) => ({ default: m.ReportModal })),
-);
-const ScheduledPostsModal = lazy(() =>
-  import('./components/ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
-);
-const DraftsModal = lazy(() =>
-  import('./components/DraftsModal').then((m) => ({ default: m.DraftsModal })),
-);
-const ShortcutsModal = lazy(() =>
-  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
+const ConfirmDialog = lazy(() =>
+  import('./components/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })),
 );
 
 const ViewLoadingFallback: React.FC = () => (
@@ -263,49 +247,24 @@ const OverlayModalsHost: React.FC = () => {
     authModalOpen,
   } = useAppOverlays();
 
+  const hasOverlayModal =
+    composer.open ||
+    editProfileOpen ||
+    Boolean(reportTarget) ||
+    scheduledModalOpen ||
+    draftsModalOpen ||
+    Boolean(lightbox) ||
+    shortcutsOpen ||
+    authModalOpen;
+
+  if (!hasOverlayModal) return null;
+
   return (
-    <>
-      {composer.open && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ComposerModal />
-        </Suspense>
-      )}
-      {editProfileOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <EditProfileModal />
-        </Suspense>
-      )}
-      {reportTarget && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ReportModal />
-        </Suspense>
-      )}
-      {scheduledModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ScheduledPostsModal />
-        </Suspense>
-      )}
-      {draftsModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <DraftsModal />
-        </Suspense>
-      )}
-      {lightbox && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <MediaLightbox />
-        </Suspense>
-      )}
-      {shortcutsOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ShortcutsModal />
-        </Suspense>
-      )}
-      {authModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <AuthScreen isModal />
-        </Suspense>
-      )}
-    </>
+    <ErrorBoundary variant="modal" resetKeys={[hasOverlayModal]}>
+      <Suspense fallback={<ModalLoadingFallback />}>
+        <LazyOverlayModalsHost />
+      </Suspense>
+    </ErrorBoundary>
   );
 };
 
@@ -459,27 +418,48 @@ const SolariumWorkspace: React.FC = () => {
   }
 
   const authed = activeSession.mode !== 'public';
+  const routeResetKey = routeToPath(route);
+  const viewLabel =
+    route.view === 'tag'
+      ? `#${route.tag}`
+      : ({
+          home: 'Home',
+          local: 'Local Timeline',
+          federated: 'Federated Timeline',
+          bookmarks: 'Bookmarks',
+          favourites: 'Favourites',
+          lists: 'Lists',
+          list: 'List',
+          notifications: 'Notifications',
+          messages: 'Messages',
+          topics: 'Topics',
+          explore: 'Explore',
+          search: 'Search',
+          profile: 'Profile',
+          thread: 'Thread',
+          settings: 'Settings',
+        }[route.view] ?? 'This view');
 
   const renderCenter = () => {
     switch (route.view) {
       case 'home':
-        return <TimelineView key="home" kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
       case 'local':
-        return <TimelineView key="local" kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
+        return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
-        return <TimelineView key="federated" kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
+        return <TimelineView key={`${activeSession.id}:federated`} kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
       case 'bookmarks':
-        return <TimelineView key="bookmarks" kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
+        return <TimelineView key={`${activeSession.id}:bookmarks`} kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
-        return <TimelineView key="favourites" kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
+        return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
       case 'list': {
         const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
-        return <TimelineView key={`list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
+        return <TimelineView key={`${activeSession.id}:list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
       }
       case 'tag':
-        return <TimelineView key={`tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
+        return <TimelineView key={`${activeSession.id}:tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
       case 'messages':
@@ -493,11 +473,11 @@ const SolariumWorkspace: React.FC = () => {
       case 'profile':
         return <ProfileView accountId={route.accountId} />;
       case 'thread':
-        return <ThreadView statusId={route.statusId} />;
+        return <ThreadView key={`${activeSession.id}:thread:${route.statusId}`} statusId={route.statusId} />;
       case 'settings':
         return <SettingsView />;
       default:
-        return <TimelineView kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:default`} kind="home" title="Home" subtitle={activeSession.instance} />;
     }
   };
 
@@ -538,10 +518,27 @@ const SolariumWorkspace: React.FC = () => {
             <MobileSearchButton />
           </div>
 
-          <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          <ErrorBoundary
+            variant="panel"
+            title={`${viewLabel} could not load`}
+            description="We couldn’t display this view right now. Your drafts and other views are unaffected."
+            resetKeys={[routeResetKey, activeSession.id]}
+            onReturnHome={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+          >
+            <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          </ErrorBoundary>
         </main>
 
-        <RightRail />
+        <ErrorBoundary
+          variant="panel"
+          containerAs="aside"
+          containerClassName="right-rail"
+          title="Sidebar could not load"
+          description="We couldn’t render the utility rail right now. Your timeline and navigation are unaffected."
+          resetKeys={[activeSession.id, routeResetKey]}
+        >
+          <RightRail />
+        </ErrorBoundary>
       </div>
 
       {/* Mobile Bottom Navigation */}
@@ -613,12 +610,22 @@ const SolariumWorkspace: React.FC = () => {
   );
 };
 
+const ConfirmDialogHost: React.FC = () => {
+  const { confirmDialog } = useAppOverlays();
+  if (!confirmDialog) return null;
+  return (
+    <Suspense fallback={null}>
+      <ConfirmDialog />
+    </Suspense>
+  );
+};
+
 export const App: React.FC = () => (
   <ErrorBoundary>
     <AppProvider>
       <GlobalKeyboardShortcuts />
       <SolariumWorkspace />
-      <ConfirmDialog />
+      <ConfirmDialogHost />
       <FeedbackAnnouncer />
     </AppProvider>
   </ErrorBoundary>

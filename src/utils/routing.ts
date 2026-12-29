@@ -49,7 +49,7 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
     case 'favourites':
       return formatDocumentTitle('Favourites');
     case 'lists':
-      return formatDocumentTitle('Lists');
+      return formatDocumentTitle('Lists & Spaces');
     case 'list': {
       const rawTitle =
         route.title?.trim() ||
@@ -90,6 +90,14 @@ function parseSearchTab(raw: string | null): SearchTab {
     return raw as SearchTab;
   }
   return 'all';
+}
+
+export function routeToKey(route: RouteState): string {
+  return routeToPath(route);
+}
+
+export function areRoutesEqual(a: RouteState, b: RouteState): boolean {
+  return routeToKey(a) === routeToKey(b);
 }
 
 export function routeToPath(route: RouteState): string {

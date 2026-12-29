@@ -11,18 +11,15 @@ import React, {
 import {
   ChevronDown,
   Film,
-  Globe,
   Image as ImageIcon,
   Loader2,
-  Lock,
-  Mail,
   Send,
   Smile,
   Trash2,
-  Unlock,
   Volume2,
 } from 'lucide-react';
 import type { MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
+import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import {
@@ -38,26 +35,6 @@ import { MentionTextarea } from './MentionTextarea';
 const QuickEmojiPickerPopover = lazy(() =>
   import('./QuickEmojiPickerPopover').then((m) => ({ default: m.QuickEmojiPickerPopover })),
 );
-
-const VISIBILITY_OPTIONS: ReadonlyArray<{ value: Visibility; label: string }> = [
-  { value: 'public', label: 'Public' },
-  { value: 'unlisted', label: 'Unlisted' },
-  { value: 'private', label: 'Followers' },
-  { value: 'direct', label: 'Direct' },
-];
-
-function renderVisibilityIcon(visibility: Visibility): React.ReactNode {
-  switch (visibility) {
-    case 'public':
-      return <Globe size={13} aria-hidden="true" />;
-    case 'unlisted':
-      return <Unlock size={13} aria-hidden="true" />;
-    case 'private':
-      return <Lock size={13} aria-hidden="true" />;
-    case 'direct':
-      return <Mail size={13} aria-hidden="true" />;
-  }
-}
 
 export interface CompactComposerTransferPayload {
   text: string;
@@ -611,11 +588,14 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
             </div>
 
             <div className="compact-composer-visibility-wrap">
-              {compactVisibilityIcon && (
-                <span className="compact-composer-visibility-icon" aria-hidden="true">
-                  {renderVisibilityIcon(visibility)}
-                </span>
-              )}
+              {compactVisibilityIcon && (() => {
+                const VisIcon = getVisibilityOption(visibility).icon;
+                return (
+                  <span className="compact-composer-visibility-icon" aria-hidden="true">
+                    <VisIcon size={13} aria-hidden="true" />
+                  </span>
+                );
+              })()}
               <select
                 className="compact-composer-visibility-select"
                 aria-label="Post visibility"

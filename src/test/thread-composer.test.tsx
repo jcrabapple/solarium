@@ -201,7 +201,7 @@ describe('Inline multi-post thread composer', () => {
     const dialog = await screen.findByRole('dialog', { name: /New Post/i });
 
     // Enable CW on segment 1 and open Schedule before adding a second segment
-    await user.click(within(dialog).getByRole('button', { name: /^CW$/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^Content warning$/i }));
     await user.type(within(dialog).getByLabelText(/Content warning/i), 'Release notes');
     await user.type(within(dialog).getByPlaceholderText(/What’s on your mind/i), 'First post in thread');
     await user.click(within(dialog).getByRole('button', { name: /^Schedule$/i }));

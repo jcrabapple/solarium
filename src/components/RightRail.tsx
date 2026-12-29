@@ -1,18 +1,18 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarClock,
+  Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
-  Contrast,
   Expand,
   FileText,
   Hash,
   Keyboard,
-  Moon,
   Pin,
   Search,
-  Sun,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -23,7 +23,8 @@ import {
   type IMastodonClient,
 } from '../api/client';
 import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays, type ThemeMode } from '../state/AppContext';
+import { THEME_OPTIONS, getThemeOption } from '../constants/themes';
+import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { QUICK_DRAFT_ID } from '../utils/drafts';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
@@ -78,7 +79,7 @@ const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
 };
 
 export const RightRail: React.FC = () => {
-  const { activeSession, client, currentAccount, prefs } = useAppCore();
+  const { activeSession, client, currentAccount, serverPreferences, prefs } = useAppCore();
   const {
     updatePrefs,
     openInspector,
@@ -90,6 +91,7 @@ export const RightRail: React.FC = () => {
     setShortcutsOpen,
     setMobileSearchOpen,
     setDraftsModalOpen,
+    setScheduledModalOpen,
   } = useAppActions();
   const { inspector, mobileSearchOpen } = useAppOverlays();
 
@@ -106,6 +108,11 @@ export const RightRail: React.FC = () => {
   const [searching, setSearching] = useState(false);
 
   const quickComposerRef = useRef<CompactComposerHandle>(null);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [themeMenuAbove, setThemeMenuAbove] = useState(false);
+  const themeMenuWrapRef = useRef<HTMLDivElement>(null);
+  const themeTriggerRef = useRef<HTMLButtonElement>(null);
+  const themeItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
@@ -255,7 +262,10 @@ export const RightRail: React.FC = () => {
     navigate({ view: 'search', query: trimmed, tab: 'all' });
   };
 
-  const defaultVisibility: Visibility = currentAccount?.source?.privacy ?? 'public';
+  const defaultVisibility: Visibility =
+    (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
+    currentAccount?.source?.privacy ??
+    'public';
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
@@ -302,23 +312,40 @@ export const RightRail: React.FC = () => {
     mobileSearchOpen && !inspector ? searchInputRef : undefined,
   );
 
-  const cycleTheme = () => {
-    const order: ThemeMode[] = ['sunroom', 'sunroom-light', 'dark', 'light', 'high-contrast'];
-    const idx = order.indexOf(prefs.theme);
-    const next = order[(idx + 1) % order.length];
-    updatePrefs({ theme: next });
-  };
+  // Dismiss & focus management for Theme selector popover
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const activeIndex = Math.max(
+      0,
+      THEME_OPTIONS.findIndex((o) => o.mode === prefs.theme),
+    );
+    const focusTimer = window.setTimeout(() => {
+      themeItemRefs.current[activeIndex]?.focus();
+    }, 0);
+    const onPointerDown = (e: MouseEvent) => {
+      if (!themeMenuWrapRef.current?.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setThemeMenuOpen(false);
+        themeTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [themeMenuOpen, prefs.theme]);
 
-  const nextThemeLabel =
-    prefs.theme === 'sunroom'
-      ? 'Sunroom Light'
-      : prefs.theme === 'sunroom-light'
-        ? 'Deep Dark'
-        : prefs.theme === 'dark'
-          ? 'Paper Light'
-          : prefs.theme === 'light'
-            ? 'High Contrast'
-            : 'Sunroom Dusk';
+  const activeTheme = getThemeOption(prefs.theme);
+  const ActiveThemeIcon = activeTheme.icon;
 
   return (
     <>
@@ -520,7 +547,7 @@ export const RightRail: React.FC = () => {
                           {hideForCw ? (
                             <div className="search-post-preview-cw">
                               <AlertTriangle size={12} aria-hidden="true" />
-                              <span className="search-post-excerpt">CW: {st.spoiler_text.trim()}</span>
+                              <span className="search-post-excerpt">Content warning: {st.spoiler_text.trim()}</span>
                             </div>
                           ) : (
                             <div className="search-post-excerpt">{fallbackExcerpt}</div>
@@ -550,6 +577,24 @@ export const RightRail: React.FC = () => {
               <div className="rail-section-title">
                 <span>Quick Compose</span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}
+                    aria-label="Scheduled posts"
+                    title="Scheduled posts"
+                    onClick={() => {
+                      const openScheduled = async () => {
+                        await quickComposerRef.current?.flushDraft();
+                        setMobileSearchOpen(false);
+                        setScheduledModalOpen(true);
+                      };
+                      void openScheduled();
+                    }}
+                  >
+                    <CalendarClock size={12} aria-hidden="true" />
+                    <span>Scheduled</span>
+                  </button>
                   <RightRailDraftsButton
                     onOpen={() => {
                       const openDrafts = async () => {
@@ -736,21 +781,89 @@ export const RightRail: React.FC = () => {
 
           {/* Quick Appearance & Keyboard Shortcuts Footer */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={cycleTheme}
-              title={`Switch theme to ${nextThemeLabel}`}
-            >
-              {prefs.theme === 'sunroom' || prefs.theme === 'dark' ? (
-                <Sun size={14} aria-hidden="true" />
-              ) : prefs.theme === 'light' ? (
-                <Contrast size={14} aria-hidden="true" />
-              ) : (
-                <Moon size={14} aria-hidden="true" />
+            <div className="right-rail-menu-wrap" ref={themeMenuWrapRef}>
+              {themeMenuOpen && (
+                <div
+                  id="right-rail-theme-menu"
+                  role="menu"
+                  aria-label="Theme selector"
+                  className={`right-rail-popover ${themeMenuAbove ? 'is-above' : 'is-below'}`}
+                  onKeyDown={(e) => {
+                    const items = themeItemRefs.current;
+                    const idx = items.indexOf(document.activeElement as HTMLButtonElement | null);
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      items[(idx + 1) % THEME_OPTIONS.length]?.focus();
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      items[(idx - 1 + THEME_OPTIONS.length) % THEME_OPTIONS.length]?.focus();
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      items[0]?.focus();
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      items[THEME_OPTIONS.length - 1]?.focus();
+                    } else if (e.key === 'Tab') {
+                      setThemeMenuOpen(false);
+                    }
+                  }}
+                >
+                  {THEME_OPTIONS.map((option, idx) => {
+                    const OptionIcon = option.icon;
+                    const checked = prefs.theme === option.mode;
+                    return (
+                      <button
+                        key={option.mode}
+                        ref={(el) => {
+                          themeItemRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        className={`right-rail-menu-item ${checked ? 'is-active' : ''}`}
+                        onClick={() => {
+                          updatePrefs({ theme: option.mode });
+                          setThemeMenuOpen(false);
+                          themeTriggerRef.current?.focus();
+                        }}
+                      >
+                        <span className="right-rail-menu-item-label">
+                          <OptionIcon size={14} aria-hidden="true" />
+                          <span>{option.label}</span>
+                        </span>
+                        {checked && <Check size={14} className="right-rail-menu-check" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-              {nextThemeLabel}
-            </button>
+              <button
+                ref={themeTriggerRef}
+                type="button"
+                className="btn btn-sm right-rail-theme-trigger"
+                aria-haspopup="menu"
+                aria-expanded={themeMenuOpen}
+                aria-controls="right-rail-theme-menu"
+                onClick={() => {
+                  setThemeMenuOpen((prev) => {
+                    const next = !prev;
+                    if (next && themeTriggerRef.current) {
+                      const rect = themeTriggerRef.current.getBoundingClientRect();
+                      setThemeMenuAbove(rect.bottom + 240 > window.innerHeight);
+                    }
+                    return next;
+                  });
+                }}
+              >
+                <ActiveThemeIcon size={14} aria-hidden="true" />
+                <span>{activeTheme.label}</span>
+                {themeMenuOpen ? (
+                  <ChevronUp size={12} aria-hidden="true" />
+                ) : (
+                  <ChevronDown size={12} aria-hidden="true" />
+                )}
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-ghost btn-sm"

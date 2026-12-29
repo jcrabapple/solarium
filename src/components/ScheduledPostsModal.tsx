@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock, Trash2, X } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { CardSkeleton } from './Skeleton';
+import { ViewErrorState } from './ViewErrorState';
 
 function toLocalDateTimeValue(iso: string): string {
   const d = new Date(iso);
@@ -19,33 +21,33 @@ export const ScheduledPostsModal: React.FC = () => {
   const { scheduledModalOpen, confirmDialog } = useAppOverlays();
   const cardRef = useRef<HTMLDivElement>(null);
 
-  const [items, setItems] = useState<ScheduledStatus[]>([]);
-  const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAt, setEditAt] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useDialogFocusTrap(scheduledModalOpen, cardRef);
 
-  const load = useCallback(async () => {
-    if (!client?.isAuthenticated) return;
-    setLoading(true);
-    try {
+  const scheduledState = useAsyncViewState<ScheduledStatus[]>(
+    async () => {
+      if (!client?.isAuthenticated) return [];
       const res = await client.getScheduledStatuses();
-      setItems(res.items);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to load scheduled posts');
-    } finally {
-      setLoading(false);
-    }
-  }, [client, announce]);
+      return res.items;
+    },
+    [client],
+    {
+      enabled: scheduledModalOpen && Boolean(client?.isAuthenticated),
+      fallbackError: 'Failed to load scheduled posts',
+      initialData: [],
+      onStart: () => setEditingId(null),
+    },
+  );
 
-  useEffect(() => {
-    if (scheduledModalOpen) {
-      void load();
-      setEditingId(null);
-    }
-  }, [scheduledModalOpen, load]);
+  const items = scheduledState.data ?? [];
+  const loading = scheduledState.loading;
+  const loadError = scheduledState.error;
+  const setItems = (updater: (prev: ScheduledStatus[]) => ScheduledStatus[]) => {
+    scheduledState.setData((prev) => updater(prev ?? []));
+  };
 
   useEffect(() => {
     if (!scheduledModalOpen) return;
@@ -105,7 +107,7 @@ export const ScheduledPostsModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop queue-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="scheduled-modal-title"
@@ -134,6 +136,8 @@ export const ScheduledPostsModal: React.FC = () => {
 
         {loading ? (
           <CardSkeleton count={3} variant="card" lines={2} label="Loading scheduled posts" />
+        ) : loadError ? (
+          <ViewErrorState message={loadError} onRetry={scheduledState.retry} />
         ) : items.length === 0 ? (
           <div className="empty-state" style={{ padding: '28px 12px' }}>
             No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.

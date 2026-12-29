@@ -1041,7 +1041,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
                     <div className="cw-banner" style={{ marginBottom: 8 }}>
                       <span className="cw-label">
                         <AlertTriangle size={14} aria-hidden="true" />
-                        <span>CW: {post.spoiler_text}</span>
+                        <span>Content warning: {post.spoiler_text}</span>
                       </span>
                       <button
                         type="button"

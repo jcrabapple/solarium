@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
+import { ViewErrorState } from './ViewErrorState';
 
 export { useProfileRelationship } from '../state/useProfileRelationship';
 export type {
@@ -191,13 +193,36 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   const [listsOpen, setListsOpen] = useState(false);
   const [memberListIds, setMemberListIds] = useState<Set<string>>(new Set());
   const [loadingLists, setLoadingLists] = useState(false);
+  const [listsError, setListsError] = useState<string | null>(null);
+  const listsSeqRef = useRef(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const listsTriggerRef = useRef<HTMLButtonElement>(null);
   const listsPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    listsSeqRef.current += 1;
     setListsOpen(false);
+    setListsError(null);
   }, [account.id]);
+
+  const loadAccountLists = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    const seq = ++listsSeqRef.current;
+    setLoadingLists(true);
+    setListsError(null);
+    try {
+      const accLists = await client.getAccountLists(account.id);
+      if (listsSeqRef.current !== seq) return;
+      setMemberListIds(new Set(accLists.map((l) => l.id)));
+    } catch (err) {
+      if (listsSeqRef.current !== seq) return;
+      setListsError(extractErrorMessage(err, 'Could not load list memberships'));
+    } finally {
+      if (listsSeqRef.current === seq) {
+        setLoadingLists(false);
+      }
+    }
+  }, [client, account.id]);
 
   const { closeAndRestoreFocus: closeListsPopover } = usePopoverDialog({
     open: listsOpen,
@@ -251,16 +276,11 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   const handleOpenLists = async () => {
     const nextOpen = !listsOpen;
     setListsOpen(nextOpen);
-    if (!nextOpen) return;
-    setLoadingLists(true);
-    try {
-      const accLists = await client.getAccountLists(account.id);
-      setMemberListIds(new Set(accLists.map((l) => l.id)));
-    } catch {
-      setMemberListIds(new Set());
-    } finally {
-      setLoadingLists(false);
+    if (!nextOpen) {
+      listsSeqRef.current += 1;
+      return;
     }
+    await loadAccountLists();
   };
 
   const handleToggleList = async (listId: string, listTitle: string) => {
@@ -389,6 +409,15 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
             {loadingLists ? (
               <div style={{ padding: '10px 8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 Loading lists…
+              </div>
+            ) : listsError ? (
+              <div style={{ padding: '6px' }}>
+                <ViewErrorState
+                  variant="banner"
+                  compact
+                  message={listsError}
+                  onRetry={() => void loadAccountLists()}
+                />
               </div>
             ) : lists.length === 0 ? (
               <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
