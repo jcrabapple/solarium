@@ -14,7 +14,7 @@ import { LeftRail } from './components/LeftRail';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
-import { formatDocumentTitle, routeToTitle } from './utils/routing';
+import { formatDocumentTitle, routeToPath, routeToTitle } from './utils/routing';
 import { useCharacterShortcut } from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 import { useCompactViewport } from './utils/useCompactViewport';
@@ -259,48 +259,122 @@ const OverlayModalsHost: React.FC = () => {
     shortcutsOpen,
     authModalOpen,
   } = useAppOverlays();
+  const {
+    closeComposer,
+    setEditProfileOpen,
+    closeReportModal,
+    setScheduledModalOpen,
+    setDraftsModalOpen,
+    closeLightbox,
+    setShortcutsOpen,
+    setAuthModalOpen,
+  } = useAppActions();
 
   return (
     <>
       {composer.open && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ComposerModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Composer could not load"
+          description="We couldn’t open the post composer right now. Your other views are unaffected."
+          resetKeys={[composer.open]}
+          onClose={closeComposer}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <ComposerModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {editProfileOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <EditProfileModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Edit Profile could not load"
+          description="We couldn’t open the profile editor right now. Your drafts and other views are unaffected."
+          resetKeys={[editProfileOpen]}
+          onClose={() => setEditProfileOpen(false)}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <EditProfileModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {reportTarget && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ReportModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Report dialog could not load"
+          description="We couldn’t open the report form right now. Your drafts and other views are unaffected."
+          resetKeys={[Boolean(reportTarget)]}
+          onClose={closeReportModal}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <ReportModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {scheduledModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ScheduledPostsModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Scheduled Posts could not load"
+          description="We couldn’t open your scheduled posts right now. Your drafts and other views are unaffected."
+          resetKeys={[scheduledModalOpen]}
+          onClose={() => setScheduledModalOpen(false)}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <ScheduledPostsModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {draftsModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <DraftsModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Drafts could not load"
+          description="We couldn’t open your drafts right now. Your active workspace is unaffected."
+          resetKeys={[draftsModalOpen]}
+          onClose={() => setDraftsModalOpen(false)}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <DraftsModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {lightbox && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <MediaLightbox />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Media viewer could not load"
+          description="We couldn’t display this media right now. Your drafts and other views are unaffected."
+          resetKeys={[Boolean(lightbox)]}
+          onClose={closeLightbox}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <MediaLightbox />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {shortcutsOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <ShortcutsModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Keyboard Shortcuts could not load"
+          description="We couldn’t open the shortcuts guide right now. Your drafts and other views are unaffected."
+          resetKeys={[shortcutsOpen]}
+          onClose={() => setShortcutsOpen(false)}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <ShortcutsModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {authModalOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <AuthScreen isModal />
-        </Suspense>
+        <ErrorBoundary
+          variant="modal"
+          title="Sign in could not load"
+          description="We couldn’t open the account sign-in dialog right now. Your current session is unaffected."
+          resetKeys={[authModalOpen]}
+          onClose={() => setAuthModalOpen(false)}
+        >
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <AuthScreen isModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );
@@ -456,6 +530,43 @@ const SolariumWorkspace: React.FC = () => {
   }
 
   const authed = activeSession.mode !== 'public';
+  const routeResetKey = routeToPath(route);
+  const viewLabel = (() => {
+    switch (route.view) {
+      case 'home':
+        return 'Home';
+      case 'local':
+        return 'Local Timeline';
+      case 'federated':
+        return 'Federated Timeline';
+      case 'bookmarks':
+        return 'Bookmarks';
+      case 'favourites':
+        return 'Favourites';
+      case 'lists':
+        return 'Lists';
+      case 'list':
+        return 'List';
+      case 'tag':
+        return `#${route.tag}`;
+      case 'notifications':
+        return 'Notifications';
+      case 'messages':
+        return 'Messages';
+      case 'topics':
+        return 'Topics';
+      case 'explore':
+        return 'Explore';
+      case 'search':
+        return 'Search';
+      case 'profile':
+        return 'Profile';
+      case 'settings':
+        return 'Settings';
+      default:
+        return 'This view';
+    }
+  })();
 
   const renderCenter = () => {
     switch (route.view) {
@@ -533,10 +644,27 @@ const SolariumWorkspace: React.FC = () => {
             <MobileSearchButton />
           </div>
 
-          <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          <ErrorBoundary
+            variant="panel"
+            title={`${viewLabel} could not load`}
+            description="We couldn’t display this view right now. Your drafts and other views are unaffected."
+            resetKeys={[routeResetKey, activeSession.id]}
+            onReturnHome={() => navigate(authed ? { view: 'home' } : { view: 'local' })}
+          >
+            <Suspense fallback={<ViewLoadingFallback />}>{renderCenter()}</Suspense>
+          </ErrorBoundary>
         </main>
 
-        <RightRail />
+        <ErrorBoundary
+          variant="panel"
+          containerAs="aside"
+          containerClassName="right-rail"
+          title="Sidebar could not load"
+          description="We couldn’t render the utility rail right now. Your timeline and navigation are unaffected."
+          resetKeys={[activeSession.id, routeResetKey]}
+        >
+          <RightRail />
+        </ErrorBoundary>
       </div>
 
       {/* Mobile Bottom Navigation */}

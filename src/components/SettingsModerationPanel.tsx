@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, ShieldBan, VolumeX } from 'lucide-react';
 import type { Account, MutedAccount } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { extractErrorMessage } from '../state/useAsyncViewState';
 import { formatFullDate } from '../utils/html';
 import { AccountName } from './RichText';
+import { ViewErrorState } from './ViewErrorState';
 
 export const SettingsModerationPanel: React.FC = () => {
   const { client } = useAppCore();
@@ -11,26 +13,58 @@ export const SettingsModerationPanel: React.FC = () => {
 
   const [blocks, setBlocks] = useState<Account[]>([]);
   const [blocksNext, setBlocksNext] = useState<string | null>(null);
+  const [blocksError, setBlocksError] = useState<string | null>(null);
+  const [blocksRetrying, setBlocksRetrying] = useState(false);
+  const [blocksMoreLoading, setBlocksMoreLoading] = useState(false);
+  const [blocksMoreError, setBlocksMoreError] = useState<string | null>(null);
+
   const [mutes, setMutes] = useState<MutedAccount[]>([]);
   const [mutesNext, setMutesNext] = useState<string | null>(null);
+  const [mutesError, setMutesError] = useState<string | null>(null);
+  const [mutesRetrying, setMutesRetrying] = useState(false);
+  const [mutesMoreLoading, setMutesMoreLoading] = useState(false);
+  const [mutesMoreError, setMutesMoreError] = useState<string | null>(null);
+
   const [domains, setDomains] = useState<string[]>([]);
+  const [domainsError, setDomainsError] = useState<string | null>(null);
+  const [domainsRetrying, setDomainsRetrying] = useState(false);
   const [domainInput, setDomainInput] = useState('');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     if (!client?.isAuthenticated) return;
     setLoading(true);
+    setBlocksError(null);
+    setMutesError(null);
+    setDomainsError(null);
+    setBlocksMoreError(null);
+    setMutesMoreError(null);
     try {
-      const [b, m, d] = await Promise.all([
-        client.getBlocks({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
-        client.getMutes({ limit: 40 }).catch(() => ({ items: [], nextMaxId: null })),
-        client.getDomainBlocks({ limit: 100 }).catch(() => ({ items: [], nextMaxId: null })),
+      const [blocksRes, mutesRes, domainsRes] = await Promise.allSettled([
+        client.getBlocks({ limit: 40 }),
+        client.getMutes({ limit: 40 }),
+        client.getDomainBlocks({ limit: 100 }),
       ]);
-      setBlocks(b.items);
-      setBlocksNext(b.nextMaxId);
-      setMutes(m.items);
-      setMutesNext(m.nextMaxId);
-      setDomains(d.items);
+
+      if (blocksRes.status === 'fulfilled') {
+        setBlocks(blocksRes.value.items);
+        setBlocksNext(blocksRes.value.nextMaxId);
+      } else {
+        setBlocksError(extractErrorMessage(blocksRes.reason, 'Failed to load blocked accounts'));
+      }
+
+      if (mutesRes.status === 'fulfilled') {
+        setMutes(mutesRes.value.items);
+        setMutesNext(mutesRes.value.nextMaxId);
+      } else {
+        setMutesError(extractErrorMessage(mutesRes.reason, 'Failed to load muted accounts'));
+      }
+
+      if (domainsRes.status === 'fulfilled') {
+        setDomains(domainsRes.value.items);
+      } else {
+        setDomainsError(extractErrorMessage(domainsRes.reason, 'Failed to load blocked domains'));
+      }
     } finally {
       setLoading(false);
     }
@@ -39,6 +73,80 @@ export const SettingsModerationPanel: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const retryMutes = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    setMutesRetrying(true);
+    setMutesError(null);
+    try {
+      const res = await client.getMutes({ limit: 40 });
+      setMutes(res.items);
+      setMutesNext(res.nextMaxId);
+    } catch (err) {
+      setMutesError(extractErrorMessage(err, 'Failed to load muted accounts'));
+    } finally {
+      setMutesRetrying(false);
+    }
+  }, [client]);
+
+  const retryBlocks = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    setBlocksRetrying(true);
+    setBlocksError(null);
+    try {
+      const res = await client.getBlocks({ limit: 40 });
+      setBlocks(res.items);
+      setBlocksNext(res.nextMaxId);
+    } catch (err) {
+      setBlocksError(extractErrorMessage(err, 'Failed to load blocked accounts'));
+    } finally {
+      setBlocksRetrying(false);
+    }
+  }, [client]);
+
+  const retryDomains = useCallback(async () => {
+    if (!client?.isAuthenticated) return;
+    setDomainsRetrying(true);
+    setDomainsError(null);
+    try {
+      const res = await client.getDomainBlocks({ limit: 100 });
+      setDomains(res.items);
+    } catch (err) {
+      setDomainsError(extractErrorMessage(err, 'Failed to load blocked domains'));
+    } finally {
+      setDomainsRetrying(false);
+    }
+  }, [client]);
+
+  const handleLoadMoreMutes = useCallback(async () => {
+    if (!client?.isAuthenticated || !mutesNext || mutesMoreLoading) return;
+    setMutesMoreLoading(true);
+    setMutesMoreError(null);
+    try {
+      const more = await client.getMutes({ max_id: mutesNext, limit: 40 });
+      setMutes((prev) => [...prev, ...more.items]);
+      setMutesNext(more.nextMaxId);
+    } catch (err) {
+      setMutesMoreError(extractErrorMessage(err, 'Failed to load more muted accounts'));
+    } finally {
+      setMutesMoreLoading(false);
+    }
+  }, [client, mutesNext, mutesMoreLoading]);
+
+  const handleLoadMoreBlocks = useCallback(async () => {
+    if (!client?.isAuthenticated || !blocksNext || blocksMoreLoading) return;
+    setBlocksMoreLoading(true);
+    setBlocksMoreError(null);
+    try {
+      const more = await client.getBlocks({ max_id: blocksNext, limit: 40 });
+      setBlocks((prev) => [...prev, ...more.items]);
+      setBlocksNext(more.nextMaxId);
+    } catch (err) {
+      setBlocksMoreError(extractErrorMessage(err, 'Failed to load more blocked accounts'));
+    } finally {
+      setBlocksMoreLoading(false);
+    }
+  }, [client, blocksNext, blocksMoreLoading]);
 
   if (!client?.isAuthenticated) return null;
 
@@ -106,7 +214,16 @@ export const SettingsModerationPanel: React.FC = () => {
           <span>Muted Accounts ({mutes.length})</span>
           <VolumeX size={14} aria-hidden="true" />
         </h2>
-        {mutes.length === 0 ? (
+        {mutesRetrying ? (
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading muted accounts…</div>
+        ) : mutesError ? (
+          <ViewErrorState
+            variant="banner"
+            compact
+            message={mutesError}
+            onRetry={() => void retryMutes()}
+          />
+        ) : mutes.length === 0 ? (
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No muted accounts.</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -133,17 +250,22 @@ export const SettingsModerationPanel: React.FC = () => {
                 </button>
               </div>
             ))}
+            {mutesMoreError && (
+              <ViewErrorState
+                variant="banner"
+                compact
+                message={mutesMoreError}
+                onRetry={() => void handleLoadMoreMutes()}
+              />
+            )}
             {mutesNext && (
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={async () => {
-                  const more = await client.getMutes({ max_id: mutesNext, limit: 40 });
-                  setMutes((prev) => [...prev, ...more.items]);
-                  setMutesNext(more.nextMaxId);
-                }}
+                disabled={mutesMoreLoading}
+                onClick={() => void handleLoadMoreMutes()}
               >
-                Load more muted accounts
+                {mutesMoreLoading ? 'Loading more muted accounts…' : 'Load more muted accounts'}
               </button>
             )}
           </div>
@@ -156,7 +278,16 @@ export const SettingsModerationPanel: React.FC = () => {
           <span>Blocked Accounts ({blocks.length})</span>
           <ShieldBan size={14} aria-hidden="true" />
         </h2>
-        {blocks.length === 0 ? (
+        {blocksRetrying ? (
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading blocked accounts…</div>
+        ) : blocksError ? (
+          <ViewErrorState
+            variant="banner"
+            compact
+            message={blocksError}
+            onRetry={() => void retryBlocks()}
+          />
+        ) : blocks.length === 0 ? (
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No blocked accounts.</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -180,17 +311,22 @@ export const SettingsModerationPanel: React.FC = () => {
                 </button>
               </div>
             ))}
+            {blocksMoreError && (
+              <ViewErrorState
+                variant="banner"
+                compact
+                message={blocksMoreError}
+                onRetry={() => void handleLoadMoreBlocks()}
+              />
+            )}
             {blocksNext && (
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={async () => {
-                  const more = await client.getBlocks({ max_id: blocksNext, limit: 40 });
-                  setBlocks((prev) => [...prev, ...more.items]);
-                  setBlocksNext(more.nextMaxId);
-                }}
+                disabled={blocksMoreLoading}
+                onClick={() => void handleLoadMoreBlocks()}
               >
-                Load more blocked accounts
+                {blocksMoreLoading ? 'Loading more blocked accounts…' : 'Load more blocked accounts'}
               </button>
             )}
           </div>
@@ -216,7 +352,16 @@ export const SettingsModerationPanel: React.FC = () => {
             Block domain
           </button>
         </form>
-        {domains.length === 0 ? (
+        {domainsRetrying ? (
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading blocked domains…</div>
+        ) : domainsError ? (
+          <ViewErrorState
+            variant="banner"
+            compact
+            message={domainsError}
+            onRetry={() => void retryDomains()}
+          />
+        ) : domains.length === 0 ? (
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No blocked domains.</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
