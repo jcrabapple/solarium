@@ -1125,7 +1125,7 @@ export class RestMastodonClient implements IMastodonClient {
   }
 
   async deleteStatus(id: string, opts?: { deleteMedia?: boolean }): Promise<Status> {
-    const query = opts?.deleteMedia === false ? buildQuery({ delete_media: false }) : '';
+    const query = buildQuery({ delete_media: opts?.deleteMedia !== false });
     return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}${query}`, {
       method: 'DELETE',
     });

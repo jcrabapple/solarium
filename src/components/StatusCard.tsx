@@ -355,28 +355,62 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       }
 
       try {
-        const deleted = await client.deleteStatus(localStatus.id, { deleteMedia: false });
-        const sourceStatus = deleted ?? localStatus;
+        // Capture every metadata field from localStatus before DELETE so a malformed or
+        // partial delete response can never discard the user's redraft context.
+        const canPreserveMedia = capabilities.mediaRedraft;
+        const replyToId = localStatus.in_reply_to_id ?? null;
+        const quoteRef = localStatus.quote ?? null;
+        let quoteStatus: Status | null = quoteRef?.quoted_status ?? null;
+        const quoteStatusId = quoteStatus?.id ?? quoteRef?.quoted_status_id ?? null;
+        const quoteApproval = localStatus.quote_approval ?? null;
+        let quotePolicy: QuoteApprovalPolicy | undefined;
+        if (quoteApproval) {
+          const auto = quoteApproval.automatic;
+          if (auto.includes('public')) quotePolicy = 'public';
+          else if (auto.includes('followers')) quotePolicy = 'followers';
+          else quotePolicy = 'nobody';
+        }
+        const pollData = localStatus.poll ?? null;
+        const initialPoll = pollData
+          ? {
+              options: pollData.options.map((o) => o.title),
+              multiple: pollData.multiple,
+              expiresIn: derivePollExpiresIn(
+                pollData.expires_at,
+                localStatus.created_at,
+                capabilities.minPollExpiration,
+                capabilities.maxPollExpiration,
+              ),
+            }
+          : null;
+        const initialLanguage = localStatus.language || undefined;
+        const initialSensitive = Boolean(localStatus.sensitive);
+        const initialVisibility = localStatus.visibility;
 
+        const deleted = canPreserveMedia
+          ? await client.deleteStatus(localStatus.id, { deleteMedia: false })
+          : await client.deleteStatus(localStatus.id);
         const returnedAttachments = Array.isArray(deleted?.media_attachments)
           ? deleted.media_attachments
           : [];
-        const preservedMedia: DraftMediaItem[] = returnedAttachments.map((m) => ({
-          id: m.id,
-          type: m.type,
-          previewUrl: m.preview_url || m.url || null,
-          description: m.description ?? '',
-          focus: m.meta?.focus ?? null,
-        }));
+        const preservedMedia: DraftMediaItem[] = canPreserveMedia
+          ? returnedAttachments.map((m) => ({
+              id: m.id,
+              type: m.type,
+              previewUrl: m.preview_url || m.url || null,
+              description: m.description ?? '',
+              focus: m.meta?.focus ?? null,
+              uploadedAt: Date.now(),
+            }))
+          : [];
 
         const redraftNotice =
-          hadMedia && preservedMedia.length === 0
+          hadMedia && (!canPreserveMedia || preservedMedia.length === 0)
             ? 'This server did not preserve the original media attachments when deleting the post — re-attach them before publishing.'
             : hadMedia && preservedMedia.length < localStatus.media_attachments.length
               ? 'Some original media attachments could not be preserved by the server — check or re-attach missing media before publishing.'
               : null;
 
-        const replyToId = sourceStatus.in_reply_to_id ?? localStatus.in_reply_to_id;
         let replyToStatus: Status | null = null;
         if (replyToId) {
           try {
@@ -386,9 +420,6 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
           }
         }
 
-        const quoteRef = sourceStatus.quote ?? localStatus.quote;
-        let quoteStatus: Status | null = quoteRef?.quoted_status ?? null;
-        const quoteStatusId = quoteStatus?.id ?? quoteRef?.quoted_status_id ?? null;
         if (!quoteStatus && quoteStatusId) {
           try {
             quoteStatus = await client.getStatus(quoteStatusId);
@@ -396,32 +427,6 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
             quoteStatus = null;
           }
         }
-
-        const quoteApproval = sourceStatus.quote_approval ?? localStatus.quote_approval;
-        let quotePolicy: QuoteApprovalPolicy | undefined;
-        if (quoteApproval) {
-          const auto = quoteApproval.automatic;
-          if (auto.includes('public')) quotePolicy = 'public';
-          else if (auto.includes('followers')) quotePolicy = 'followers';
-          else quotePolicy = 'nobody';
-        }
-
-        const pollData = sourceStatus.poll ?? localStatus.poll;
-        const initialPoll = pollData
-          ? {
-              options: pollData.options.map((o) => o.title),
-              multiple: pollData.multiple,
-              expiresIn: derivePollExpiresIn(
-                pollData.expires_at,
-                sourceStatus.created_at ?? localStatus.created_at,
-                capabilities.minPollExpiration,
-                capabilities.maxPollExpiration,
-              ),
-            }
-          : null;
-
-        const initialLanguage = (sourceStatus.language ?? localStatus.language) || undefined;
-        const initialSensitive = Boolean(sourceStatus.sensitive ?? localStatus.sensitive);
 
         onStatusDelete?.(localStatus.id);
         bumpTimeline();
@@ -433,7 +438,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
           initialText: draftText,
           initialSpoiler: draftSpoiler,
           initialShowCW: Boolean(draftSpoiler),
-          initialVisibility: sourceStatus.visibility ?? localStatus.visibility,
+          initialVisibility,
           initialLanguage,
           initialSensitive,
           initialMedia: preservedMedia.length > 0 ? preservedMedia : undefined,
@@ -460,7 +465,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       });
       if (!confirmed) return;
       try {
-        await client.deleteStatus(localStatus.id);
+        await client.deleteStatus(localStatus.id, { deleteMedia: true });
         onStatusDelete?.(localStatus.id);
         bumpTimeline();
         announce('Post deleted');

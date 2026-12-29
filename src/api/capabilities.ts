@@ -39,6 +39,7 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     notificationRequests: apiVersion >= 2,
     quoteDisplay: apiVersion >= 4,
     quoteAuthoring: apiVersion >= 7,
+    mediaRedraft: apiVersion >= 4,
     collections: apiVersion >= 10,
     oauthPromptCreate: apiVersion >= 12,
     accountState: apiVersion >= 12,

@@ -315,6 +315,8 @@ export const ComposerModal: React.FC = () => {
   const [restoredReplyTo, setRestoredReplyTo] = useState<DraftTargetMeta | null>(null);
   const [restoredQuoteStatus, setRestoredQuoteStatus] = useState<DraftTargetMeta | null>(null);
   const [restoredDirectTo, setRestoredDirectTo] = useState<DraftDirectMeta | null>(null);
+  const [restoredReplyToId, setRestoredReplyToId] = useState<string | null>(null);
+  const [restoredQuoteStatusId, setRestoredQuoteStatusId] = useState<string | null>(null);
   const [quoteConsumed, setQuoteConsumed] = useState(false);
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
@@ -451,6 +453,19 @@ export const ComposerModal: React.FC = () => {
         replyTo: replyOverride !== undefined ? replyOverride : effectiveReplyMeta,
         quoteStatus: quoteOverride !== undefined ? quoteOverride : effectiveQuoteMeta,
         directTo: effectiveDirectMeta,
+        initialReplyToId:
+          (replyOverride !== undefined
+            ? replyOverride?.id ?? null
+            : restoredReplyToId ?? effectiveReplyMeta?.id ?? null) ??
+          composer.initialReplyToId ??
+          null,
+        initialQuoteStatusId: quoteConsumed
+          ? null
+          : (quoteOverride !== undefined
+              ? quoteOverride?.id ?? null
+              : restoredQuoteStatusId ?? effectiveQuoteMeta?.id ?? null) ??
+            composer.initialQuoteStatusId ??
+            null,
         createdAt: draftCreatedAtRef.current,
         updatedAt: now,
       };
@@ -466,6 +481,11 @@ export const ComposerModal: React.FC = () => {
       effectiveReplyMeta,
       effectiveQuoteMeta,
       effectiveDirectMeta,
+      restoredReplyToId,
+      restoredQuoteStatusId,
+      quoteConsumed,
+      composer.initialReplyToId,
+      composer.initialQuoteStatusId,
     ],
   );
 
@@ -644,6 +664,8 @@ export const ComposerModal: React.FC = () => {
       setRestoredReplyTo(null);
       setRestoredQuoteStatus(null);
       setRestoredDirectTo(null);
+      setRestoredReplyToId(null);
+      setRestoredQuoteStatusId(null);
 
       const target = composer.editStatus;
       const fallbackText = htmlToPlainText(target.content);
@@ -706,6 +728,8 @@ export const ComposerModal: React.FC = () => {
       setRestoredReplyTo(restored.replyTo);
       setRestoredQuoteStatus(restored.quoteStatus);
       setRestoredDirectTo(restored.directTo);
+      setRestoredReplyToId(restored.initialReplyToId ?? null);
+      setRestoredQuoteStatusId(restored.initialQuoteStatusId ?? null);
 
       const restoredSegments: ThreadSegment[] =
         Array.isArray(restored.threadItems) && restored.threadItems.length > 0
@@ -763,6 +787,8 @@ export const ComposerModal: React.FC = () => {
       setRestoredReplyTo(null);
       setRestoredQuoteStatus(null);
       setRestoredDirectTo(null);
+      setRestoredReplyToId(null);
+      setRestoredQuoteStatusId(null);
 
       let mentionPrefix = '';
       if (composer.replyTo) {
@@ -860,6 +886,8 @@ export const ComposerModal: React.FC = () => {
           replyTo: composer.replyTo ? toDraftTargetMeta(composer.replyTo) : null,
           quoteStatus: composer.quoteStatus ? toDraftTargetMeta(composer.quoteStatus) : null,
           directTo: composer.directTo ? toDraftDirectMeta(composer.directTo) : null,
+          initialReplyToId: composer.replyTo?.id ?? composer.initialReplyToId ?? null,
+          initialQuoteStatusId: composer.quoteStatus?.id ?? composer.initialQuoteStatusId ?? null,
           createdAt: now,
           updatedAt: now,
         });
@@ -1289,10 +1317,11 @@ export const ComposerModal: React.FC = () => {
       return;
     }
 
-    const effectiveReplyToId = effectiveReplyMeta?.id ?? composer.initialReplyToId ?? undefined;
+    const effectiveReplyToId =
+      effectiveReplyMeta?.id ?? restoredReplyToId ?? composer.initialReplyToId ?? undefined;
     const effectiveQuoteStatusId = quoteConsumed
       ? undefined
-      : (effectiveQuoteMeta?.id ?? composer.initialQuoteStatusId ?? undefined);
+      : (effectiveQuoteMeta?.id ?? restoredQuoteStatusId ?? composer.initialQuoteStatusId ?? undefined);
 
     if (scheduleOpen) {
       if (segments.length > 1) {

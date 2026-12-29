@@ -9,6 +9,7 @@ import { StatusCard } from '../components/StatusCard';
 import { ComposerModal } from '../components/ComposerModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { clampPollDuration, derivePollExpiresIn } from '../utils/poll';
+import { listDrafts } from '../utils/drafts';
 
 function makeAccount(id: string, acct: string, displayName = acct): Account {
   return {
@@ -139,7 +140,7 @@ describe('RestMastodonClient.deleteStatus', () => {
     expect(result.media_attachments[0].id).toBe('m-1');
   });
 
-  it('omits delete_media query parameter on standard permanent delete', async () => {
+  it('sends delete_media=true on standard permanent delete', async () => {
     const me = makeAccount('me', 'alex@example.social', 'Alex');
     const deletedPayload = makeStatus('st-99', me);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -153,7 +154,7 @@ describe('RestMastodonClient.deleteStatus', () => {
     await client.deleteStatus('st-99');
 
     const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe('https://example.social/api/v1/statuses/st-99');
+    expect(String(url)).toBe('https://example.social/api/v1/statuses/st-99?delete_media=true');
     expect(init?.method).toBe('DELETE');
   });
 });
@@ -305,11 +306,15 @@ describe('StatusCard redraft handoff and ComposerModal initialization', () => {
     const textarea = within(dialog).getByPlaceholderText(/What’s on your mind/i) as HTMLTextAreaElement;
     expect(textarea.value).toBe('@elena@typo.social Totally agree — two shots with alt text preserved.');
 
-    const cwInput = within(dialog).getByLabelText(/Content warning/i) as HTMLInputElement;
+    const cwInput = (await within(dialog).findByLabelText(/Content warning/i)) as HTMLInputElement;
     expect(cwInput.value).toBe('Photography notes');
 
-    const alt1 = within(dialog).getByLabelText(/Alt description for attachment 1/i) as HTMLInputElement;
-    const alt2 = within(dialog).getByLabelText(/Alt description for attachment 2/i) as HTMLInputElement;
+    const alt1 = (await within(dialog).findByLabelText(
+      /Alt description for attachment 1/i,
+    )) as HTMLInputElement;
+    const alt2 = (await within(dialog).findByLabelText(
+      /Alt description for attachment 2/i,
+    )) as HTMLInputElement;
     expect(alt1.value).toBe('Warm misty mountain ridge scene at dawn');
     expect(alt2.value).toBe('Second warm misty mountain ridge scene looking across the valley');
 
@@ -364,7 +369,11 @@ describe('StatusCard redraft handoff and ComposerModal initialization', () => {
       text: 'Which duration should we pick?',
       spoiler_text: '',
     });
-    vi.spyOn(DemoMastodonClient.prototype, 'deleteStatus').mockResolvedValue(structuredClone(pollPost));
+    // Malformed delete response missing poll/reply/language metadata; redraft must rely on localStatus.
+    vi.spyOn(DemoMastodonClient.prototype, 'deleteStatus').mockResolvedValue({
+      id: pollPost.id,
+      media_attachments: [],
+    } as unknown as Status);
     vi.spyOn(DemoMastodonClient.prototype, 'getStatus').mockRejectedValue(new Error('Parent deleted'));
     const createSpy = vi
       .spyOn(DemoMastodonClient.prototype, 'createStatus')
@@ -380,9 +389,9 @@ describe('StatusCard redraft handoff and ComposerModal initialization', () => {
     const dialog = await screen.findByRole('dialog', { name: /New Post/i });
     expect(within(dialog).getByText(/Replying in thread/i)).toBeInTheDocument();
 
-    const durationSelect = within(dialog).getByLabelText(/Poll duration/i) as HTMLSelectElement;
+    const durationSelect = (await within(dialog).findByLabelText(/Poll duration/i)) as HTMLSelectElement;
     expect(durationSelect.value).toBe('259200');
-    const multipleCheckbox = within(dialog).getByLabelText(/Multiple choice/i) as HTMLInputElement;
+    const multipleCheckbox = (await within(dialog).findByLabelText(/Multiple choice/i)) as HTMLInputElement;
     expect(multipleCheckbox.checked).toBe(true);
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^Publish$/i }));
@@ -467,7 +476,68 @@ describe('StatusCard redraft handoff and ComposerModal initialization', () => {
     expect(textarea.value).toBe('Keep my text safe');
   });
 
-  it('keeps standard permanent delete unchanged without deleteMedia: false', async () => {
+  it('falls back to plain delete without media preservation when the server lacks mediaRedraft support', async () => {
+    const demo = new DemoMastodonClient();
+    const instance = await demo.getInstance();
+    vi.spyOn(DemoMastodonClient.prototype, 'getInstance').mockResolvedValue({
+      ...instance,
+      version: '4.3.2',
+      api_versions: { mastodon: 2 },
+    });
+
+    const me = makeAccount('me', 'alex@solarium.demo', 'Alex Rivera');
+    const media = makeMedia('m-legacy-1', { description: 'Legacy photo' });
+    const postWithMedia = makeStatus('own-legacy-1', me, {
+      content: '<p>Photo post on older server</p>',
+      media_attachments: [media],
+    });
+    const deleteSpy = vi
+      .spyOn(DemoMastodonClient.prototype, 'deleteStatus')
+      .mockResolvedValue(structuredClone(postWithMedia));
+
+    await renderRedraftHarness(postWithMedia);
+
+    fireEvent.click(screen.getByRole('button', { name: /More post actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Delete & redraft/i }));
+    const confirmDialog = await screen.findByRole('alertdialog', { name: /Delete and redraft post\?/i });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: /Delete & redraft/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(postWithMedia.id);
+    });
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
+    expect(
+      within(dialog).getByText(/did not preserve the original media attachments/i),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Alt description for attachment 1/i)).not.toBeInTheDocument();
+  });
+
+  it('persists fallback initialReplyToId and initialQuoteStatusId in saved draft records', async () => {
+    const me = makeAccount('me', 'alex@solarium.demo', 'Alex Rivera');
+    const post = makeStatus('own-draft-1', me);
+    const { getApp } = await renderRedraftHarness(post);
+
+    act(() => {
+      getApp().openComposer({
+        initialText: 'Fallback draft without fetched targets',
+        initialReplyToId: 'raw-parent-77',
+        initialQuoteStatusId: 'raw-quote-88',
+      });
+    });
+    await screen.findByRole('dialog', { name: /New Post/i });
+
+    await waitFor(
+      async () => {
+        const drafts = await listDrafts(getApp().activeSession!.id);
+        const saved = drafts.find((d) => d.text === 'Fallback draft without fetched targets');
+        expect(saved?.initialReplyToId).toBe('raw-parent-77');
+        expect(saved?.initialQuoteStatusId).toBe('raw-quote-88');
+      },
+      { timeout: 2000 },
+    );
+  });
+
+  it('keeps standard permanent delete explicit with deleteMedia: true', async () => {
     const me = makeAccount('me', 'alex@solarium.demo', 'Alex Rivera');
     const ownPost = makeStatus('own-del-1', me, {
       media_attachments: [makeMedia('m-del-1')],
@@ -486,6 +556,6 @@ describe('StatusCard redraft handoff and ComposerModal initialization', () => {
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledTimes(1);
     });
-    expect(deleteSpy).toHaveBeenCalledWith(ownPost.id);
+    expect(deleteSpy).toHaveBeenCalledWith(ownPost.id, { deleteMedia: true });
   });
 });
