@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, Status } from '../api/types';
 import {
+  MAX_SINGLE_CHUNK,
+  addStatusesToLoadedIndex,
   buildLoadedStatusIndex,
   buildTimelineEntries,
   buildTimelineEntriesFromPages,
+  buildTimelinePageChunks,
+  createMutableLoadedStatusIndex,
+  filterStatusPages,
   filterVisibleQueuedStatuses,
   getStatusFilterWarning,
   isStatusInLoadedIndex,
+  mapStatusPages,
+  prependStatusesToPages,
+  removeStatusIdFromLoadedIndex,
+  snapshotLoadedStatusIndex,
 } from '../utils/timeline';
 
 const dummyAccount: Account = {
@@ -352,3 +361,136 @@ describe('Set-indexed stream queue deduplication helpers', () => {
     expect(onlyMedia.map((s) => s.id)).toEqual(['q-newest-media']);
   });
 });
+
+describe('Incremental page caching, chunk splitting, and mutable LoadedStatusIndex', () => {
+  const defaultOpts = {
+    groupBoosts: true,
+    hideBoosts: false,
+    hideReplies: false,
+    onlyMedia: false,
+  };
+
+  it('preserves BoostsCarousel items array references on page append and single-page updates', () => {
+    const makeBoostPage = (pageNum: number): Status[] => [
+      makeStatus(`p${pageNum}-post-1`),
+      makeStatus(`p${pageNum}-post-2`),
+      makeStatus(`p${pageNum}-post-3`),
+      makeStatus(`p${pageNum}-b1`, { reblog: makeStatus(`p${pageNum}-orig-1`) }),
+      makeStatus(`p${pageNum}-b2`, { reblog: makeStatus(`p${pageNum}-orig-2`) }),
+      makeStatus(`p${pageNum}-b3`, { reblog: makeStatus(`p${pageNum}-orig-3`) }),
+    ];
+
+    const page1 = makeBoostPage(1);
+    const page2 = makeBoostPage(2);
+    const page3 = makeBoostPage(3);
+
+    const beforeChunks = buildTimelinePageChunks([page1, page2], defaultOpts);
+    const beforeCarousel1 = beforeChunks[0].entries.find((e) => e.type === 'boosts-carousel');
+    const beforeCarousel2 = beforeChunks[1].entries.find((e) => e.type === 'boosts-carousel');
+    expect(beforeCarousel1?.type).toBe('boosts-carousel');
+    expect(beforeCarousel2?.type).toBe('boosts-carousel');
+
+    // Appending page 3 keeps exact same entries & items references for pages 1 and 2
+    const afterAppend = buildTimelinePageChunks([page1, page2, page3], defaultOpts);
+    expect(afterAppend[0].entries).toBe(beforeChunks[0].entries);
+    expect(afterAppend[1].entries).toBe(beforeChunks[1].entries);
+    const afterCarousel1 = afterAppend[0].entries.find((e) => e.type === 'boosts-carousel');
+    const afterCarousel2 = afterAppend[1].entries.find((e) => e.type === 'boosts-carousel');
+    if (beforeCarousel1?.type === 'boosts-carousel' && afterCarousel1?.type === 'boosts-carousel') {
+      expect(afterCarousel1.items).toBe(beforeCarousel1.items);
+    }
+    if (beforeCarousel2?.type === 'boosts-carousel' && afterCarousel2?.type === 'boosts-carousel') {
+      expect(afterCarousel2.items).toBe(beforeCarousel2.items);
+    }
+
+    // Updating a single status in page 2 preserves page 1 and page 3 references
+    const updatedPages = mapStatusPages([page1, page2, page3], (s) =>
+      s.id === 'p2-post-1' ? { ...s, favourites_count: 1 } : s,
+    );
+    expect(updatedPages[0]).toBe(page1);
+    expect(updatedPages[1]).not.toBe(page2);
+    expect(updatedPages[2]).toBe(page3);
+
+    const afterSingleUpdate = buildTimelinePageChunks(updatedPages, defaultOpts);
+    expect(afterSingleUpdate[0].entries).toBe(afterAppend[0].entries);
+    expect(afterSingleUpdate[2].entries).toBe(afterAppend[2].entries);
+  });
+
+  it('invalidates downstream page cache when an earlier page deletes a duplicate boost target', () => {
+    const sharedOrig = makeStatus('shared-orig');
+    const page1 = [
+      makeStatus('p1-b1', { reblog: sharedOrig }),
+      makeStatus('p1-b2', { reblog: makeStatus('p1-orig-2') }),
+      makeStatus('p1-b3', { reblog: makeStatus('p1-orig-3') }),
+    ];
+    const page2 = [
+      makeStatus('p2-b1', { reblog: sharedOrig }),
+      makeStatus('p2-b2', { reblog: makeStatus('p2-orig-2') }),
+      makeStatus('p2-b3', { reblog: makeStatus('p2-orig-3') }),
+    ];
+
+    const initial = buildTimelineEntriesFromPages([page1, page2], defaultOpts);
+    const initialCarousels = initial.filter((e) => e.type === 'boosts-carousel');
+    expect(initialCarousels).toHaveLength(2);
+    if (initialCarousels[1].type === 'boosts-carousel') {
+      expect(initialCarousels[1].items.map((s) => s.reblog?.id)).toEqual(['p2-orig-2', 'p2-orig-3']);
+    }
+
+    // Delete p1-b1 from page 1 -> shared-orig should now appear in page 2's carousel
+    const { pages: afterDelete } = filterStatusPages([page1, page2], (s) => s.id !== 'p1-b1');
+    expect(afterDelete[1]).toBe(page2); // page 2 array ref unchanged
+    const rebuilt = buildTimelineEntriesFromPages(afterDelete, defaultOpts);
+    const rebuiltCarousels = rebuilt.filter((e) => e.type === 'boosts-carousel');
+    expect(rebuiltCarousels).toHaveLength(2);
+    if (rebuiltCarousels[1].type === 'boosts-carousel') {
+      expect(rebuiltCarousels[1].items.map((s) => s.reblog?.id)).toEqual([
+        'shared-orig',
+        'p2-orig-2',
+        'p2-orig-3',
+      ]);
+    }
+  });
+
+  it('splits pages[0] when prepended statuses exceed MAX_SINGLE_CHUNK (35)', () => {
+    let pages: Status[][] = [Array.from({ length: 30 }, (_, i) => makeStatus(`init-${i}`))];
+    for (let i = 0; i < 10; i += 1) {
+      pages = prependStatusesToPages(pages, [makeStatus(`stream-${i}`)], MAX_SINGLE_CHUNK);
+    }
+    expect(pages.length).toBe(2);
+    expect(pages[0].length).toBe(5);
+    expect(pages[1].length).toBe(MAX_SINGLE_CHUNK);
+    expect(pages.every((p) => p.length <= MAX_SINGLE_CHUNK)).toBe(true);
+  });
+
+  it('maintains MutableLoadedStatusIndex incrementally across add and delete including boost wrappers', () => {
+    const orig = makeStatus('orig-1');
+    const boost = makeStatus('boost-1', { reblog: orig });
+    const post = makeStatus('post-2');
+    const index = createMutableLoadedStatusIndex([post]);
+
+    expect(addStatusesToLoadedIndex(index, [boost])).toBe(true);
+    expect(isStatusInLoadedIndex(makeStatus('boost-dup', { reblog: orig }), index)).toBe(true);
+
+    // Deleting the target ID removes both the target and its wrapper boost
+    expect(removeStatusIdFromLoadedIndex(index, 'orig-1')).toBe(true);
+    expect(index.statusIds.has('boost-1')).toBe(false);
+    expect(index.reblogTargetIds.has('orig-1')).toBe(false);
+    expect(isStatusInLoadedIndex(makeStatus('boost-dup', { reblog: orig }), index)).toBe(false);
+    expect(index.statusIds.has('post-2')).toBe(true);
+  });
+
+  it('snapshots LoadedStatusIndex sets as independent copies', () => {
+    const index = createMutableLoadedStatusIndex([makeStatus('post-1')]);
+    const snapshot = snapshotLoadedStatusIndex(index);
+
+    expect(snapshot.statusIds).not.toBe(index.statusIds);
+    expect(snapshot.reblogTargetIds).not.toBe(index.reblogTargetIds);
+    expect(Array.from(snapshot.statusIds)).toEqual(['post-1']);
+
+    index.statusIds.add('post-2');
+    index.reblogTargetIds.add('reblog-2');
+    expect(snapshot.statusIds.has('post-2')).toBe(false);
+    expect(snapshot.reblogTargetIds.has('reblog-2')).toBe(false);
+  });
+});
+

@@ -4,11 +4,23 @@ import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import {
-  buildLoadedStatusIndex,
-  buildTimelineEntriesFromPages,
+  MAX_SINGLE_CHUNK,
+  addStatusesToLoadedIndex,
+  buildTimelinePageChunks,
+  createMutableLoadedStatusIndex,
+  createMutableLoadedStatusIndexFromPages,
+  filterStatusPages,
   filterVisibleQueuedStatuses,
   isStatusInLoadedIndex,
+  mapStatusPages,
   matchesTimelineFilters,
+  prependStatusesToPages,
+  removeStatusIdFromLoadedIndex,
+  removeStatusesFromLoadedIndex,
+  snapshotLoadedStatusIndex,
+  type LoadedStatusIndex,
+  type MutableLoadedStatusIndex,
+  type TimelineEntry,
 } from '../utils/timeline';
 import { buildTimelineCacheKey } from '../utils/timelineCache';
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
@@ -17,8 +29,67 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar } from './ActiveFilterBar';
+import { WindowedChunk } from './WindowedChunk';
 
 export const MAX_QUEUED_NEW_STATUSES = 250;
+
+interface TimelinePageSectionProps {
+  entries: TimelineEntry[];
+  selectedStatusId: string | null;
+  inspectedStatusId: string | null;
+  registerCardRef: (statusId: string, el: HTMLElement | null) => void;
+  onSelect: () => void;
+  onStatusChange: (updated: Status) => void;
+  onStatusDelete: (deletedId: string) => void;
+  onAccountHidden: (accountId: string) => void;
+}
+
+const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
+  ({
+    entries,
+    selectedStatusId,
+    inspectedStatusId,
+    registerCardRef,
+    onSelect,
+    onStatusChange,
+    onStatusDelete,
+    onAccountHidden,
+  }) => (
+    <>
+      {entries.map((entry) => {
+        if (entry.type === 'boosts-carousel') {
+          return (
+            <BoostsCarousel
+              key={entry.key}
+              items={entry.items}
+              onStatusChange={onStatusChange}
+            />
+          );
+        }
+        const actualId = (entry.status.reblog ?? entry.status).id;
+        const isHighlighted =
+          entry.status.id === selectedStatusId ||
+          (inspectedStatusId !== null && inspectedStatusId === actualId);
+        return (
+          <div
+            key={entry.key}
+            ref={(el) => registerCardRef(entry.status.id, el)}
+          >
+            <StatusCard
+              status={entry.status}
+              selected={isHighlighted}
+              onSelect={onSelect}
+              onStatusChange={onStatusChange}
+              onStatusDelete={onStatusDelete}
+              onAccountHidden={onAccountHidden}
+            />
+          </div>
+        );
+      })}
+    </>
+  ),
+);
+TimelinePageSection.displayName = 'TimelinePageSection';
 
 interface TimelineViewProps {
   kind: 'home' | 'local' | 'federated' | 'bookmarks' | 'favourites' | 'list' | 'tag';
@@ -91,6 +162,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const initialCacheEntry = initialCacheEntryRef.current;
 
   const [pages, setPages] = useState<Status[][]>(() => initialCacheEntry?.pages ?? []);
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const [nextMaxId, setNextMaxId] = useState<string | null>(() => initialCacheEntry?.nextMaxId ?? null);
   const [queuedNew, setQueuedNew] = useState<Status[]>(() => initialCacheEntry?.queuedNew ?? []);
   const [loading, setLoading] = useState(() => !initialCacheEntry);
@@ -113,14 +186,24 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   activeTagRef.current = tag;
   const pendingShortcutActionsRef = useRef<Set<string>>(new Set());
 
-  const statuses = useMemo(() => pages.flat(), [pages]);
-  const loadedIndex = useMemo(() => buildLoadedStatusIndex(statuses), [statuses]);
-  const loadedIndexRef = useRef(loadedIndex);
-  loadedIndexRef.current = loadedIndex;
+  const loadedIndexRef = useRef<MutableLoadedStatusIndex>(
+    createMutableLoadedStatusIndexFromPages(initialCacheEntry?.pages ?? []),
+  );
+  const [loadedIndex, setLoadedIndex] = useState<LoadedStatusIndex>(() =>
+    snapshotLoadedStatusIndex(loadedIndexRef.current),
+  );
+  const syncLoadedIndexSnapshot = useCallback(() => {
+    setLoadedIndex(snapshotLoadedStatusIndex(loadedIndexRef.current));
+  }, []);
   const queuedIdsRef = useRef<Set<string>>(
     new Set(initialCacheEntry?.queuedNew.map((s) => s.id) ?? []),
   );
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const pendingScrollIdRef = useRef<string | null>(null);
+  const registerCardRef = useCallback((statusId: string, el: HTMLElement | null) => {
+    if (el) cardRefs.current.set(statusId, el);
+    else cardRefs.current.delete(statusId);
+  }, []);
   const filterOptsRef = useRef({
     hideBoosts: effectiveHideBoosts,
     hideReplies: effectiveHideReplies,
@@ -156,16 +239,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         if (controller.signal.aborted || requestSeqRef.current !== reqId) return;
         hasLoadedRef.current = true;
         setNextMaxId(page.nextMaxId);
-        setPages((prev) => {
-          if (!maxId) return page.items.length > 0 ? [page.items] : [];
-          const seen = new Set(prev.flat().map((s) => s.id));
-          const fresh = page.items.filter((s) => !seen.has(s.id));
-          return fresh.length > 0 ? [...prev, fresh] : prev;
-        });
         if (!maxId) {
+          loadedIndexRef.current = createMutableLoadedStatusIndex(page.items);
+          syncLoadedIndexSnapshot();
+          setPages(page.items.length > 0 ? [page.items] : []);
           queuedIdsRef.current.clear();
           setQueuedNew([]);
           setKbdSelectedId(null);
+        } else {
+          const fresh = page.items.filter((s) => !loadedIndexRef.current.statusIds.has(s.id));
+          if (fresh.length > 0) {
+            addStatusesToLoadedIndex(loadedIndexRef.current, fresh);
+            syncLoadedIndexSnapshot();
+            setPages((prev) => [...prev, fresh]);
+          }
         }
         lastFailedMaxIdRef.current = undefined;
       } catch (err) {
@@ -223,6 +310,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       if (cached) {
         hasLoadedRef.current = true;
         hydratedCacheRef.current = { key: cacheKey, version: timelineVersion };
+        loadedIndexRef.current = createMutableLoadedStatusIndexFromPages(cached.pages);
+        syncLoadedIndexSnapshot();
         setPages(cached.pages);
         setNextMaxId(cached.nextMaxId);
         queuedIdsRef.current = new Set(cached.queuedNew.map((s) => s.id));
@@ -242,6 +331,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     hydratedCacheRef.current = null;
     if (identityChanged) {
       hasLoadedRef.current = false;
+      loadedIndexRef.current = createMutableLoadedStatusIndex();
+      syncLoadedIndexSnapshot();
       setPages([]);
       setNextMaxId(null);
       queuedIdsRef.current.clear();
@@ -328,14 +419,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const replaceStatusInPages = useCallback((updated: Status) => {
     const unwrapped = updated.reblog ?? updated;
     setPages((prev) =>
-      prev.map((page) =>
-        page.map((s) =>
-          s.id === unwrapped.id
-            ? unwrapped
-            : s.reblog?.id === unwrapped.id
-              ? { ...s, reblog: unwrapped }
-              : s,
-        ),
+      mapStatusPages(prev, (s) =>
+        s.id === unwrapped.id
+          ? unwrapped
+          : s.reblog?.id === unwrapped.id
+            ? { ...s, reblog: unwrapped }
+            : s,
       ),
     );
   }, []);
@@ -372,10 +461,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         if (!matchesTimelineFilters(incoming, filterOptsRef.current)) return;
         if (isStatusInLoadedIndex(incoming, loadedIndexRef.current)) return;
         if (prefs.newPostsBehavior === 'auto') {
-          setPages((prev) => {
-            if (prev.length === 0) return [[incoming]];
-            return [[incoming, ...prev[0]], ...prev.slice(1)];
-          });
+          addStatusesToLoadedIndex(loadedIndexRef.current, [incoming]);
+          syncLoadedIndexSnapshot();
+          setPages((prev) => prependStatusesToPages(prev, [incoming], MAX_SINGLE_CHUNK));
         } else {
           if (queuedIdsRef.current.has(incoming.id)) return;
           queuedIdsRef.current.add(incoming.id);
@@ -397,24 +485,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       } else if (ev.type === 'status.update') {
         const edited = ev.payload as Status;
         setPages((prev) =>
-          prev.map((page) =>
-            page.map((s) =>
-              s.id === edited.id ? edited : s.reblog?.id === edited.id ? { ...s, reblog: edited } : s,
-            ),
+          mapStatusPages(prev, (s) =>
+            s.id === edited.id ? edited : s.reblog?.id === edited.id ? { ...s, reblog: edited } : s,
           ),
         );
       } else if (ev.type === 'delete') {
         const deletedId = String(ev.payload);
-        setPages((prev) => {
-          let changed = false;
-          const next: Status[][] = [];
-          for (const page of prev) {
-            const filtered = page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId);
-            if (filtered.length !== page.length) changed = true;
-            if (filtered.length > 0) next.push(filtered);
-          }
-          return changed ? next : prev;
-        });
+        if (removeStatusIdFromLoadedIndex(loadedIndexRef.current, deletedId)) {
+          syncLoadedIndexSnapshot();
+        }
+        setPages((prev) =>
+          filterStatusPages(prev, (s) => s.id !== deletedId && s.reblog?.id !== deletedId).pages,
+        );
         if (queuedIdsRef.current.delete(deletedId)) {
           setQueuedNew((prev) => prev.filter((s) => s.id !== deletedId));
         }
@@ -434,17 +516,15 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   useEffect(() => {
     return subscribeReplyCreated(({ inReplyToId }) => {
       setPages((prev) =>
-        prev.map((page) =>
-          page.map((s) => {
-            if (s.id === inReplyToId) {
-              return { ...s, replies_count: s.replies_count + 1 };
-            }
-            if (s.reblog?.id === inReplyToId) {
-              return { ...s, reblog: { ...s.reblog, replies_count: s.reblog.replies_count + 1 } };
-            }
-            return s;
-          }),
-        ),
+        mapStatusPages(prev, (s) => {
+          if (s.id === inReplyToId) {
+            return { ...s, replies_count: s.replies_count + 1 };
+          }
+          if (s.reblog?.id === inReplyToId) {
+            return { ...s, reblog: { ...s.reblog, replies_count: s.reblog.replies_count + 1 } };
+          }
+          return s;
+        }),
       );
     });
   }, [subscribeReplyCreated]);
@@ -466,9 +546,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     return () => observer.disconnect();
   }, [prefs.infiniteScroll, nextMaxId, loading, loadingMore, load]);
 
-  const entries = useMemo(
+  const pageChunks = useMemo(
     () =>
-      buildTimelineEntriesFromPages(pages, {
+      buildTimelinePageChunks(pages, {
         groupBoosts: prefs.groupBoosts && !isSavedCollection,
         hideBoosts: effectiveHideBoosts,
         hideReplies: effectiveHideReplies,
@@ -477,10 +557,27 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     [pages, prefs.groupBoosts, isSavedCollection, effectiveHideBoosts, effectiveHideReplies, effectiveOnlyMedia],
   );
 
-  const selectableStatuses = useMemo(
-    () => entries.filter((e): e is Extract<typeof e, { type: 'status' }> => e.type === 'status').map((e) => e.status),
-    [entries],
-  );
+  const hasEntries = pageChunks.length > 0;
+
+  const selectableStatuses = useMemo(() => {
+    const out: Status[] = [];
+    for (const chunk of pageChunks) {
+      for (const entry of chunk.entries) {
+        if (entry.type === 'status') out.push(entry.status);
+      }
+    }
+    return out;
+  }, [pageChunks]);
+
+  useEffect(() => {
+    const pendingId = pendingScrollIdRef.current;
+    if (!pendingId || pendingId !== kbdSelectedId) return;
+    const el = cardRefs.current.get(pendingId);
+    if (el) {
+      pendingScrollIdRef.current = null;
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [kbdSelectedId, pageChunks]);
 
   // Non-character timeline keys (Escape, Enter) remain active even when character shortcuts are disabled
   useEffect(() => {
@@ -517,13 +614,29 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       const nextIdx = Math.min(selectableStatuses.length - 1, currentIdx + 1);
       const nextId = selectableStatuses[nextIdx]?.id ?? null;
       setKbdSelectedId(nextId);
-      if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (nextId) {
+        const el = cardRefs.current.get(nextId);
+        if (el) {
+          pendingScrollIdRef.current = null;
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } else {
+          pendingScrollIdRef.current = nextId;
+        }
+      }
     } else if (e.key === 'k') {
       e.preventDefault();
       const nextIdx = Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1);
       const nextId = selectableStatuses[nextIdx]?.id ?? null;
       setKbdSelectedId(nextId);
-      if (nextId) cardRefs.current.get(nextId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (nextId) {
+        const el = cardRefs.current.get(nextId);
+        if (el) {
+          pendingScrollIdRef.current = null;
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } else {
+          pendingScrollIdRef.current = nextId;
+        }
+      }
     } else if (currentIdx >= 0 && selectableStatuses[currentIdx]) {
       const st = selectableStatuses[currentIdx];
       const actual = st.reblog ?? st;
@@ -632,13 +745,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     }
     const toPrepend = [...visibleQueued];
     const onlyBoosts = toPrepend.every((s) => Boolean(s.reblog));
-    setPages((prev) => {
-      const existing = new Set(prev.flat().map((s) => s.id));
-      const fresh = toPrepend.filter((s) => !existing.has(s.id));
-      if (fresh.length === 0) return prev;
-      if (prev.length === 0) return [fresh];
-      return [[...fresh, ...prev[0]], ...prev.slice(1)];
-    });
+    const fresh = toPrepend.filter((s) => !loadedIndexRef.current.statusIds.has(s.id));
+    if (fresh.length > 0) {
+      addStatusesToLoadedIndex(loadedIndexRef.current, fresh);
+      syncLoadedIndexSnapshot();
+      setPages((prev) => prependStatusesToPages(prev, fresh, MAX_SINGLE_CHUNK));
+    }
     queuedIdsRef.current.clear();
     setQueuedNew([]);
     if (onlyBoosts && prefs.groupBoosts) {
@@ -654,37 +766,47 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   const handleUpdate = useCallback((updated: Status) => {
     const actual = updated.reblog ?? updated;
     setPages((prev) =>
-      prev.map((page) =>
-        page.map((s) =>
-          s.id === updated.id
-            ? updated
-            : s.id === actual.id
-              ? actual
-              : s.reblog?.id === actual.id
-                ? { ...s, reblog: actual }
-                : s,
-        ),
+      mapStatusPages(prev, (s) =>
+        s.id === updated.id
+          ? updated
+          : s.id === actual.id
+            ? actual
+            : s.reblog?.id === actual.id
+              ? { ...s, reblog: actual }
+              : s,
       ),
     );
   }, []);
 
-  const handleDelete = useCallback((deletedId: string) => {
-    setPages((prev) =>
-      prev
-        .map((page) => page.filter((s) => s.id !== deletedId && s.reblog?.id !== deletedId))
-        .filter((page) => page.length > 0),
-    );
-  }, []);
+  const handleDelete = useCallback(
+    (deletedId: string) => {
+      if (removeStatusIdFromLoadedIndex(loadedIndexRef.current, deletedId)) {
+        syncLoadedIndexSnapshot();
+      }
+      setPages((prev) =>
+        filterStatusPages(prev, (s) => s.id !== deletedId && s.reblog?.id !== deletedId).pages,
+      );
+    },
+    [syncLoadedIndexSnapshot],
+  );
 
-  const handleHideAccount = useCallback((accountId: string) => {
-    setPages((prev) =>
-      prev
-        .map((page) =>
-          page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
-        )
-        .filter((page) => page.length > 0),
-    );
-  }, []);
+  const handleHideAccount = useCallback(
+    (accountId: string) => {
+      const res = filterStatusPages(
+        pagesRef.current,
+        (s) => s.account.id !== accountId && s.reblog?.account.id !== accountId,
+      );
+      if (res.removed.length > 0) {
+        removeStatusesFromLoadedIndex(loadedIndexRef.current, res.removed);
+        syncLoadedIndexSnapshot();
+      }
+      if (res.changed) {
+        pagesRef.current = res.pages;
+        setPages(res.pages);
+      }
+    },
+    [syncLoadedIndexSnapshot],
+  );
 
   const handleSelect = useCallback(() => {
     setKbdSelectedId(null);
@@ -808,7 +930,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       )}
 
-      {error && entries.length > 0 && (
+      {error && hasEntries && (
         <ViewErrorState
           variant="banner"
           message={error}
@@ -818,12 +940,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
 
       {loading ? (
         <StatusSkeleton count={4} showMedia label="Loading posts" />
-      ) : error && entries.length === 0 ? (
+      ) : error && !hasEntries ? (
         <ViewErrorState
           message={error}
           onRetry={() => void load(lastFailedMaxIdRef.current)}
         />
-      ) : entries.length === 0 ? (
+      ) : !hasEntries ? (
         <div className="empty-state">
           {hasActiveLensFilters ? (
             <>
@@ -853,31 +975,31 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       ) : (
         <section aria-label={title}>
-          {entries.map((entry) => {
-            if (entry.type === 'boosts-carousel') {
-              return <BoostsCarousel key={entry.key} items={entry.items} onStatusChange={handleUpdate} />;
-            }
-            const actualId = (entry.status.reblog ?? entry.status).id;
-            const isHighlighted =
-              entry.status.id === kbdSelectedId ||
-              (inspector?.kind === 'thread' && inspector.statusId === actualId);
+          {pageChunks.map((chunk) => {
+            const inspectedId = inspector?.kind === 'thread' ? inspector.statusId : null;
+            const chunkSelectedId =
+              kbdSelectedId && chunk.statusIds.has(kbdSelectedId) ? kbdSelectedId : null;
+            const chunkInspectedId =
+              inspectedId && chunk.actualStatusIds.has(inspectedId) ? inspectedId : null;
             return (
-              <div
-                key={entry.key}
-                ref={(el) => {
-                  if (el) cardRefs.current.set(entry.status.id, el);
-                  else cardRefs.current.delete(entry.status.id);
-                }}
+              <WindowedChunk
+                key={chunk.key}
+                chunkId={chunk.key}
+                itemCount={chunk.entries.length}
+                estimatedItemHeight={220}
+                forceMounted={Boolean(chunkSelectedId || chunkInspectedId)}
               >
-                <StatusCard
-                  status={entry.status}
-                  selected={isHighlighted}
+                <TimelinePageSection
+                  entries={chunk.entries}
+                  selectedStatusId={chunkSelectedId}
+                  inspectedStatusId={chunkInspectedId}
+                  registerCardRef={registerCardRef}
                   onSelect={handleSelect}
                   onStatusChange={handleUpdate}
                   onStatusDelete={handleDelete}
                   onAccountHidden={handleHideAccount}
                 />
-              </div>
+              </WindowedChunk>
             );
           })}
         </section>

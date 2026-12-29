@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { Account, Status } from '../api/types';
+import type { Account, GroupedNotificationsResults, Status } from '../api/types';
 import type { IMastodonClient, StreamEventType } from '../api/client';
 import { DemoMastodonClient } from '../api/mockClient';
 import { AppProvider, useApp, useAppActions, useAppDirectory } from '../state/AppContext';
@@ -10,12 +10,51 @@ import { StatusCard } from '../components/StatusCard';
 import { RichText } from '../components/RichText';
 import { PollCard } from '../components/PollCard';
 import { BoostsCarousel } from '../components/BoostsCarousel';
+import { NotificationsView } from '../components/NotificationsView';
+import { WindowedChunk } from '../components/WindowedChunk';
 import { App } from '../App';
 import * as timelineUtils from '../utils/timeline';
+import * as htmlUtils from '../utils/html';
 import { FediScrobbleClient } from '../utils/fediscrobble';
 
 let statusCardRenderCount = 0;
 let renderedStatusIds: string[] = [];
+let boostsCarouselRenderCount = 0;
+let renderedCarouselKeys: string[] = [];
+
+vi.mock('../components/BoostsCarousel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/BoostsCarousel')>();
+  const Original = actual.BoostsCarousel as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC<React.ComponentProps<typeof actual.BoostsCarousel>>;
+    compare?:
+      | ((
+          prev: React.ComponentProps<typeof actual.BoostsCarousel>,
+          next: React.ComponentProps<typeof actual.BoostsCarousel>,
+        ) => boolean)
+      | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC<React.ComponentProps<typeof actual.BoostsCarousel>> = (props) => {
+      boostsCarouselRenderCount += 1;
+      renderedCarouselKeys.push(props.items[0]?.id ?? 'empty');
+      return Inner(props);
+    };
+    return {
+      ...actual,
+      BoostsCarousel: React.memo(TrackedInner, Original.compare ?? undefined),
+    };
+  }
+
+  return actual;
+});
 
 vi.mock('../components/StatusCard', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/StatusCard')>();
@@ -890,3 +929,706 @@ describe('TimelineView / StatusCard render performance', () => {
     expect(mentionSomeSpy).not.toHaveBeenCalled();
   });
 });
+
+interface MockIOInstance {
+  callback: IntersectionObserverCallback;
+  options?: IntersectionObserverInit;
+  elements: Set<Element>;
+  trigger: (target: Element, isIntersecting: boolean) => void;
+}
+
+function installMockIntersectionObserver() {
+  const OriginalIO = globalThis.IntersectionObserver;
+  const instances: MockIOInstance[] = [];
+
+  class ControllableIntersectionObserver implements IntersectionObserver {
+    readonly root: Element | Document | null;
+    readonly rootMargin: string;
+    readonly thresholds: ReadonlyArray<number>;
+    private readonly record: MockIOInstance;
+
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.root = options?.root ?? null;
+      this.rootMargin = options?.rootMargin ?? '0px';
+      this.thresholds = Array.isArray(options?.threshold)
+        ? options.threshold
+        : [options?.threshold ?? 0];
+      const elements = new Set<Element>();
+      this.record = {
+        callback,
+        options,
+        elements,
+        trigger: (target, isIntersecting) => {
+          const entry = {
+            target,
+            isIntersecting,
+            intersectionRatio: isIntersecting ? 1 : 0,
+            boundingClientRect: target.getBoundingClientRect(),
+            intersectionRect: target.getBoundingClientRect(),
+            rootBounds: null,
+            time: performance.now(),
+          } as IntersectionObserverEntry;
+          callback([entry], this);
+        },
+      };
+      instances.push(this.record);
+    }
+
+    observe(target: Element): void {
+      this.record.elements.add(target);
+    }
+
+    unobserve(target: Element): void {
+      this.record.elements.delete(target);
+    }
+
+    disconnect(): void {
+      this.record.elements.clear();
+    }
+
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+
+  globalThis.IntersectionObserver =
+    ControllableIntersectionObserver as unknown as typeof IntersectionObserver;
+
+  return {
+    instances,
+    setWindow: (visibleIndices: Set<number>) => {
+      const windowObserver = instances.find((inst) => inst.options?.rootMargin === '1200px 0px');
+      if (!windowObserver) return;
+      const chunkEls = Array.from(windowObserver.elements).filter((el) =>
+        el.hasAttribute('data-windowed-chunk'),
+      );
+      chunkEls.forEach((el, idx) => {
+        windowObserver.trigger(el, visibleIndices.has(idx));
+      });
+    },
+    restore: () => {
+      globalThis.IntersectionObserver = OriginalIO;
+    },
+  };
+}
+
+function makeBoostHeavyPages(pageCount: number, pageSize = 30): Status[][] {
+  return Array.from({ length: pageCount }, (_, pIdx) => {
+    const page: Status[] = [];
+    for (let i = 0; i < pageSize; i += 1) {
+      const globalIdx = pIdx * pageSize + i + 1;
+      const isBoost = i >= 6 && i < 16; // 10 boosts per 30-post page (>25% => triggers BoostsCarousel)
+      const base = makeStatuses(1)[0];
+      const id = `p${pIdx + 1}-s${i + 1}`;
+      const account = makeAccount(globalIdx);
+      if (isBoost) {
+        const origId = `p${pIdx + 1}-orig-${i + 1}`;
+        page.push({
+          ...base,
+          id,
+          uri: `https://solarium.demo/statuses/${id}`,
+          url: `https://solarium.demo/@user${globalIdx}/${id}`,
+          account,
+          content: '',
+          reblog: {
+            ...base,
+            id: origId,
+            uri: `https://solarium.demo/statuses/${origId}`,
+            url: `https://solarium.demo/@orig/${origId}`,
+            account: makeAccount(globalIdx + 10000),
+            content: `<p>Boosted post p${pIdx + 1} #${i + 1}</p>`,
+            reblog: null,
+          },
+        });
+      } else {
+        page.push({
+          ...base,
+          id,
+          uri: `https://solarium.demo/statuses/${id}`,
+          url: `https://solarium.demo/@user${globalIdx}/${id}`,
+          account,
+          content: `<p>Timeline page ${pIdx + 1} post #${i + 1}</p>`,
+          reblog: null,
+        });
+      }
+    }
+    return page;
+  });
+}
+
+function makeNotificationPages(pageCount: number, pageSize = 30): GroupedNotificationsResults[] {
+  return Array.from({ length: pageCount }, (_, pIdx) => {
+    const accounts: Account[] = [];
+    const statuses: Status[] = [];
+    const groups: GroupedNotificationsResults['notification_groups'] = [];
+    for (let i = 0; i < pageSize; i += 1) {
+      const globalIdx = pIdx * pageSize + i + 1;
+      const acc = makeAccount(globalIdx);
+      const status: Status = {
+        ...makeStatuses(1)[0],
+        id: `notif-st-${globalIdx}`,
+        account: acc,
+        content: `<p>Notification status #${globalIdx} with <strong>HTML</strong> &amp; entities</p>`,
+      };
+      accounts.push(acc);
+      statuses.push(status);
+      groups.push({
+        group_key: `notif-grp-${globalIdx}`,
+        notifications_count: 1,
+        type: i % 3 === 0 ? 'mention' : 'favourite',
+        most_recent_notification_id: `notif-${globalIdx}`,
+        page_min_id: `notif-${globalIdx}`,
+        page_max_id: `notif-${globalIdx}`,
+        latest_page_notification_at: new Date(Date.UTC(2026, 11, 23, 12, 0, 1000 - globalIdx)).toISOString(),
+        sample_account_ids: [acc.id],
+        status_id: status.id,
+      });
+    }
+    return {
+      accounts,
+      statuses,
+      collections: [],
+      notification_groups: groups,
+    };
+  });
+}
+
+describe('Incremental page caching, memoized rows, and bounded DOM windowing benchmarks', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    statusCardRenderCount = 0;
+    renderedStatusIds = [];
+    boostsCarouselRenderCount = 0;
+    renderedCarouselKeys = [];
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('benchmarks 10 timeline pages (300 statuses with boost carousels): zero historical BoostsCarousel/StatusCard re-renders on append or single-post update, and splits auto-streamed pages[0] at 35', async () => {
+    const pages10 = makeBoostHeavyPages(10, 30);
+    const opts = {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    };
+
+    // Benchmark buildTimelineEntriesFromPages on appending page 10 and updating 1 status
+    timelineUtils.buildTimelineEntriesFromPages(pages10.slice(0, 9), opts);
+    const tAppend0 = performance.now();
+    const afterAppendEntries = timelineUtils.buildTimelineEntriesFromPages(pages10, opts);
+    const appendBuildMs = performance.now() - tAppend0;
+
+    const updatedPages10 = timelineUtils.mapStatusPages(pages10, (s) =>
+      s.id === 'p1-s1' ? { ...s, favourited: true, favourites_count: 1 } : s,
+    );
+    const tUpdate0 = performance.now();
+    timelineUtils.buildTimelineEntriesFromPages(updatedPages10, opts);
+    const updateBuildMs = performance.now() - tUpdate0;
+
+    expect(afterAppendEntries.filter((e) => e.type === 'boosts-carousel')).toHaveLength(10);
+
+    let emitStream: ((ev: { type: StreamEventType; payload: unknown }) => void) | null = null;
+    const proto = DemoMastodonClient.prototype as StreamAwareDemoClient;
+    const origConnect = proto.connectStream;
+    proto.connectStream = function (_stream, onEvent) {
+      emitStream = onEvent;
+      return () => {
+        emitStream = null;
+      };
+    };
+
+    vi.spyOn(DemoMastodonClient.prototype, 'getTimelinePage').mockImplementation(async (_kind, reqOpts) => {
+      const pageIdx = reqOpts?.max_id ? Number(reqOpts.max_id) : 0;
+      const items = pages10[pageIdx] ?? [];
+      return {
+        items,
+        nextMaxId: pageIdx + 1 < pages10.length ? String(pageIdx + 1) : null,
+      };
+    });
+
+    vi.spyOn(DemoMastodonClient.prototype, 'favouriteStatus').mockImplementation(async (id, active) => {
+      const found = pages10.flat().find((s) => s.id === id);
+      if (!found) throw new Error(`Not found: ${id}`);
+      return {
+        ...found,
+        favourited: active,
+        favourites_count: found.favourites_count + (active ? 1 : -1),
+      };
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    try {
+      const { container } = render(
+        <AppProvider>
+          <AppController />
+          <TimelineView kind="home" title="Home" subtitle="solarium.demo" />
+        </AppProvider>,
+      );
+
+      await act(async () => {
+        await appApi!.startDemoSession();
+      });
+
+      await waitFor(() => {
+        expect(container.querySelectorAll('.boosts-carousel')).toHaveLength(1);
+      });
+
+      const findLoadMoreButton = (label: string) =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes(label),
+        ) as HTMLButtonElement | undefined;
+
+      // Load pages 2..9
+      for (let pageNum = 2; pageNum <= 9; pageNum += 1) {
+        const btn = findLoadMoreButton('Load older posts');
+        expect(btn).toBeDefined();
+        await act(async () => {
+          fireEvent.click(btn!);
+        });
+        await waitFor(() => {
+          expect(container.querySelectorAll('.boosts-carousel')).toHaveLength(pageNum);
+        });
+      }
+
+      // Measure appending page 10: zero historical BoostsCarousel or StatusCard re-renders
+      statusCardRenderCount = 0;
+      renderedStatusIds = [];
+      boostsCarouselRenderCount = 0;
+      renderedCarouselKeys = [];
+
+      const loadPage10Btn = findLoadMoreButton('Load older posts');
+      expect(loadPage10Btn).toBeDefined();
+      await act(async () => {
+        fireEvent.click(loadPage10Btn!);
+      });
+      await waitFor(() => {
+        expect(container.querySelectorAll('.boosts-carousel')).toHaveLength(10);
+      });
+
+      const carouselRendersOnAppend10 = boostsCarouselRenderCount;
+      const statusRendersOnAppend10 = statusCardRenderCount;
+      expect(carouselRendersOnAppend10).toBe(1); // Only page 10's new BoostsCarousel rendered
+      expect(renderedCarouselKeys).toEqual(['p10-s7']);
+      expect(statusRendersOnAppend10).toBe(20); // Only page 10's 20 non-boost cards rendered
+      expect(renderedStatusIds.every((id) => id.startsWith('p10-'))).toBe(true);
+
+      // Update a single status on page 1: 0 BoostsCarousel re-renders, only p1-s1 StatusCard re-renders
+      statusCardRenderCount = 0;
+      renderedStatusIds = [];
+      boostsCarouselRenderCount = 0;
+      renderedCarouselKeys = [];
+
+      const firstArticle = container.querySelector('article')!;
+      const favBtn = within(firstArticle).getByRole('button', { name: /^Favorite 0$/i });
+      await act(async () => {
+        fireEvent.click(favBtn);
+      });
+      await waitFor(() => {
+        expect(within(firstArticle).getByRole('button', { name: /^Favorite 1$/i })).toBeInTheDocument();
+      });
+
+      const carouselRendersOnUpdate = boostsCarouselRenderCount;
+      expect(carouselRendersOnUpdate).toBe(0);
+      expect(Array.from(new Set(renderedStatusIds))).toEqual(['p1-s1']);
+
+      // Auto-stream 10 posts onto page 1 (30 items) -> splits at 35 into 11 chunks total
+      act(() => {
+        appApi!.updatePrefs({ newPostsBehavior: 'auto' });
+      });
+      expect(emitStream).not.toBeNull();
+      for (let i = 0; i < 10; i += 1) {
+        const incoming: Status = {
+          ...pages10[0][0],
+          id: `auto-stream-${i + 1}`,
+          uri: `https://solarium.demo/statuses/auto-stream-${i + 1}`,
+          url: `https://solarium.demo/@auto/auto-stream-${i + 1}`,
+          content: `<p>Auto stream post #${i + 1}</p>`,
+          reblog: null,
+        };
+        act(() => {
+          emitStream!({ type: 'update', payload: incoming });
+        });
+      }
+      expect(container.querySelectorAll('[data-windowed-chunk]')).toHaveLength(11);
+
+      console.log(
+        `[timeline-10page-bench] buildAppend=${appendBuildMs.toFixed(2)}ms buildUpdate=${updateBuildMs.toFixed(2)}ms carouselRendersOnAppend10=${carouselRendersOnAppend10} carouselRendersOnUpdate=${carouselRendersOnUpdate} statusRendersOnAppend10=${statusRendersOnAppend10}`,
+      );
+    } finally {
+      proto.connectStream = origConnect;
+    }
+  }, 30000);
+
+  it('bounds live mounted DOM nodes with IntersectionObserver windowing and mounts collapsed chunks on demand for j/k navigation', async () => {
+    const io = installMockIntersectionObserver();
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const pages10 = makeBoostHeavyPages(10, 30);
+    vi.spyOn(DemoMastodonClient.prototype, 'getTimelinePage').mockImplementation(async (_kind, reqOpts) => {
+      const pageIdx = reqOpts?.max_id ? Number(reqOpts.max_id) : 0;
+      return {
+        items: pages10[pageIdx] ?? [],
+        nextMaxId: pageIdx + 1 < pages10.length ? String(pageIdx + 1) : null,
+      };
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    try {
+      const { container } = render(
+        <AppProvider>
+          <AppController />
+          <TimelineView kind="home" title="Home" subtitle="solarium.demo" />
+        </AppProvider>,
+      );
+
+      await act(async () => {
+        await appApi!.startDemoSession();
+      });
+
+      await waitFor(() => {
+        expect(container.querySelectorAll('[data-windowed-chunk]')).toHaveLength(1);
+      });
+
+      const findLoadMoreButton = () =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Load older posts'),
+        ) as HTMLButtonElement | undefined;
+
+      // Load all 10 pages
+      for (let pageNum = 2; pageNum <= 10; pageNum += 1) {
+        const btn = findLoadMoreButton();
+        expect(btn).toBeDefined();
+        await act(async () => {
+          fireEvent.click(btn!);
+        });
+        await waitFor(() => {
+          expect(container.querySelectorAll('[data-windowed-chunk]')).toHaveLength(pageNum);
+        });
+      }
+
+      const totalDomNodesUnwindowed = container.querySelectorAll('*').length;
+
+      // Simulate scrolling so only chunks 0 and 1 are in the viewport margin (chunks 2..9 collapsed)
+      act(() => {
+        io.setWindow(new Set([0, 1]));
+      });
+
+      const collapsedAfterScroll = container.querySelectorAll('[data-windowed-chunk="collapsed"]');
+      const mountedAfterScroll = container.querySelectorAll('[data-windowed-chunk="mounted"]');
+      const mountedDomNodesWindowed = container.querySelectorAll('*').length;
+
+      expect(mountedAfterScroll).toHaveLength(2);
+      expect(collapsedAfterScroll).toHaveLength(8);
+      expect(mountedDomNodesWindowed).toBeLessThan(totalDomNodesUnwindowed / 3);
+
+      // Now simulate scrolling down so chunk 0 is mounted and chunks 1..9 are collapsed
+      act(() => {
+        io.setWindow(new Set([0]));
+      });
+      expect(container.querySelectorAll('[data-windowed-chunk="collapsed"]')).toHaveLength(9);
+
+      // Press 'j' 21 times to cross from page 1 (20 non-boost posts) into collapsed page 2 (post #1 of page 2)
+      scrollIntoViewMock.mockClear();
+      for (let step = 0; step < 21; step += 1) {
+        act(() => {
+          fireEvent.keyDown(window, { key: 'j' });
+        });
+      }
+
+      // Page 2 chunk should now be force-mounted on demand, highlighted, and scrolled into view
+      const chunksAfterJ = container.querySelectorAll('[data-windowed-chunk]');
+      expect(chunksAfterJ[1].getAttribute('data-windowed-chunk')).toBe('mounted');
+      expect(container.textContent).toContain('Timeline page 2 post #1');
+      expect(scrollIntoViewMock).toHaveBeenCalled();
+
+      // Collapse page 1 (chunk 0) while page 2 is visible, then press 'k' to navigate back into collapsed page 1
+      act(() => {
+        io.setWindow(new Set([1]));
+      });
+      expect(chunksAfterJ[0].getAttribute('data-windowed-chunk')).toBe('collapsed');
+
+      scrollIntoViewMock.mockClear();
+      act(() => {
+        fireEvent.keyDown(window, { key: 'k' });
+      });
+
+      expect(chunksAfterJ[0].getAttribute('data-windowed-chunk')).toBe('mounted');
+      expect(scrollIntoViewMock).toHaveBeenCalled();
+
+      console.log(
+        `[timeline-windowing-bench] unwindowedNodes=${totalDomNodesUnwindowed} windowedNodes(2/10 pages)=${mountedDomNodesWindowed}`,
+      );
+    } finally {
+      io.restore();
+    }
+  }, 30000);
+
+  it('benchmarks 10 notification pages (300 groups): single-pass incremental merge, zero htmlToPlainText on prior rows, and bounded DOM windowing', async () => {
+    const io = installMockIntersectionObserver();
+    const notifPages = makeNotificationPages(10, 30);
+    const htmlSpy = vi.spyOn(htmlUtils, 'htmlToPlainText');
+
+    vi.spyOn(DemoMastodonClient.prototype, 'getGroupedNotifications').mockImplementation(
+      async (rawOpts) => {
+        const opts = rawOpts as { types?: string[]; max_id?: string; limit?: number } | undefined;
+        if (!opts?.max_id) return notifPages[0];
+        const lastNum = Number(opts.max_id.replace('notif-', ''));
+        const nextPageIdx = Math.floor(lastNum / 30);
+        return notifPages[nextPageIdx] ?? { accounts: [], statuses: [], notification_groups: [] };
+      },
+    );
+    vi.spyOn(DemoMastodonClient.prototype, 'getNotificationRequests').mockResolvedValue([]);
+    vi.spyOn(DemoMastodonClient.prototype, 'getFollowRequests').mockResolvedValue({
+      items: [],
+      nextMaxId: null,
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    try {
+      const { container } = render(
+        <AppProvider>
+          <AppController />
+          <NotificationsView />
+        </AppProvider>,
+      );
+
+      await act(async () => {
+        await appApi!.startDemoSession();
+      });
+
+      await waitFor(() => {
+        expect(container.querySelectorAll('.notif-row')).toHaveLength(30);
+      });
+      // Initial load: 30 statuses parsed once
+      expect(htmlSpy).toHaveBeenCalledTimes(30);
+
+      const findLoadOlderNotifsBtn = () =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Load older notifications'),
+        ) as HTMLButtonElement | undefined;
+
+      // Load pages 2..9
+      for (let pageNum = 2; pageNum <= 9; pageNum += 1) {
+        const btn = findLoadOlderNotifsBtn();
+        expect(btn).toBeDefined();
+        await act(async () => {
+          fireEvent.click(btn!);
+        });
+        await waitFor(() => {
+          expect(container.querySelectorAll('[data-windowed-chunk]')).toHaveLength(pageNum);
+        });
+      }
+
+      // Measure appending page 10: only 30 new htmlToPlainText calls and 0 array-rebuilt Map allocations
+      htmlSpy.mockClear();
+      const OriginalMap = globalThis.Map;
+      let rebuiltMapAllocations = 0;
+      class TrackedMap<K, V> extends OriginalMap<K, V> {
+        constructor(entries?: readonly (readonly [K, V])[] | null) {
+          super(entries);
+          if (Array.isArray(entries)) {
+            rebuiltMapAllocations += 1;
+          }
+        }
+      }
+      globalThis.Map = TrackedMap as unknown as MapConstructor;
+
+      try {
+        const loadPage10Btn = findLoadOlderNotifsBtn();
+        expect(loadPage10Btn).toBeDefined();
+        await act(async () => {
+          fireEvent.click(loadPage10Btn!);
+        });
+        await waitFor(() => {
+          expect(container.querySelectorAll('[data-windowed-chunk]')).toHaveLength(10);
+        });
+      } finally {
+        globalThis.Map = OriginalMap;
+      }
+
+      const htmlCallsOnAppend10 = htmlSpy.mock.calls.length;
+      expect(htmlCallsOnAppend10).toBe(30); // Only page 10's 30 new statuses, NOT all 300
+      expect(rebuiltMapAllocations).toBe(0); // Merged incrementally in one pass
+
+      const totalNotifRowsUnwindowed = container.querySelectorAll('.notif-row').length;
+      expect(totalNotifRowsUnwindowed).toBe(300);
+
+      // Simulate scrolling past window margin: only pages 8 & 9 mounted, pages 0..7 collapsed
+      act(() => {
+        io.setWindow(new Set([8, 9]));
+      });
+
+      const mountedNotifRowsWindowed = container.querySelectorAll('.notif-row').length;
+      expect(mountedNotifRowsWindowed).toBe(60);
+      expect(container.querySelectorAll('[data-windowed-chunk="collapsed"]')).toHaveLength(8);
+
+      console.log(
+        `[notifications-10page-bench] htmlToPlainTextOnAppend10=${htmlCallsOnAppend10} rebuiltMapsOnAppend10=${rebuiltMapAllocations} rowsUnwindowed=${totalNotifRowsUnwindowed} rowsWindowed=${mountedNotifRowsWindowed}`,
+      );
+    } finally {
+      io.restore();
+    }
+  }, 30000);
+
+  it('exposes an accessible expand control for collapsed chunks', async () => {
+    const io = installMockIntersectionObserver();
+    try {
+      const { container } = render(
+        <WindowedChunk itemCount={3} chunkId="a11y-chunk">
+          <div>Hidden chunk content</div>
+        </WindowedChunk>,
+      );
+
+      act(() => {
+        io.setWindow(new Set([]));
+      });
+      expect(container.querySelector('[data-windowed-chunk="collapsed"]')).not.toBeNull();
+      expect(container.textContent).not.toContain('Hidden chunk content');
+      expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+
+      const expandButton = screen.getByRole('button', { name: /Show 3 collapsed posts/i });
+      await act(async () => {
+        fireEvent.click(expandButton);
+      });
+
+      expect(container.querySelector('[data-windowed-chunk="mounted"]')).not.toBeNull();
+      expect(container.textContent).toContain('Hidden chunk content');
+    } finally {
+      io.restore();
+    }
+  });
+
+  it('refreshes already-resolved notification rows when a later page updates the same status', async () => {
+    const originalStatus = makeStatuses(1)[0];
+    const acc1 = makeAccount(1);
+    const acc2 = makeAccount(2);
+    const firstStatus: Status = {
+      ...originalStatus,
+      id: 'shared-status-1',
+      account: acc1,
+      content: '<p>Original preview text</p>',
+    };
+    const secondStatus: Status = {
+      ...originalStatus,
+      id: 'new-status-2',
+      account: acc2,
+      content: '<p>Second notification preview</p>',
+    };
+    const firstGroup = {
+      group_key: 'shared-group-1',
+      notifications_count: 1,
+      type: 'mention' as const,
+      most_recent_notification_id: 'notif-1',
+      page_min_id: 'notif-1',
+      page_max_id: 'notif-1',
+      latest_page_notification_at: '2026-12-23T12:00:00.000Z',
+      sample_account_ids: [acc1.id],
+      status_id: firstStatus.id,
+    };
+    const secondGroup = {
+      group_key: 'group-2',
+      notifications_count: 1,
+      type: 'favourite' as const,
+      most_recent_notification_id: 'notif-2',
+      page_min_id: 'notif-2',
+      page_max_id: 'notif-2',
+      latest_page_notification_at: '2026-12-23T11:59:00.000Z',
+      sample_account_ids: [acc2.id],
+      status_id: secondStatus.id,
+    };
+
+    const fillerGroups = Array.from({ length: 24 }, (_, i) => ({
+      group_key: `filler-group-${i}`,
+      notifications_count: 1,
+      type: 'favourite' as const,
+      most_recent_notification_id: `filler-notif-${i}`,
+      page_min_id: `filler-notif-${i}`,
+      page_max_id: `filler-notif-${i}`,
+      latest_page_notification_at: '2026-12-23T11:58:00.000Z',
+      sample_account_ids: [acc1.id],
+    }));
+
+    vi.spyOn(DemoMastodonClient.prototype, 'getGroupedNotifications').mockImplementation(async (rawOpts) => {
+      const opts = rawOpts as { max_id?: string } | undefined;
+      if (!opts?.max_id) {
+        return {
+          accounts: [acc1],
+          statuses: [firstStatus],
+          collections: [],
+          notification_groups: [firstGroup, ...fillerGroups],
+        };
+      }
+      return {
+        accounts: [acc2, { ...acc1, display_name: 'Updated User 1' }],
+        statuses: [
+          { ...firstStatus, content: '<p>Updated preview text</p>' },
+          secondStatus,
+        ],
+        collections: [],
+        notification_groups: [secondGroup],
+      };
+    });
+    vi.spyOn(DemoMastodonClient.prototype, 'getNotificationRequests').mockResolvedValue([]);
+    vi.spyOn(DemoMastodonClient.prototype, 'getFollowRequests').mockResolvedValue({
+      items: [],
+      nextMaxId: null,
+    });
+
+    let appApi: ReturnType<typeof useApp> | null = null;
+    const AppController: React.FC = () => {
+      appApi = useApp();
+      return null;
+    };
+
+    const { container } = render(
+      <AppProvider>
+        <AppController />
+        <NotificationsView />
+      </AppProvider>,
+    );
+
+    await act(async () => {
+      await appApi!.startDemoSession();
+    });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Original preview text');
+    });
+
+    const loadOlderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Load older notifications'),
+    ) as HTMLButtonElement | undefined;
+    expect(loadOlderBtn).toBeDefined();
+    await act(async () => {
+      fireEvent.click(loadOlderBtn!);
+    });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Updated preview text');
+    });
+    expect(container.textContent).toContain('Updated User 1');
+    expect(container.textContent).toContain('Second notification preview');
+    expect(container.textContent).not.toContain('Original preview text');
+  }, 30000);
+});
+

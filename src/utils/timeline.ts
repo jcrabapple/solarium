@@ -36,9 +36,125 @@ export function matchesTimelineFilters(
   return true;
 }
 
+export const MAX_SINGLE_CHUNK = 35;
+
 export interface LoadedStatusIndex {
   statusIds: Set<string>;
   reblogTargetIds: Set<string>;
+}
+
+export interface MutableLoadedStatusIndex extends LoadedStatusIndex {
+  statusIdToReblogTarget: Map<string, string>;
+  reblogTargetToStatusIds: Map<string, Set<string>>;
+}
+
+export function createMutableLoadedStatusIndex(
+  statuses: readonly Status[] = [],
+): MutableLoadedStatusIndex {
+  const index: MutableLoadedStatusIndex = {
+    statusIds: new Set<string>(),
+    reblogTargetIds: new Set<string>(),
+    statusIdToReblogTarget: new Map<string, string>(),
+    reblogTargetToStatusIds: new Map<string, Set<string>>(),
+  };
+  addStatusesToLoadedIndex(index, statuses);
+  return index;
+}
+
+export function createMutableLoadedStatusIndexFromPages(
+  pages: readonly (readonly Status[])[],
+): MutableLoadedStatusIndex {
+  const index = createMutableLoadedStatusIndex();
+  for (const page of pages) {
+    addStatusesToLoadedIndex(index, page);
+  }
+  return index;
+}
+
+export function addStatusesToLoadedIndex(
+  index: MutableLoadedStatusIndex,
+  statuses: readonly Status[],
+): boolean {
+  let changed = false;
+  for (const s of statuses) {
+    if (!index.statusIds.has(s.id)) {
+      index.statusIds.add(s.id);
+      changed = true;
+    }
+    if (s.reblog) {
+      const targetId = s.reblog.id;
+      index.statusIdToReblogTarget.set(s.id, targetId);
+      let wrappers = index.reblogTargetToStatusIds.get(targetId);
+      if (!wrappers) {
+        wrappers = new Set<string>();
+        index.reblogTargetToStatusIds.set(targetId, wrappers);
+      }
+      if (!wrappers.has(s.id)) {
+        wrappers.add(s.id);
+        index.reblogTargetIds.add(targetId);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+function unlinkStatusFromLoadedIndex(
+  index: MutableLoadedStatusIndex,
+  statusId: string,
+): boolean {
+  const removed = index.statusIds.delete(statusId);
+  const targetId = index.statusIdToReblogTarget.get(statusId);
+  if (targetId !== undefined) {
+    index.statusIdToReblogTarget.delete(statusId);
+    const wrappers = index.reblogTargetToStatusIds.get(targetId);
+    if (wrappers) {
+      wrappers.delete(statusId);
+      if (wrappers.size === 0) {
+        index.reblogTargetToStatusIds.delete(targetId);
+        index.reblogTargetIds.delete(targetId);
+      }
+    }
+  }
+  return removed;
+}
+
+export function removeStatusIdFromLoadedIndex(
+  index: MutableLoadedStatusIndex,
+  deletedId: string,
+): boolean {
+  let changed = unlinkStatusFromLoadedIndex(index, deletedId);
+  const wrappers = index.reblogTargetToStatusIds.get(deletedId);
+  if (wrappers) {
+    for (const wrapperId of Array.from(wrappers)) {
+      if (unlinkStatusFromLoadedIndex(index, wrapperId)) {
+        changed = true;
+      }
+    }
+    index.reblogTargetToStatusIds.delete(deletedId);
+    index.reblogTargetIds.delete(deletedId);
+  }
+  return changed;
+}
+
+export function removeStatusesFromLoadedIndex(
+  index: MutableLoadedStatusIndex,
+  removedStatuses: readonly Status[],
+): boolean {
+  let changed = false;
+  for (const s of removedStatuses) {
+    if (unlinkStatusFromLoadedIndex(index, s.id)) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function snapshotLoadedStatusIndex(index: LoadedStatusIndex): LoadedStatusIndex {
+  return {
+    statusIds: new Set(index.statusIds),
+    reblogTargetIds: new Set(index.reblogTargetIds),
+  };
 }
 
 export function buildLoadedStatusIndex(statuses: readonly Status[]): LoadedStatusIndex {
@@ -51,6 +167,107 @@ export function buildLoadedStatusIndex(statuses: readonly Status[]): LoadedStatu
     }
   }
   return { statusIds, reblogTargetIds };
+}
+
+export function mapStatusPages(
+  pages: Status[][],
+  mapper: (status: Status) => Status,
+): Status[][] {
+  let pagesChanged = false;
+  const nextPages = pages.map((page) => {
+    let pageChanged = false;
+    let nextPage: Status[] | null = null;
+    for (let i = 0; i < page.length; i += 1) {
+      const current = page[i];
+      const mapped = mapper(current);
+      if (mapped !== current) {
+        if (!nextPage) {
+          nextPage = page.slice(0, i);
+        }
+        nextPage.push(mapped);
+        pageChanged = true;
+      } else if (nextPage) {
+        nextPage.push(current);
+      }
+    }
+    if (pageChanged && nextPage) {
+      pagesChanged = true;
+      return nextPage;
+    }
+    return page;
+  });
+  return pagesChanged ? nextPages : pages;
+}
+
+export function filterStatusPages(
+  pages: Status[][],
+  predicate: (status: Status) => boolean,
+): { pages: Status[][]; removed: Status[]; changed: boolean } {
+  let changed = false;
+  const removed: Status[] = [];
+  const nextPages: Status[][] = [];
+
+  for (const page of pages) {
+    let pageChanged = false;
+    let nextPage: Status[] | null = null;
+    for (let i = 0; i < page.length; i += 1) {
+      const st = page[i];
+      if (predicate(st)) {
+        if (nextPage) nextPage.push(st);
+      } else {
+        if (!nextPage) nextPage = page.slice(0, i);
+        removed.push(st);
+        pageChanged = true;
+      }
+    }
+    if (pageChanged) {
+      changed = true;
+      if (nextPage && nextPage.length > 0) {
+        nextPages.push(nextPage);
+      }
+    } else if (page.length > 0) {
+      nextPages.push(page);
+    }
+  }
+
+  return {
+    pages: changed ? nextPages : pages,
+    removed,
+    changed,
+  };
+}
+
+export function prependStatusesToPages(
+  prev: Status[][],
+  incoming: Status[],
+  maxPageSize = MAX_SINGLE_CHUNK,
+): Status[][] {
+  if (incoming.length === 0) return prev;
+
+  const chunkedIncoming: Status[][] = [];
+  if (incoming.length <= maxPageSize) {
+    chunkedIncoming.push(incoming);
+  } else {
+    for (let i = 0; i < incoming.length; i += maxPageSize) {
+      chunkedIncoming.push(incoming.slice(i, i + maxPageSize));
+    }
+  }
+
+  if (prev.length === 0) {
+    return chunkedIncoming;
+  }
+
+  const lastIncomingChunk = chunkedIncoming[chunkedIncoming.length - 1];
+  if (lastIncomingChunk.length + prev[0].length <= maxPageSize) {
+    const mergedFirst = [...lastIncomingChunk, ...prev[0]];
+    return [
+      ...chunkedIncoming.slice(0, -1),
+      mergedFirst,
+      ...prev.slice(1),
+    ];
+  }
+
+  return [...chunkedIncoming, ...prev];
 }
 
 export function isStatusInLoadedIndex(incoming: Status, index: LoadedStatusIndex): boolean {
@@ -156,6 +373,210 @@ function transformChunk(
   return chunkEntries;
 }
 
+export interface TimelinePageChunk {
+  pageIndex: number;
+  key: string;
+  entries: TimelineEntry[];
+  statusIds: Set<string>;
+  actualStatusIds: Set<string>;
+}
+
+interface CachedPageTransform {
+  pageIdx: number;
+  hasCarousel: boolean;
+  entries: TimelineEntry[];
+  statusIds: Set<string>;
+  actualStatusIds: Set<string>;
+  pageStatusIds: string[];
+  blockedStatusIds: Set<string>;
+  addedStatusIds: string[];
+  pageBoostTargetIds: string[];
+  blockedBoostTargetIds: Set<string>;
+  addedBoostTargetIds: string[];
+}
+
+const pageTransformCache = new WeakMap<Status[], Map<string, CachedPageTransform>>();
+
+function getTimelineOptsKey(opts: TimelineTransformOptions): string {
+  return `${opts.groupBoosts ? 1 : 0}${opts.hideBoosts ? 1 : 0}${opts.hideReplies ? 1 : 0}${opts.onlyMedia ? 1 : 0}`;
+}
+
+function transformPageWithCache(
+  page: Status[],
+  pageIdx: number,
+  opts: TimelineTransformOptions,
+  optsKey: string,
+  seenStatusIds: Set<string>,
+  seenBoostTargetIds: Set<string>,
+): CachedPageTransform {
+  let byOpts = pageTransformCache.get(page);
+  const cached = byOpts?.get(optsKey);
+
+  if (cached && (!cached.hasCarousel || cached.pageIdx === pageIdx)) {
+    let valid = true;
+    for (let i = 0; i < cached.pageStatusIds.length; i += 1) {
+      const id = cached.pageStatusIds[i];
+      if (seenStatusIds.has(id) !== cached.blockedStatusIds.has(id)) {
+        valid = false;
+        break;
+      }
+    }
+    if (valid && opts.groupBoosts) {
+      for (let i = 0; i < cached.pageBoostTargetIds.length; i += 1) {
+        const targetId = cached.pageBoostTargetIds[i];
+        if (seenBoostTargetIds.has(targetId) !== cached.blockedBoostTargetIds.has(targetId)) {
+          valid = false;
+          break;
+        }
+      }
+    }
+    if (valid) {
+      for (let i = 0; i < cached.addedStatusIds.length; i += 1) {
+        seenStatusIds.add(cached.addedStatusIds[i]);
+      }
+      if (opts.groupBoosts) {
+        for (let i = 0; i < cached.addedBoostTargetIds.length; i += 1) {
+          seenBoostTargetIds.add(cached.addedBoostTargetIds[i]);
+        }
+      }
+      return cached;
+    }
+  }
+
+  const pageStatusIdSet = new Set<string>();
+  const pageStatusIds: string[] = [];
+  const blockedStatusIds = new Set<string>();
+  const addedStatusIds: string[] = [];
+  const filtered: Status[] = [];
+
+  for (const st of page) {
+    if (!pageStatusIdSet.has(st.id)) {
+      pageStatusIdSet.add(st.id);
+      pageStatusIds.push(st.id);
+      if (seenStatusIds.has(st.id)) {
+        blockedStatusIds.add(st.id);
+        continue;
+      }
+      addedStatusIds.push(st.id);
+      seenStatusIds.add(st.id);
+      if (matchesTimelineFilters(st, opts)) {
+        filtered.push(st);
+      }
+    }
+  }
+
+  const pageBoostTargetIdSet = new Set<string>();
+  const pageBoostTargetIds: string[] = [];
+  const blockedBoostTargetIds = new Set<string>();
+  const addedBoostTargetIds: string[] = [];
+
+  if (opts.groupBoosts) {
+    for (const st of filtered) {
+      if (st.reblog) {
+        const targetId = st.reblog.id;
+        if (!pageBoostTargetIdSet.has(targetId)) {
+          pageBoostTargetIdSet.add(targetId);
+          pageBoostTargetIds.push(targetId);
+          if (seenBoostTargetIds.has(targetId)) {
+            blockedBoostTargetIds.add(targetId);
+          } else {
+            addedBoostTargetIds.push(targetId);
+          }
+        }
+      }
+    }
+  }
+
+  const pageEntries: TimelineEntry[] = [];
+  if (filtered.length > 0) {
+    if (!opts.groupBoosts) {
+      for (const status of filtered) {
+        pageEntries.push({ type: 'status', key: status.id, status });
+      }
+    } else if (filtered.length <= MAX_SINGLE_CHUNK) {
+      pageEntries.push(...transformChunk(filtered, `p${pageIdx}`, seenBoostTargetIds));
+    } else {
+      const subCount = Math.ceil(filtered.length / 25);
+      const subSize = Math.ceil(filtered.length / subCount);
+      for (let subIdx = 0; subIdx < subCount; subIdx += 1) {
+        const sub = filtered.slice(subIdx * subSize, (subIdx + 1) * subSize);
+        if (sub.length > 0) {
+          pageEntries.push(...transformChunk(sub, `p${pageIdx}-s${subIdx}`, seenBoostTargetIds));
+        }
+      }
+    }
+  }
+
+  const statusIds = new Set<string>();
+  const actualStatusIds = new Set<string>();
+  let hasCarousel = false;
+  for (const entry of pageEntries) {
+    if (entry.type === 'boosts-carousel') {
+      hasCarousel = true;
+    } else {
+      statusIds.add(entry.status.id);
+      actualStatusIds.add((entry.status.reblog ?? entry.status).id);
+    }
+  }
+
+  const result: CachedPageTransform = {
+    pageIdx,
+    hasCarousel,
+    entries: pageEntries,
+    statusIds,
+    actualStatusIds,
+    pageStatusIds,
+    blockedStatusIds,
+    addedStatusIds,
+    pageBoostTargetIds,
+    blockedBoostTargetIds,
+    addedBoostTargetIds,
+  };
+
+  if (!byOpts) {
+    byOpts = new Map<string, CachedPageTransform>();
+    pageTransformCache.set(page, byOpts);
+  }
+  byOpts.set(optsKey, result);
+  return result;
+}
+
+/**
+ * Transforms fetched timeline pages into page-scoped chunks with per-page caching
+ * so untouched pages keep stable `entries` and `BoostsCarousel` `items` references.
+ */
+export function buildTimelinePageChunks(
+  pages: Status[][],
+  opts: TimelineTransformOptions,
+): TimelinePageChunk[] {
+  const chunks: TimelinePageChunk[] = [];
+  const seenStatusIds = new Set<string>();
+  const seenBoostTargetIds = new Set<string>();
+  const optsKey = getTimelineOptsKey(opts);
+
+  for (let pageIdx = 0; pageIdx < pages.length; pageIdx += 1) {
+    const transformed = transformPageWithCache(
+      pages[pageIdx],
+      pageIdx,
+      opts,
+      optsKey,
+      seenStatusIds,
+      seenBoostTargetIds,
+    );
+    if (transformed.entries.length === 0) continue;
+    const lastEntry = transformed.entries[transformed.entries.length - 1];
+    chunks.push({
+      pageIndex: pageIdx,
+      key: `chunk-${lastEntry.key}`,
+      entries: transformed.entries,
+      statusIds: transformed.statusIds,
+      actualStatusIds: transformed.actualStatusIds,
+    });
+  }
+
+  return chunks;
+}
+
 /**
  * Transforms fetched timeline pages independently so appending older pages
  * ("Load older posts") NEVER re-slices earlier pages or pushes an existing
@@ -167,46 +588,19 @@ function transformChunk(
  *   evenly within that page only, keeping prior pages 100% immutable.
  * - Boosts of the same target post are deduplicated across pages so previously
  *   seen boosts aren't repeated as you scroll further down.
+ * - Untouched pages reuse cached entries and `BoostsCarousel` item array references.
  */
 export function buildTimelineEntriesFromPages(
   pages: Status[][],
   opts: TimelineTransformOptions,
 ): TimelineEntry[] {
+  const chunks = buildTimelinePageChunks(pages, opts);
   const entries: TimelineEntry[] = [];
-  const seenStatusIds = new Set<string>();
-  const seenBoostTargetIds = new Set<string>();
-  const MAX_SINGLE_CHUNK = 35;
-
-  for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
-    const filtered = pages[pageIdx].filter((st) => {
-      if (seenStatusIds.has(st.id)) return false;
-      seenStatusIds.add(st.id);
-      return matchesTimelineFilters(st, opts);
-    });
-
-    if (filtered.length === 0) continue;
-
-    if (!opts.groupBoosts) {
-      for (const status of filtered) {
-        entries.push({ type: 'status', key: status.id, status });
-      }
-      continue;
-    }
-
-    if (filtered.length <= MAX_SINGLE_CHUNK) {
-      entries.push(...transformChunk(filtered, `p${pageIdx}`, seenBoostTargetIds));
-    } else {
-      const subCount = Math.ceil(filtered.length / 25);
-      const subSize = Math.ceil(filtered.length / subCount);
-      for (let subIdx = 0; subIdx < subCount; subIdx++) {
-        const sub = filtered.slice(subIdx * subSize, (subIdx + 1) * subSize);
-        if (sub.length > 0) {
-          entries.push(...transformChunk(sub, `p${pageIdx}-s${subIdx}`, seenBoostTargetIds));
-        }
-      }
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.entries.length; i += 1) {
+      entries.push(chunk.entries[i]);
     }
   }
-
   return entries;
 }
 
