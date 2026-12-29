@@ -244,7 +244,7 @@ describe('Resilient media primitives', () => {
       expect(container.querySelector('img.lightbox-preview-img')).toBeNull();
 
       // Navigate Next -> shows loading indicator and preview_url for second image
-      await user.click(screen.getByRole('button', { name: 'Next image' }));
+      await user.click(screen.getByRole('button', { name: 'Next media' }));
       await waitFor(() => {
         expect(screen.getByText('2 / 2')).toBeInTheDocument();
       });
