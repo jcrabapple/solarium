@@ -87,6 +87,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
     confirmDialog,
@@ -95,6 +96,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
   const {
     closeInspector,
     openComposer,
+    openGuestInteraction,
     closeLightbox,
     setShortcutsOpen,
     setAuthModalOpen,
@@ -114,7 +116,14 @@ const GlobalKeyboardShortcuts: React.FC = () => {
       }
       if (lightbox) {
         closeLightbox();
-      } else if (composer.open || reportTarget || editProfileOpen || scheduledModalOpen || draftsModalOpen) {
+      } else if (
+        composer.open ||
+        reportTarget ||
+        guestInteraction ||
+        editProfileOpen ||
+        scheduledModalOpen ||
+        draftsModalOpen
+      ) {
         // Handled inside respective modal
         return;
       } else if (shortcutsOpen) {
@@ -146,6 +155,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     inspector,
     closeInspector,
     reportTarget,
+    guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
     confirmDialog,
@@ -156,9 +166,13 @@ const GlobalKeyboardShortcuts: React.FC = () => {
   // Global single-character shortcuts (n, ?)
   useCharacterShortcut((e) => {
     if (confirmDialog) return;
-    if (e.key === 'n' && activeSession && activeSession.mode !== 'public') {
+    if (e.key === 'n' && activeSession) {
       e.preventDefault();
-      openComposer();
+      if (activeSession.mode !== 'public') {
+        openComposer();
+      } else {
+        openGuestInteraction({ action: 'compose' });
+      }
     } else if (e.key === '?') {
       e.preventDefault();
       setShortcutsOpen(!shortcutsOpen);
@@ -240,6 +254,7 @@ const OverlayModalsHost: React.FC = () => {
     composer,
     editProfileOpen,
     reportTarget,
+    guestInteraction,
     scheduledModalOpen,
     draftsModalOpen,
     lightbox,
@@ -251,6 +266,7 @@ const OverlayModalsHost: React.FC = () => {
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||
     Boolean(lightbox) ||
@@ -320,6 +336,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
     confirmDialog,
@@ -332,6 +349,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||
     Boolean(lightbox) ||

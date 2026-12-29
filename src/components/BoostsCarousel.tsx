@@ -21,7 +21,7 @@ interface BoostSlideProps {
 
 const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onStatusChange }) => {
   const { client, capabilities, prefs } = useAppCore();
-  const { navigate, openInspector, openComposer, announce, confirm } = useAppActions();
+  const { navigate, openInspector, openComposer, openGuestInteraction, announce, confirm } = useAppActions();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
 
   useEffect(() => {
@@ -32,8 +32,8 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
     (m) => m.type === 'image' && (m.preview_url || m.url),
   );
   const canInteract = Boolean(client?.isAuthenticated);
-  const canQuote =
-    canInteract &&
+  const boostAllowed = orig.visibility !== 'direct' && orig.visibility !== 'private';
+  const quoteAllowed =
     capabilities.quoteAuthoring &&
     orig.quote_approval?.current_user !== 'denied' &&
     orig.visibility !== 'private' &&
@@ -157,41 +157,65 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
           label="Reply"
           count={orig.replies_count}
           className="boost-action-btn"
-          disabled={!canInteract}
           icon={<MessageCircle size={17} aria-hidden="true" />}
-          onClick={() => openInspector({ kind: 'thread', statusId: orig.id, focusReply: true })}
+          onClick={() => {
+            if (!canInteract) {
+              openGuestInteraction({ action: 'reply', status: orig });
+              return;
+            }
+            openInspector({ kind: 'thread', statusId: orig.id, focusReply: true });
+          }}
         />
 
         <StatusActionButton
           label="Boost"
           count={orig.reblogs_count}
           className={`boost-action-btn ${orig.reblogged ? 'is-boosted' : ''}`.trim()}
-          disabled={!canInteract || orig.visibility === 'direct' || orig.visibility === 'private'}
+          disabled={!boostAllowed}
           pending={isPending('boost')}
           pressed={Boolean(orig.reblogged)}
           icon={<Repeat2 size={17} aria-hidden="true" />}
-          onClick={handleBoost}
+          onClick={
+            canInteract
+              ? handleBoost
+              : () => openGuestInteraction({ action: 'boost', status: orig })
+          }
         />
 
         <StatusActionButton
           label="Favorite"
           count={orig.favourites_count}
           className={`boost-action-btn ${orig.favourited ? 'is-faved' : ''}`.trim()}
-          disabled={!canInteract}
           pending={isPending('fav')}
           pressed={Boolean(orig.favourited)}
           icon={<Star size={17} fill={orig.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
-          onClick={handleFav}
+          onClick={
+            canInteract
+              ? handleFav
+              : () => openGuestInteraction({ action: 'favourite', status: orig })
+          }
         />
 
         {capabilities.quoteAuthoring && (
           <StatusActionButton
             label="Quote"
             className="boost-action-btn"
-            disabled={!canQuote}
-            title={canQuote ? 'Quote this post' : 'Author disabled quotes on this post'}
+            disabled={!quoteAllowed}
+            title={
+              !quoteAllowed
+                ? 'Author disabled quotes on this post'
+                : canInteract
+                  ? 'Quote this post'
+                  : 'Sign in or interact to quote this post'
+            }
             icon={<Quote size={16} aria-hidden="true" />}
-            onClick={() => openComposer({ quoteStatus: orig })}
+            onClick={() => {
+              if (!canInteract) {
+                openGuestInteraction({ action: 'quote', status: orig });
+                return;
+              }
+              openComposer({ quoteStatus: orig });
+            }}
           />
         )}
       </div>

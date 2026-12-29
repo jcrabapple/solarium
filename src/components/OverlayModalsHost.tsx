@@ -27,6 +27,9 @@ const DraftsModal = lazy(() =>
 const ShortcutsModal = lazy(() =>
   import('./ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
 );
+const GuestInteractionModal = lazy(() =>
+  import('./GuestInteractionModal').then((m) => ({ default: m.GuestInteractionModal })),
+);
 
 export const ModalLoadingFallback: React.FC = () => (
   <div className="modal-backdrop">
@@ -69,6 +72,7 @@ export const OverlayModalsHost: React.FC = () => {
     lightbox,
     shortcutsOpen,
     authModalOpen,
+    guestInteraction,
   } = useAppOverlays();
   const {
     closeComposer,
@@ -79,6 +83,7 @@ export const OverlayModalsHost: React.FC = () => {
     closeLightbox,
     setShortcutsOpen,
     setAuthModalOpen,
+    closeGuestInteraction,
   } = useAppActions();
 
   return (
@@ -146,6 +151,14 @@ export const OverlayModalsHost: React.FC = () => {
         onClose={() => setAuthModalOpen(false)}
       >
         <AuthScreen isModal />
+      </ModalBoundarySlot>
+      <ModalBoundarySlot
+        open={Boolean(guestInteraction)}
+        title="Interaction dialog could not load"
+        description="We couldn’t open the sign-in and remote interaction dialog right now. Your timeline is unaffected."
+        onClose={closeGuestInteraction}
+      >
+        <GuestInteractionModal />
       </ModalBoundarySlot>
     </>
   );

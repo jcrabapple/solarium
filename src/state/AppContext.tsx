@@ -162,6 +162,19 @@ export interface ReportTarget {
   status?: Status;
 }
 
+export type GuestInteractionAction =
+  | 'reply'
+  | 'boost'
+  | 'favourite'
+  | 'quote'
+  | 'bookmark'
+  | 'compose';
+
+export interface GuestInteractionPrompt {
+  action: GuestInteractionAction;
+  status?: Status | null;
+}
+
 export interface MentionCandidate {
   account: Account;
   following: boolean;
@@ -297,6 +310,8 @@ export interface AppActionsContextValue {
   setMobileSearchOpen: (open: boolean) => void;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
+  openGuestInteraction: (prompt: GuestInteractionPrompt) => void;
+  closeGuestInteraction: () => void;
   setEditProfileOpen: (open: boolean) => void;
   setScheduledModalOpen: (open: boolean) => void;
   setDraftsModalOpen: (open: boolean) => void;
@@ -332,6 +347,7 @@ export interface AppOverlaysContextValue {
   mobileMenuOpen: boolean;
   mobileSearchOpen: boolean;
   reportTarget: ReportTarget | null;
+  guestInteraction: GuestInteractionPrompt | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
   draftsModalOpen: boolean;
@@ -422,6 +438,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [guestInteraction, setGuestInteraction] = useState<GuestInteractionPrompt | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
@@ -1239,6 +1256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setRoute({ view: 'home' });
         resetSessionStateForNavigation({ view: 'home' }, true);
         setAuthModalOpen(false);
+        setGuestInteraction(null);
         announce(`Signed in as @${account.acct} on ${instance}`);
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'OAuth sign-in failed.');
@@ -1269,6 +1287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resetSessionStateForNavigation({ view: 'home' }, true);
     setInspectorStack([]);
     setAuthModalOpen(false);
+    setGuestInteraction(null);
     announce('Launched interactive Mastodon 5.0 demo workspace');
   }, [announce, resetSessionStateForNavigation]);
 
@@ -1295,6 +1314,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetSessionStateForNavigation({ view: 'local' }, true);
       setInspectorStack([]);
       setAuthModalOpen(false);
+      setGuestInteraction(null);
       announce(`Browsing public timeline on ${instance}`);
     },
     [announce, resetSessionStateForNavigation],
@@ -1313,6 +1333,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveSessionId(sessionId);
       setInspectorStack([]);
       setDraftsModalOpen(false);
+      setGuestInteraction(null);
       const nextRoute: RouteState = target.mode === 'public' ? { view: 'local' } : { view: 'home' };
       setRoute(nextRoute);
       resetSessionStateForNavigation(nextRoute, true);
@@ -1692,6 +1713,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReportTarget(null);
   }, []);
 
+  const openGuestInteraction = useCallback((prompt: GuestInteractionPrompt) => {
+    setGuestInteraction(prompt);
+  }, []);
+
+  const closeGuestInteraction = useCallback(() => {
+    setGuestInteraction(null);
+  }, []);
+
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
     if (confirmResolverRef.current) {
       const prevResolve = confirmResolverRef.current;
@@ -1799,6 +1828,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openGuestInteraction,
+      closeGuestInteraction,
       setEditProfileOpen,
       setScheduledModalOpen,
       setDraftsModalOpen,
@@ -1844,6 +1875,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openGuestInteraction,
+      closeGuestInteraction,
       setEditProfileOpen,
       setScheduledModalOpen,
       setDraftsModalOpen,
@@ -1887,6 +1920,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
       draftsModalOpen,
@@ -1902,6 +1936,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
       draftsModalOpen,
