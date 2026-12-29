@@ -1290,6 +1290,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return cached;
     }
     const existing = mentionDirectoryInFlightRef.current.get(key);
+    if (existing) {
+      return existing;
+    }
+    const sessionGen = sessionGenRef.current;
+    const req = (async () => {
+      try {
+        let accId = currentAccountRef.current?.id ?? activeSessionRef.current?.account?.id ?? null;
+        if (!accId) {
+          const acc = await client.verifyCredentials().catch(() => null);
+          if (sessionGenRef.current !== sessionGen || !acc) {
+            return [] as MentionCandidate[];
+          }
+          accId = acc.id;
+        }
+        const [followingResult, followersResult] = await Promise.allSettled([
+          client.getFollowing(accId, 80),
+          client.getFollowers(accId, 80),
+        ]);
+        if (sessionGenRef.current !== sessionGen) {
+          return [] as MentionCandidate[];
+        }
+        // If both directory requests failed, do not poison the cache with an empty result.
+        if (followingResult.status === 'rejected' && followersResult.status === 'rejected') {
+          return [] as MentionCandidate[];
+        }
+        const followingList = followingResult.status === 'fulfilled' ? followingResult.value : [];
+        const followersList = followersResult.status === 'fulfilled' ? followersResult.value : [];
+        const byId = new Map<string, MentionCandidate>();
+        for (const a of followingList) {
+          if (a.id === accId) continue;
+          byId.set(a.id, { account: a, following: true, followedBy: false });
+        }
+        for (const a of followersList) {
+          if (a.id === accId) continue;
+          const prev = byId.get(a.id);
+          if (prev) prev.followedBy = true;
+          else byId.set(a.id, { account: a, following: false, followedBy: true });
+        }
+        const notifActors =
+          recentNotifActorsRef.current?.sessionKey === key
+            ? recentNotifActorsRef.current.accounts
+            : [];
+        for (const a of notifActors) {
+          if (a.id === accId || byId.has(a.id)) continue;
+          byId.set(a.id, { account: a, following: false, followedBy: false });
+        }
+        const result = Array.from(byId.values());
+        mentionDirectoryCacheRef.current.set(key, result);
+        setMentionDirectory(result);
+        return result;
+      } catch {
+        return [] as MentionCandidate[];
+      } finally {
+        mentionDirectoryInFlightRef.current.delete(key);
+      }
+    })();
+    mentionDirectoryInFlightRef.current.set(key, req);
+    return req;
+  }, [client, sessionKey]);
+
+  const consumePrefetchedConversations = useCallback(():
+    | PaginatedResult<Conversation>
+    | Promise<PaginatedResult<Conversation>>
+    | null => {
+    idleConversationsCancelRef.current?.();
+    idleConversationsCancelRef.current = null;
+    if (!sessionKey) return null;
+    if (prefetchedConversationsRef.current?.sessionKey === sessionKey) {
+      const { page } = prefetchedConversationsRef.current;
+      prefetchedConversationsRef.current = null;
+      return page;
+    }
+    if (conversationsInFlightRef.current?.sessionKey === sessionKey) {
+      const { promise } = conversationsInFlightRef.current;
+      conversationsInFlightRef.current = null;
+      return promise;
+    }
+    return null;
+  }, [sessionKey]);
+
+
   const ensureTagDirectory = useCallback(async (): Promise<HashtagCandidate[]> => {
     if (!client || !sessionKey) {
       return [];
