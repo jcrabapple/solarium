@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { ExternalLink, Globe, LogIn, Sparkles, Sun, UserPlus, X } from 'lucide-react';
+import { ExternalLink, Globe, LogIn, Sun, UserPlus, X } from 'lucide-react';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 const SUGGESTED_SERVERS = ['mastodon.social', 'hachyderm.io', 'fosstodon.org', 'infosec.exchange'];
+const EMPTY_SERVER_ERROR = 'Enter a Mastodon server domain, e.g. mastodon.social';
 
 interface AuthScreenProps {
   isModal?: boolean;
@@ -19,14 +20,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const serverInputRef = useRef<HTMLInputElement>(null);
 
   useDialogFocusTrap(isModal, modalRef);
 
   const errorMessage = localError || authError;
+  const normalizedServer = server.trim().toLowerCase();
+
+  const handleServerChange = (nextValue: string) => {
+    setServer(nextValue);
+    if (localError) setLocalError(null);
+    if (authError) clearAuthError();
+  };
 
   const runAction = async (kind: 'oauth' | 'create' | 'public' | 'demo') => {
     clearAuthError();
     setLocalError(null);
+
+    if (kind !== 'demo' && !server.trim()) {
+      setLocalError(EMPTY_SERVER_ERROR);
+      serverInputRef.current?.focus();
+      return;
+    }
+
     setBusy(kind);
     try {
       if (kind === 'demo') {
@@ -47,98 +63,118 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
 
   const authPanel = (
     <section className="auth-panel" aria-label="Connect to Mastodon">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.45rem' }}>Connect a Server</h2>
+      <div className="auth-panel-header">
+        <h2 className="auth-panel-title">Connect a Server</h2>
         {isModal && (
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setAuthModalOpen(false)}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Close"
+            onClick={() => setAuthModalOpen(false)}
+          >
             <X size={18} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <button
-        type="button"
-        className="compose-cta"
-        style={{ marginTop: 0, marginBottom: 18 }}
-        disabled={Boolean(busy)}
-        onClick={() => void runAction('demo')}
-      >
-        <Sparkles size={18} aria-hidden="true" />
-        <span>{busy === 'demo' ? 'Launching…' : 'Launch Interactive Demo'}</span>
-      </button>
-
-      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', marginBottom: 16 }}>
-        — or connect to your Mastodon server —
-      </div>
-
       <form
+        className="auth-server-form"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void runAction('oauth');
         }}
-        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
       >
         <div>
-          <label htmlFor="server-input" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 5 }}>
+          <label htmlFor="server-input" className="auth-field-label">
             Mastodon server domain
           </label>
           <input
+            ref={serverInputRef}
             id="server-input"
             type="text"
             className="input"
             placeholder="e.g. mastodon.social"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={Boolean(errorMessage)}
+            aria-describedby={errorMessage ? 'server-input-error' : undefined}
             value={server}
-            onChange={(e) => setServer(e.target.value)}
+            onChange={(e) => handleServerChange(e.target.value)}
           />
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {SUGGESTED_SERVERS.map((host) => (
-            <button
-              key={host}
-              type="button"
-              className="btn btn-sm"
-              style={{ fontSize: '0.76rem' }}
-              onClick={() => setServer(host)}
-            >
-              {host}
-            </button>
-          ))}
+        <div className="auth-server-chips" role="group" aria-label="Popular Mastodon servers">
+          {SUGGESTED_SERVERS.map((host) => {
+            const isSelected = normalizedServer === host;
+            return (
+              <button
+                key={host}
+                type="button"
+                className={`auth-server-chip${isSelected ? ' is-selected' : ''}`}
+                aria-pressed={isSelected}
+                onClick={() => handleServerChange(host)}
+              >
+                {host}
+              </button>
+            );
+          })}
         </div>
 
         {errorMessage && (
-          <div className="state-banner" style={{ margin: 0 }} role="alert">
+          <div id="server-input-error" className="state-banner" style={{ margin: 0 }} role="alert">
             <span>{errorMessage}</span>
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
-          <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
-            <LogIn size={15} aria-hidden="true" />
-            {busy === 'oauth' ? 'Redirecting…' : 'Sign in'}
+        <div className="auth-actions">
+          <button type="submit" className="btn btn-primary auth-primary-cta" disabled={Boolean(busy)}>
+            <LogIn size={16} aria-hidden="true" />
+            <span>{busy === 'oauth' ? 'Redirecting…' : 'Sign in'}</span>
           </button>
+
           <button
             type="button"
-            className="btn"
+            className="btn auth-secondary-cta"
             disabled={Boolean(busy)}
             title="Create a new account on this server"
             onClick={() => void runAction('create')}
           >
             <UserPlus size={15} aria-hidden="true" />
-            Create Account
+            <span>Create Account</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost auth-ghost-cta"
+            disabled={Boolean(busy)}
+            onClick={() => void runAction('public')}
+          >
+            <Globe size={15} aria-hidden="true" />
+            <span>{busy === 'public' ? 'Connecting…' : 'Browse public timeline without signing in'}</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={Boolean(busy)}
-          onClick={() => void runAction('public')}
-        >
-          <Globe size={15} aria-hidden="true" />
-          {busy === 'public' ? 'Connecting…' : 'Browse public timeline without signing in'}
-        </button>
       </form>
+
+      {!isModal && (
+        <div className="auth-demo-footer">
+          <span>Want to look around first? </span>
+          <button
+            type="button"
+            className="auth-demo-link"
+            disabled={Boolean(busy)}
+            aria-label={
+              busy === 'demo'
+                ? 'Launching interactive demo…'
+                : 'Try interactive demo (Launch Interactive Demo)'
+            }
+            onClick={() => void runAction('demo')}
+          >
+            {busy === 'demo' ? 'Launching…' : 'Try interactive demo'}
+          </button>
+        </div>
+      )}
     </section>
   );
 
@@ -166,52 +202,58 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   return (
     <main className="auth-page">
       <div className="auth-shell">
+        <header className="auth-mobile-header">
+          <span className="brand-sun auth-mobile-sun" aria-hidden="true">
+            <Sun size={22} />
+          </span>
+          <div className="auth-mobile-brand-copy">
+            <span className="auth-mobile-wordmark">Solarium</span>
+            <p className="auth-mobile-subtitle">A calm, sunlit room for Mastodon.</p>
+          </div>
+        </header>
+
         <section className="auth-hero" aria-label="About Solarium">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="brand-sun" style={{ width: 38, height: 38, borderRadius: 11 }} aria-hidden="true">
-              <Sun size={22} />
-            </span>
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700 }}>Solarium</span>
-            <span className="version-pill">Mastodon Web Client</span>
+          <div className="auth-hero-desktop-brand">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="brand-sun" style={{ width: 38, height: 38, borderRadius: 11 }} aria-hidden="true">
+                <Sun size={22} />
+              </span>
+              <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700 }}>Solarium</span>
+              <span className="version-pill">Mastodon Web Client</span>
+            </div>
+
+            <h1>A calm, sunlit room for the Fediverse.</h1>
+            <p className="auth-hero-intro">
+              A focused timeline with live thread and profile panels beside it — so you can read conversations,
+              follow replies, and explore communities without losing your place.
+            </p>
           </div>
 
-          <h1>A calm, sunlit room for the Fediverse.</h1>
-          <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.98rem' }}>
-            Inspired by{' '}
-            <a href="https://github.com/elk-zone/elk" target="_blank" rel="noopener noreferrer">
-              Elk
-            </a>{' '}
-            and{' '}
-            <a href="https://github.com/cheeaun/phanpy" target="_blank" rel="noopener noreferrer">
-              Phanpy
-            </a>
-            : a focused single-column timeline flanked by intelligent left and right rails — so your threads,
-            profiles, boosts carousel, and controls work in harmony without losing your place.
-          </p>
+          <h2 className="auth-hero-mobile-title">Why Solarium</h2>
 
           <div className="feature-pills">
             <div className="feature-pill">
-              <strong>Single-Column + Smart Rails</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
-                Timeline lens on the left; live thread &amp; profile inspector on the right.
+              <strong>Focused Timeline &amp; Live Threads</strong>
+              <div className="feature-pill-desc">
+                Read your feed in the center while threads and profiles open beside it.
               </div>
             </div>
             <div className="feature-pill">
               <strong>Modern Mastodon Features</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
-                Quote posts, curated collections, grouped notifications, and streamlined sign-up.
+              <div className="feature-pill-desc">
+                Quote posts, curated lists, grouped notifications, and multi-account switching.
               </div>
             </div>
             <div className="feature-pill">
-              <strong>Grouped Boosts Carousel</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
+              <strong>Calm Boosts Strip</strong>
+              <div className="feature-pill-desc">
                 Groups consecutive boosts into a scannable strip so original posts shine.
               </div>
             </div>
             <div className="feature-pill">
-              <strong>Built for Accessibility</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
-                Full keyboard nav, High-Contrast theme, ALT readers &amp; reduced motion.
+              <strong>Comfortable &amp; Keyboard-Ready</strong>
+              <div className="feature-pill-desc">
+                Full keyboard navigation, high-contrast themes, alt-text readers, and reduced motion.
               </div>
             </div>
           </div>

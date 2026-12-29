@@ -460,23 +460,23 @@ const SolariumWorkspace: React.FC = () => {
   const renderCenter = () => {
     switch (route.view) {
       case 'home':
-        return <TimelineView key="home" kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
       case 'local':
-        return <TimelineView key="local" kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
+        return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
-        return <TimelineView key="federated" kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
+        return <TimelineView key={`${activeSession.id}:federated`} kind="federated" title="Federated Timeline" subtitle="Public posts across connected servers" />;
       case 'bookmarks':
-        return <TimelineView key="bookmarks" kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
+        return <TimelineView key={`${activeSession.id}:bookmarks`} kind="bookmarks" title="Bookmarks" subtitle="Privately saved posts" />;
       case 'favourites':
-        return <TimelineView key="favourites" kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
+        return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favourites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
       case 'list': {
         const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
-        return <TimelineView key={`list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
+        return <TimelineView key={`${activeSession.id}:list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
       }
       case 'tag':
-        return <TimelineView key={`tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
+        return <TimelineView key={`${activeSession.id}:tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
         return <NotificationsView />;
       case 'messages':
@@ -492,7 +492,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'settings':
         return <SettingsView />;
       default:
-        return <TimelineView kind="home" title="Home" subtitle={activeSession.instance} />;
+        return <TimelineView key={`${activeSession.id}:default`} kind="home" title="Home" subtitle={activeSession.instance} />;
     }
   };
 

@@ -190,10 +190,12 @@ describe('Plain-language copy pass across Auth, Composer, Settings, and Push', (
   it('uses plain outcome-focused copy on AuthScreen without version numbers or insider terms', async () => {
     render(<App />);
 
-    expect(await screen.findByRole('button', { name: /^Launch Interactive Demo$/i })).toBeInTheDocument();
-    expect(screen.getByText(/connect to your Mastodon server/i)).toBeInTheDocument();
-    expect(screen.getByText('Grouped Boosts Carousel')).toBeInTheDocument();
-    expect(screen.getByText('Built for Accessibility')).toBeInTheDocument();
+    const demoBtn = await screen.findByRole('button', { name: /Try interactive demo/i });
+    expect(demoBtn).toBeInTheDocument();
+    expect(demoBtn).not.toHaveAccessibleName(/Mastodon 5\.0/i);
+    expect(screen.getByLabelText(/Mastodon server domain/i)).toBeInTheDocument();
+    expect(screen.getByText('Calm Boosts Strip')).toBeInTheDocument();
+    expect(screen.getByText('Comfortable & Keyboard-Ready')).toBeInTheDocument();
 
     expect(screen.queryByText(/Mastodon 5\.0/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Mastodon instance/i)).not.toBeInTheDocument();
@@ -205,7 +207,7 @@ describe('Plain-language copy pass across Auth, Composer, Settings, and Push', (
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole('button', { name: /^Launch Interactive Demo$/i }));
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });

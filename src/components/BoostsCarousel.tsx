@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Hash, MessageCircle, Quote, Repeat2, Star } 
 import type { Status } from '../api/types';
 import { formatRelativeTime } from '../utils/html';
 import { useAppActions, useAppCore } from '../state/AppContext';
+import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
 import { StatusActionButton } from './StatusActionButton';
 
@@ -19,10 +20,9 @@ interface BoostSlideProps {
 }
 
 const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onStatusChange }) => {
-  const { client, capabilities } = useAppCore();
-  const { navigate, openInspector, openComposer, announce } = useAppActions();
+  const { client, capabilities, prefs } = useAppCore();
+  const { navigate, openInspector, openComposer, announce, confirm } = useAppActions();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   useEffect(() => {
     setOrig(item.reblog ?? item);
@@ -45,36 +45,23 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
     onStatusChange?.(item.reblog ? { ...item, reblog: unwrapped } : unwrapped);
   };
 
-  const handleBoost = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!client?.isAuthenticated || busyAction) return;
-    setBusyAction('boost');
-    try {
-      const next = await client.reblogStatus(orig.id, !orig.reblogged);
-      const unwrapped = next.reblog ?? next;
-      syncUpdate(unwrapped);
-      announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post', false);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to update boost');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleFav = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!client?.isAuthenticated || busyAction) return;
-    setBusyAction('fav');
-    try {
-      const next = await client.favouriteStatus(orig.id, !orig.favourited);
-      syncUpdate(next);
-      announce(next.favourited ? 'Favourited post' : 'Removed favourite', false);
-    } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to update favourite');
-    } finally {
-      setBusyAction(null);
-    }
-  };
+  const { isPending, handleBoost, handleFav } = useOptimisticStatusActions({
+    status: orig,
+    client,
+    syncUpdate,
+    announce,
+    confirmBoost:
+      prefs?.confirmBeforeBoost && confirm
+        ? (sourceStatus) =>
+            confirm({
+              title: 'Boost post?',
+              description: `Boost this post by @${sourceStatus.account.acct} to your followers?`,
+              confirmLabel: 'Boost post',
+              tone: 'default',
+            })
+        : undefined,
+    defaultBoostVisibility: prefs?.defaultBoostVisibility,
+  });
 
   const authorLabel = orig.account.display_name || orig.account.username;
 
@@ -180,6 +167,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
           count={orig.reblogs_count}
           className={`boost-action-btn ${orig.reblogged ? 'is-boosted' : ''}`.trim()}
           disabled={!canInteract || orig.visibility === 'direct' || orig.visibility === 'private'}
+          pending={isPending('boost')}
           pressed={Boolean(orig.reblogged)}
           icon={<Repeat2 size={17} aria-hidden="true" />}
           onClick={handleBoost}
@@ -190,6 +178,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
           count={orig.favourites_count}
           className={`boost-action-btn ${orig.favourited ? 'is-faved' : ''}`.trim()}
           disabled={!canInteract}
+          pending={isPending('fav')}
           pressed={Boolean(orig.favourited)}
           icon={<Star size={17} fill={orig.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
           onClick={handleFav}
