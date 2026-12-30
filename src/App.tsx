@@ -532,6 +532,9 @@ const SolariumWorkspace: React.FC = () => {
                 <Sun size={15} />
               </span>
               <span>Solarium</span>
+              {activeSession.mode === 'demo' && (
+                <span className="demo-mode-badge demo-mode-badge-sm mobile-demo-badge">Demo</span>
+              )}
             </button>
 
             <MobileSearchButton />

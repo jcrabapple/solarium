@@ -188,18 +188,20 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     });
 
     const leftRail = screen.getByLabelText('Primary navigation and timeline controls');
+    const mobileTopbar = document.querySelector('.mobile-topbar') as HTMLElement;
+    expect(within(mobileTopbar).getByText('Demo')).toBeInTheDocument();
     const switcherBtn = within(leftRail).getByRole('button', { name: /Switch or add account/i });
     const iconSvg = switcherBtn.querySelector('svg');
     expect(iconSvg).not.toBeNull();
     expect(iconSvg?.classList.contains('lucide-chevrons-up-down')).toBe(true);
     expect(iconSvg?.classList.contains('lucide-plus')).toBe(false);
 
-    // Open account switcher and click sign out -> opens confirmation dialog
+    // Open account switcher and click exit demo -> opens confirmation dialog
     await user.click(switcherBtn);
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Exit demo workspace/i }));
 
     const confirmDialog = await screen.findByRole('alertdialog');
-    expect(within(confirmDialog).getByText(/Sign out of @alex@solarium\.demo\?/i)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/Exit demo workspace\?/i)).toBeInTheDocument();
 
     // Canceling keeps the session active
     await user.click(within(confirmDialog).getByRole('button', { name: /^Cancel$/i }));
@@ -209,9 +211,9 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
 
     // Confirming removes the session and returns to the welcome screen
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Exit demo workspace/i }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog2).getByRole('button', { name: /^Sign out$/i }));
+    await user.click(within(confirmDialog2).getByRole('button', { name: /^Exit demo$/i }));
     expect(await screen.findByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
   }, 15000);
 });
