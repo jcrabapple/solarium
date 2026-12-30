@@ -79,6 +79,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     if (!label) return;
     document.title = routeToTitle({ view: 'profile', accountId }, { profileName: label });
   }, [account, accountId]);
+  useEffect(() => {
+    if (!currentAccount || currentAccount.id !== accountId) return;
+    setAccount((prev) => (prev && prev.id === currentAccount.id ? { ...prev, ...currentAccount } : prev));
+  }, [currentAccount, accountId]);
+
   const {
     busy: relationshipBusy,
     handleToggleFollow,
@@ -241,7 +246,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         </div>
       </header>
 
-      {account.header && <img src={account.header_static || account.header} alt="" className="profile-banner" />}
+      {account.header && !/\/missing\.png(?:$|\?)/.test(account.header_static || account.header) && (
+        <img src={account.header_static || account.header} alt="" className="profile-banner" />
+      )}
 
       <div className="profile-meta-box">
         <div className="profile-top-row">
