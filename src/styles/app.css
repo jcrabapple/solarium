@@ -1028,6 +1028,22 @@ button {
   border-radius: var(--radius-sm);
 }
 
+.btn[aria-pressed='true']:not(.btn-primary):not(.btn-danger),
+.composer-tool-btn[aria-expanded='true'],
+.quick-emoji-btn[aria-expanded='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+.btn[aria-pressed='true']:not(.btn-primary):not(.btn-danger):hover:not(:disabled),
+.composer-tool-btn[aria-expanded='true']:hover:not(:disabled),
+.quick-emoji-btn[aria-expanded='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
 .input,
 .textarea,
 .select {
@@ -1038,6 +1054,26 @@ button {
   padding: 9px 12px;
   color: var(--text-primary);
   font-size: 0.92rem;
+}
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--bg-surface-elevated);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  padding-right: 32px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+.select:hover:not(:disabled) {
+  border-color: var(--accent);
+  background-color: var(--bg-surface-hover);
+}
+.select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .input::placeholder,
 .textarea::placeholder,
@@ -2824,7 +2860,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .composer-footer-actions {
@@ -2845,21 +2881,27 @@ button {
 
 .composer-footer-select {
   width: auto;
-  padding: 5px 8px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 28px 0 10px;
+  border-radius: var(--radius-sm);
   font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.2;
+  background-position: right 8px center;
 }
 
-.composer-footer-select-visibility {
-  max-width: 108px;
+.composer-footer-select--visibility {
+  max-width: 118px;
 }
 
-.composer-footer-select-quote {
-  max-width: 142px;
+.composer-footer-select--quote {
+  max-width: 152px;
 }
 
 .composer-footer .language-picker-trigger.is-compact {
   max-width: 124px;
-  padding: 4px 8px;
+  padding: 0 9px;
   font-size: 0.8rem;
 }
 
@@ -2938,6 +2980,32 @@ button {
 .composer-card.is-drag-active {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-lg);
+}
+
+.composer-icon-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.composer-tool-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-control);
+  color: var(--text-secondary);
+}
+
+.composer-tool-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 
 .composer-drop-overlay {
@@ -4643,10 +4711,12 @@ button {
 
 .language-picker-trigger.is-compact {
   width: auto;
-  min-height: 30px;
+  height: 34px;
+  min-height: 34px;
   max-width: 152px;
-  padding: 5px 10px;
-  border-radius: var(--radius-pill);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border-color: var(--border-control);
   font-size: 0.82rem;
   gap: 6px;
   white-space: nowrap;
