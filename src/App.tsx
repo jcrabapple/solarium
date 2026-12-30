@@ -286,10 +286,11 @@ const OverlayModalsHost: React.FC = () => {
 
 const FeedbackAnnouncer: React.FC = () => {
   const { toast, liveMessage } = useAppFeedback();
+  const { lightbox } = useAppOverlays();
 
   return (
     <>
-      {toast && (
+      {toast && !lightbox && (
         <div className="toast" role="status">
           {toast}
         </div>
