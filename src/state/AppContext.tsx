@@ -20,7 +20,7 @@ import {
   type IMastodonClient,
   type StreamEventType,
 } from '../api/client';
-import { detectCapabilities } from '../api/capabilities';
+import { detectCapabilities, probeFullTextSearch } from '../api/capabilities';
 import { areRoutesEqual, pathToRoute, routeToKey, routeToPath } from '../utils/routing';
 import { createTimelineCache, type TimelineCache } from '../utils/timelineCache';
 import { clearRecentSearches } from '../utils/recentSearches';
@@ -107,7 +107,14 @@ export type RouteState =
   | { view: 'local' }
   | { view: 'federated' }
   | { view: 'explore' }
-  | { view: 'search'; query?: string; tab?: SearchTab }
+  | {
+      view: 'search';
+      query?: string;
+      tab?: SearchTab;
+      accountId?: string;
+      accountLabel?: string;
+      following?: boolean;
+    }
   | { view: 'bookmarks' }
   | { view: 'favourites' }
   | { view: 'lists'; createList?: boolean }
@@ -147,6 +154,14 @@ export function resolveRouteForSessionSwitch(
       currentRoute.tab === 'moderation')
   ) {
     return { view: 'settings', tab: 'preferences' };
+  }
+  if (currentRoute.view === 'search') {
+    return {
+      view: 'search',
+      ...(currentRoute.query ? { query: currentRoute.query } : {}),
+      ...(currentRoute.tab ? { tab: currentRoute.tab } : {}),
+      ...(targetMode !== 'public' && currentRoute.following ? { following: true } : {}),
+    };
   }
   return currentRoute;
 }
@@ -387,6 +402,7 @@ export interface AppActionsContextValue {
     | Promise<PaginatedResult<Conversation>>
     | null;
   ensureTagDirectory: () => Promise<HashtagCandidate[]>;
+  ensureFullTextSearchCapability: () => Promise<boolean>;
   subscribeUserStream: (listener: (ev: StreamEvent) => void) => () => void;
   openLightbox: (media: MediaAttachment[], index: number) => void;
   closeLightbox: () => void;
@@ -842,9 +858,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [sessionKey, sessionMode, sessionInstance, sessionToken, demoClient]);
 
-  const capabilities = useMemo(() => detectCapabilities(instanceInfo), [instanceInfo]);
+  const fullTextSearchCacheRef = useRef<Map<string, boolean>>(new Map());
+  const fullTextSearchInflightRef = useRef<Map<string, Promise<boolean>>>(new Map());
+  const [fullTextSearchState, setFullTextSearchState] = useState<{
+    sessionKey: string | null;
+    enabled: boolean | null;
+  }>({ sessionKey: null, enabled: null });
+
+  const resolvedFullTextSearch = useMemo<boolean | null>(() => {
+    if (!sessionKey) return null;
+    if (sessionMode === 'demo') return true;
+    if (sessionMode === 'public') return false;
+    if (fullTextSearchState.sessionKey === sessionKey && fullTextSearchState.enabled !== null) {
+      return fullTextSearchState.enabled;
+    }
+    const cached = fullTextSearchCacheRef.current.get(sessionKey);
+    return cached !== undefined ? cached : null;
+  }, [sessionKey, sessionMode, fullTextSearchState]);
+
+  const capabilities = useMemo(
+    () => detectCapabilities(instanceInfo, { fullTextSearch: resolvedFullTextSearch }),
+    [instanceInfo, resolvedFullTextSearch],
+  );
   const capabilitiesRef = useRef<MastodonCapabilities>(capabilities);
   capabilitiesRef.current = capabilities;
+
+  const ensureFullTextSearchCapability = useCallback(async (): Promise<boolean> => {
+    if (!sessionKey || !client) return false;
+    if (sessionMode === 'demo') {
+      fullTextSearchCacheRef.current.set(sessionKey, true);
+      return true;
+    }
+    if (sessionMode === 'public' || !client.isAuthenticated) {
+      fullTextSearchCacheRef.current.set(sessionKey, false);
+      setFullTextSearchState({ sessionKey, enabled: false });
+      return false;
+    }
+    const cached = fullTextSearchCacheRef.current.get(sessionKey);
+    if (cached !== undefined) {
+      setFullTextSearchState((prev) =>
+        prev.sessionKey === sessionKey && prev.enabled === cached
+          ? prev
+          : { sessionKey, enabled: cached },
+      );
+      return cached;
+    }
+    const inflight = fullTextSearchInflightRef.current.get(sessionKey);
+    if (inflight) return inflight;
+
+    const sessionGen = sessionGenRef.current;
+    const probeKey = sessionKey;
+    const promise = probeFullTextSearch(client)
+      .then((enabled) => {
+        fullTextSearchCacheRef.current.set(probeKey, enabled);
+        if (sessionGenRef.current === sessionGen) {
+          setFullTextSearchState({ sessionKey: probeKey, enabled });
+        }
+        return enabled;
+      })
+      .finally(() => {
+        if (fullTextSearchInflightRef.current.get(probeKey) === promise) {
+          fullTextSearchInflightRef.current.delete(probeKey);
+        }
+      });
+
+    fullTextSearchInflightRef.current.set(probeKey, promise);
+    return promise;
+  }, [client, sessionKey, sessionMode]);
 
   // Apply theme, accent, font scale, reduced motion to document root + listen to OS theme & motion changes
   useEffect(() => {
@@ -2215,6 +2295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ensureMentionDirectory,
       consumePrefetchedConversations,
       ensureTagDirectory,
+      ensureFullTextSearchCapability,
       subscribeUserStream,
       openLightbox,
       closeLightbox,
@@ -2266,6 +2347,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ensureMentionDirectory,
       consumePrefetchedConversations,
       ensureTagDirectory,
+      ensureFullTextSearchCapability,
       subscribeUserStream,
       openLightbox,
       closeLightbox,

@@ -4,6 +4,7 @@ import {
   FolderHeart,
   Pencil,
   Pin,
+  Search,
 } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
@@ -29,7 +30,8 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount, prefs } = useAppCore();
-  const { openInspector, setEditProfileOpen, announce } = useAppActions();
+  const { openInspector, setEditProfileOpen, announce, navigate, ensureFullTextSearchCapability } =
+    useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -43,6 +45,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [collectionsRequestAccountId, setCollectionsRequestAccountId] = useState<string | null>(null);
   const [collectionsLoaded, setCollectionsLoaded] = useState(false);
   const prevAccountIdRef = useRef(accountId);
+
+  useEffect(() => {
+    void ensureFullTextSearchCapability?.();
+  }, [ensureFullTextSearchCapability]);
 
   useEffect(() => {
     if (prevAccountIdRef.current !== accountId) {
@@ -229,6 +235,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   }
 
   const isMe = currentAccount?.id === account.id;
+  const fullTextSearchDisabled =
+    !client?.isAuthenticated || capabilities.fullTextSearch === false;
+  const searchPostsTooltip = !client?.isAuthenticated
+    ? 'Sign in to search posts by this account'
+    : capabilities.fullTextSearch === false
+      ? 'Full-text post search is disabled on this server'
+      : `Search posts by @${account.acct}`;
 
   return (
     <div>
@@ -246,24 +259,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
       <div className="profile-meta-box">
         <div className="profile-top-row">
           <img src={account.avatar_static || account.avatar} alt="" className="avatar avatar-lg" />
-          {isMe && client?.isAuthenticated && (
+          <div className="profile-top-actions">
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setEditProfileOpen(true)}
+              disabled={fullTextSearchDisabled}
+              title={searchPostsTooltip}
+              onClick={() =>
+                navigate({
+                  view: 'search',
+                  tab: 'posts',
+                  accountId: account.id,
+                  accountLabel: `@${account.acct}`,
+                })
+              }
             >
-              <Pencil size={14} aria-hidden="true" />
-              Edit profile
+              <Search size={14} aria-hidden="true" />
+              Search posts
             </button>
-          )}
-          {!isMe && rel && client?.isAuthenticated && (
-            <ProfilePrimaryActions
-              account={account}
-              rel={rel}
-              busy={relationshipBusy}
-              onToggleFollow={handleToggleFollow}
-            />
-          )}
+            {isMe && client?.isAuthenticated && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setEditProfileOpen(true)}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                Edit profile
+              </button>
+            )}
+            {!isMe && rel && client?.isAuthenticated && (
+              <ProfilePrimaryActions
+                account={account}
+                rel={rel}
+                busy={relationshipBusy}
+                onToggleFollow={handleToggleFollow}
+              />
+            )}
+          </div>
         </div>
 
         <h2 style={{ margin: 0, fontSize: '1.25rem' }}>

@@ -443,6 +443,9 @@ export interface InstanceV2 {
     translation?: {
       enabled?: boolean;
     };
+    search?: {
+      enabled?: boolean;
+    };
   };
   registrations?: {
     enabled: boolean;
@@ -532,6 +535,7 @@ export interface MastodonCapabilities {
   accountState: boolean;
   timelineExclusions: boolean;
   translation: boolean;
+  fullTextSearch: boolean | null;
   maxCharacters: number;
   charactersReservedPerUrl: number;
   maxMediaAttachments: number;

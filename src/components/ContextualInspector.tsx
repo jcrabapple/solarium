@@ -53,12 +53,13 @@ const EMPTY_REACTION_TAB: ReactionTabState = {
 };
 
 export const ContextualInspector: React.FC = () => {
-  const { client, currentAccount, prefs, timelineVersion } = useAppCore();
+  const { client, capabilities, currentAccount, prefs, timelineVersion } = useAppCore();
   const {
     backInspector,
     closeInspector,
     openInspector,
     refreshCollections,
+    ensureFullTextSearchCapability,
     navigate,
     announce,
     confirm,
@@ -85,6 +86,12 @@ export const ContextualInspector: React.FC = () => {
   const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
+
+  useEffect(() => {
+    if (inspectorKind === 'profile') {
+      void ensureFullTextSearchCapability?.();
+    }
+  }, [inspectorKind, ensureFullTextSearchCapability]);
   const inspectorTargetId =
     inspector?.kind === 'thread' || inspector?.kind === 'history' || inspector?.kind === 'reactions'
       ? inspector.statusId
@@ -457,15 +464,41 @@ export const ContextualInspector: React.FC = () => {
                   className="avatar"
                   style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
                 />
-                {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                  <ProfilePrimaryActions
-                    account={profileAcc}
-                    rel={profileRel}
-                    busy={profileRelationshipBusy}
-                    onToggleFollow={handleToggleFollow}
-                    compact
-                  />
-                )}
+                <div className="profile-top-actions is-compact">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!client?.isAuthenticated || capabilities?.fullTextSearch === false}
+                    title={
+                      !client?.isAuthenticated
+                        ? 'Sign in to search posts by this account'
+                        : capabilities?.fullTextSearch === false
+                          ? 'Full-text post search is disabled on this server'
+                          : `Search posts by @${profileAcc.acct}`
+                    }
+                    onClick={() => {
+                      closeInspector();
+                      navigate({
+                        view: 'search',
+                        tab: 'posts',
+                        accountId: profileAcc.id,
+                        accountLabel: `@${profileAcc.acct}`,
+                      });
+                    }}
+                  >
+                    <Search size={14} aria-hidden="true" />
+                    Search posts
+                  </button>
+                  {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
+                    <ProfilePrimaryActions
+                      account={profileAcc}
+                      rel={profileRel}
+                      busy={profileRelationshipBusy}
+                      onToggleFollow={handleToggleFollow}
+                      compact
+                    />
+                  )}
+                </div>
               </div>
               <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
                 <AccountName name={profileAcc.display_name || profileAcc.username} emojis={profileAcc.emojis} />
