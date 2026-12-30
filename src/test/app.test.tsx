@@ -76,7 +76,8 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
       expect(screen.getByText(/Hello from Solarium on Mastodon 5.0!/i)).toBeInTheDocument();
     });
 
-    // Navigate to Topics on main nav, verify highlighted matched topic pills, filter hashtags, and save default
+    // Navigate to Topics via Library accordion, verify highlighted matched topic pills, filter hashtags, and save default
+    await user.click(screen.getByRole('button', { name: /Library/i }));
     const topicsNav = screen.getAllByRole('button', { name: /^Topics$/i })[0];
     await user.click(topicsNav);
     await waitFor(() => {
@@ -131,7 +132,7 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(screen.getByRole('button', { name: /Close navigation menu/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close navigation menu/i }));
 
-    const mobileSearchBtn = screen.getByRole('button', { name: /Open search and server info/i });
+    const mobileSearchBtn = screen.getByRole('button', { name: /Open search and discover/i });
     expect(mobileSearchBtn.querySelector('.mobile-menu-cue')).toBeInTheDocument();
     await user.click(mobileSearchBtn);
     expect(screen.getByRole('button', { name: /Close search drawer/i })).toBeInTheDocument();
