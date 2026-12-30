@@ -175,11 +175,10 @@ export const EditProfileModal: React.FC = () => {
       <div
         ref={cardRef}
         className="modal-card"
-        style={{ maxWidth: 600, maxHeight: '90vh', overflowY: 'auto' }}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div className="modal-header">
           <h2 id="edit-profile-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: 8 }}>
             <UserCog size={18} color="var(--accent-text)" aria-hidden="true" />
             <span>Edit Profile</span>
@@ -194,7 +193,8 @@ export const EditProfileModal: React.FC = () => {
           </button>
         </div>
 
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form className="modal-form" onSubmit={handleSave}>
+          <div className="modal-body">
           <div>
             <label htmlFor="prof-display-name" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
               Display name
@@ -385,7 +385,9 @@ export const EditProfileModal: React.FC = () => {
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+          </div>
+
+          <div className="modal-footer modal-footer-actions">
             <button type="button" className="btn btn-sm" onClick={() => setEditProfileOpen(false)}>
               Cancel
             </button>
