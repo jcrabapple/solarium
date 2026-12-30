@@ -15,6 +15,7 @@ import {
 import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
 type ExploreTab = 'posts' | 'tags' | 'links';
@@ -419,37 +420,13 @@ export const ExploreView: React.FC = () => {
         </section>
       )}
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Explore sections"
-        onKeyDown={(e) => {
-          const i = exploreTabs.findIndex(([id]) => id === tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(exploreTabs[(i + 1) % exploreTabs.length][0]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(exploreTabs[(i - 1 + exploreTabs.length) % exploreTabs.length][0]);
-          }
-        }}
-      >
-        {exploreTabs.map(([id, label]) => (
-          <button
-            key={id}
-            id={`explore-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`explore-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={exploreTabs.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Explore sections"
+        idPrefix="explore"
+      />
 
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
         {loading ? (

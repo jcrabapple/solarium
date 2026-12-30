@@ -19,6 +19,7 @@ import {
 import { StatusCard } from './StatusCard';
 import { ListeningPill } from './ListeningPill';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
 interface ProfileViewProps {
@@ -327,50 +328,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         )}
       </div>
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Profile sections"
-        onKeyDown={(e) => {
-          const order: ProfileTab[] = ['posts', 'replies', 'media', 'collections'];
-          const i = order.indexOf(tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(order[(i + 1) % order.length]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(order[(i - 1 + order.length) % order.length]);
-          }
-        }}
-      >
-        {(
-          [
-            ['posts', 'Posts'],
-            ['replies', 'Posts & Replies'],
-            ['media', 'Media'],
-            [
-              'collections',
-              collectionsLoaded
-                ? `Featured (${collections.length + inCollections.length})`
-                : 'Featured',
-            ],
-          ] as Array<[ProfileTab, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            id={`profile-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`profile-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar<ProfileTab>
+        items={[
+          { id: 'posts', label: 'Posts' },
+          { id: 'replies', label: 'Posts & Replies' },
+          { id: 'media', label: 'Media' },
+          {
+            id: 'collections',
+            label: collectionsLoaded
+              ? `Featured (${collections.length + inCollections.length})`
+              : 'Featured',
+          },
+        ]}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Profile sections"
+        idPrefix="profile"
+      />
 
       <div id={`profile-panel-${tab}`} role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
         {tab === 'collections' ? (
