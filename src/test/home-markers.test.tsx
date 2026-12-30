@@ -10,6 +10,7 @@ import {
   resolveHomeResumeTarget,
 } from '../utils/homeMarker';
 import { HOME_MARKER_DEBOUNCE_MS, MAX_HOME_JUMP_PAGES } from '../components/TimelineView';
+import { buildTimelinePageChunks } from '../utils/timeline';
 import { App } from '../App';
 
 function makeAccount(id = 'acct-1', acct = 'alice@example.social'): Account {
@@ -606,5 +607,30 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
     fireEvent.click(screen.getByRole('button', { name: /Refresh timeline/i }));
     expect(markerPosts).toEqual([{ home: { last_read_id: '101' } }]);
     expect(localStorage.getItem(homeReadStorageKey(sessionId))).toBe('101');
+  });
+
+  it('includes boosts-carousel item IDs in chunk statusIds so unread dividers render for carousel items', () => {
+    const alice = makeAccount('alice', 'alice@example.social');
+    const bob = makeAccount('bob', 'bob@example.social');
+    const carol = makeAccount('carol', 'carol@example.social');
+    const orig1: Status = { ...makeStatus('201', 'Orig 1'), account: bob };
+    const orig2: Status = { ...makeStatus('202', 'Orig 2'), account: carol };
+    const boost1: Status = { ...makeStatus('301', ''), account: alice, reblog: orig1 };
+    const boost2: Status = { ...makeStatus('302', ''), account: bob, reblog: orig2 };
+    const regular: Status = { ...makeStatus('303', 'Regular post'), account: alice };
+
+    const chunks = buildTimelinePageChunks([[boost1, boost2, regular]], {
+      groupBoosts: true,
+      hideBoosts: false,
+      hideReplies: false,
+      onlyMedia: false,
+    });
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].statusIds.has('301')).toBe(true);
+    expect(chunks[0].statusIds.has('302')).toBe(true);
+    expect(chunks[0].statusIds.has('303')).toBe(true);
+    expect(chunks[0].actualStatusIds.has('201')).toBe(true);
+    expect(chunks[0].actualStatusIds.has('202')).toBe(true);
   });
 });
