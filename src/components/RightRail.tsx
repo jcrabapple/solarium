@@ -117,6 +117,8 @@ export const RightRail: React.FC = () => {
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingError, setTrendingError] = useState<string | null>(null);
+  const [trendingRetryTick, setTrendingRetryTick] = useState(0);
   const [trendingOpen, setTrendingOpen] = useState<boolean>(() => prefs.pinTrending);
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const exploreScopeId = activeSessionId ?? (homeHost || null);
@@ -162,6 +164,7 @@ export const RightRail: React.FC = () => {
     if (!client) {
       setTags([]);
       setLinks([]);
+      setTrendingError(null);
       setTrendingLoading(false);
       return;
     }
@@ -171,41 +174,58 @@ export const RightRail: React.FC = () => {
     if (cached) {
       setTags(cached.tags);
       setLinks(cached.links);
+      setTrendingError(null);
       setTrendingLoading(false);
       return;
     }
     setTags([]);
     setLinks([]);
     if (!trendingOpen) {
+      setTrendingError(null);
       setTrendingLoading(false);
       return;
     }
     let cancelled = false;
     const controller = new AbortController();
     setTrendingLoading(true);
+    setTrendingError(null);
     const trendingClient = exploreSourceHost ? new RestMastodonClient(exploreSourceHost, null) : client;
     void Promise.allSettled([
       trendingClient.getTrendingTags({ signal: controller.signal }),
       trendingClient.getTrendingLinks({ signal: controller.signal }),
     ]).then(([tagsRes, linksRes]) => {
       if (cancelled || controller.signal.aborted) return;
-      const nextTags = tagsRes.status === 'fulfilled' ? tagsRes.value.slice(0, 5) : [];
-      const nextLinks = linksRes.status === 'fulfilled' ? linksRes.value.slice(0, 3) : [];
-      let map = trendingCacheRef.current.get(client);
-      if (!map) {
-        map = new Map();
-        trendingCacheRef.current.set(client, map);
+      const tagsOk = tagsRes.status === 'fulfilled';
+      const linksOk = linksRes.status === 'fulfilled';
+      if (!tagsOk && !linksOk) {
+        setTags([]);
+        setLinks([]);
+        setTrendingError(
+          extractErrorMessage(tagsRes.reason, 'Unable to load trending topics right now.'),
+        );
+        setTrendingLoading(false);
+        return;
       }
-      map.set(cacheKey, { tags: nextTags, links: nextLinks });
+      const nextTags = tagsOk ? tagsRes.value.slice(0, 5) : [];
+      const nextLinks = linksOk ? linksRes.value.slice(0, 3) : [];
+      if (tagsOk && linksOk) {
+        let map = trendingCacheRef.current.get(client);
+        if (!map) {
+          map = new Map();
+          trendingCacheRef.current.set(client, map);
+        }
+        map.set(cacheKey, { tags: nextTags, links: nextLinks });
+      }
       setTags(nextTags);
       setLinks(nextLinks);
+      setTrendingError(null);
       setTrendingLoading(false);
     });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [client, trendingOpen, exploreSourceHost]);
+  }, [client, trendingOpen, exploreSourceHost, trendingRetryTick]);
 
   useEffect(() => {
     setRecentQueries(loadRecentSearches(activeSessionId));
@@ -707,6 +727,13 @@ export const RightRail: React.FC = () => {
                 <div id="right-rail-trending" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {trendingLoading && tags.length === 0 && links.length === 0 ? (
                     <CardSkeleton count={4} variant="compact" lines={1} label="Loading trending" />
+                  ) : trendingError && tags.length === 0 && links.length === 0 ? (
+                    <ViewErrorState
+                      variant="banner"
+                      compact
+                      message={trendingError}
+                      onRetry={() => setTrendingRetryTick((t) => t + 1)}
+                    />
                   ) : tags.length === 0 && links.length === 0 ? (
                     <div style={{ padding: '8px', fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
                       <span>No trending topics right now.</span>

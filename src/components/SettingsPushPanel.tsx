@@ -145,6 +145,7 @@ export const SettingsPushPanel: React.FC = () => {
   };
 
   const handleToggleAlert = (type: PushAlertType) => {
+    if (!pushEnabled || busy) return;
     const prevAlerts = alerts;
     const nextAlerts = { ...alerts, [type]: !alerts[type] };
     setAlerts(nextAlerts);
@@ -152,12 +153,14 @@ export const SettingsPushPanel: React.FC = () => {
   };
 
   const handleChangePolicy = (nextPolicy: PushPolicy) => {
+    if (!pushEnabled || busy) return;
     const prevPolicy = policy;
     setPolicy(nextPolicy);
     void persistUpdate(alerts, nextPolicy, alerts, prevPolicy);
   };
 
   const handleBulkAlerts = (mode: 'all' | 'none' | 'recommended') => {
+    if (!pushEnabled || busy) return;
     const prevAlerts = alerts;
     let nextAlerts: Record<PushAlertType, boolean>;
     if (mode === 'recommended') {
@@ -234,7 +237,7 @@ export const SettingsPushPanel: React.FC = () => {
             </div>
           )}
 
-          <div className="toggle-row" style={{ marginBottom: 10 }}>
+          <div className="toggle-row" style={{ marginBottom: pushEnabled ? 10 : 0 }}>
             <div>
               <label htmlFor="push-master-toggle" style={{ fontWeight: 700, display: 'block' }}>
                 Enable browser push notifications
@@ -257,185 +260,187 @@ export const SettingsPushPanel: React.FC = () => {
           </div>
 
           {pushEnabled && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-                padding: '8px 10px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-subtle)',
-                marginBottom: 14,
-                fontSize: '0.8rem',
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--boost-color)', fontWeight: 600 }}>
-                <CheckCircle2 size={14} aria-hidden="true" />
-                {isDemo
-                  ? 'Subscribed (Demo mode)'
-                  : browserHasSub
-                    ? 'Subscribed on this browser'
-                    : 'Server subscription active'}
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void handleTestNotification()}
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  padding: '8px 10px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  marginBottom: 14,
+                  fontSize: '0.8rem',
+                }}
               >
-                <Send size={13} aria-hidden="true" />
-                Send test alert
-              </button>
-            </div>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--boost-color)', fontWeight: 600 }}>
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  {isDemo
+                    ? 'Subscribed (Demo mode)'
+                    : browserHasSub
+                      ? 'Subscribed on this browser'
+                      : 'Server subscription active'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void handleTestNotification()}
+                >
+                  <Send size={13} aria-hidden="true" />
+                  Send test alert
+                </button>
+              </div>
+
+              <div style={{ marginBottom: 16 }}>
+                <label
+                  htmlFor="push-policy-select"
+                  style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}
+                >
+                  Who can send push notifications
+                </label>
+                <select
+                  id="push-policy-select"
+                  className="select"
+                  disabled={busy}
+                  value={policy}
+                  onChange={(e) => handleChangePolicy(e.target.value as PushPolicy)}
+                >
+                  <option value="all">Anyone</option>
+                  <option value="followed">Only people I follow</option>
+                  <option value="follower">Only my followers</option>
+                  <option value="none">No one (pause push alerts)</option>
+                </select>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  marginBottom: 10,
+                }}
+              >
+                <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+                  Notification types to push
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => handleBulkAlerts('all')}
+                  >
+                    All on
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => handleBulkAlerts('none')}
+                  >
+                    All off
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy}
+                    onClick={() => handleBulkAlerts('recommended')}
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    Recommended
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Activity &amp; Conversations
+                  </div>
+                  {activityDefs.map((def) => (
+                    <div key={def.type} className="toggle-row">
+                      <div style={{ paddingRight: 10 }}>
+                        <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
+                          {def.label}
+                        </label>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {def.description}
+                        </div>
+                      </div>
+                      <button
+                        id={`push-alert-${def.type}`}
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(alerts[def.type])}
+                        disabled={busy}
+                        className="switch-btn"
+                        onClick={() => handleToggleAlert(def.type)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Collections &amp; Server Notices
+                  </div>
+                  {systemDefs.map((def) => (
+                    <div key={def.type} className="toggle-row">
+                      <div style={{ paddingRight: 10 }}>
+                        <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
+                          {def.label}
+                        </label>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {def.description}
+                        </div>
+                      </div>
+                      <button
+                        id={`push-alert-${def.type}`}
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(alerts[def.type])}
+                        disabled={busy}
+                        className="switch-btn"
+                        onClick={() => handleToggleAlert(def.type)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Moderator &amp; Admin Alerts
+                  </div>
+                  {adminDefs.map((def) => (
+                    <div key={def.type} className="toggle-row">
+                      <div style={{ paddingRight: 10 }}>
+                        <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
+                          {def.label}
+                        </label>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {def.description}
+                        </div>
+                      </div>
+                      <button
+                        id={`push-alert-${def.type}`}
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(alerts[def.type])}
+                        disabled={busy}
+                        className="switch-btn"
+                        onClick={() => handleToggleAlert(def.type)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
           )}
-
-          <div style={{ marginBottom: 16 }}>
-            <label
-              htmlFor="push-policy-select"
-              style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}
-            >
-              Who can send push notifications
-            </label>
-            <select
-              id="push-policy-select"
-              className="select"
-              disabled={busy}
-              value={policy}
-              onChange={(e) => handleChangePolicy(e.target.value as PushPolicy)}
-            >
-              <option value="all">Anyone</option>
-              <option value="followed">Only people I follow</option>
-              <option value="follower">Only my followers</option>
-              <option value="none">No one (pause push alerts)</option>
-            </select>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
-              marginBottom: 10,
-            }}
-          >
-            <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
-              Notification types to push
-            </span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={busy}
-                onClick={() => handleBulkAlerts('all')}
-              >
-                All on
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={busy}
-                onClick={() => handleBulkAlerts('none')}
-              >
-                All off
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={() => handleBulkAlerts('recommended')}
-              >
-                <RotateCcw size={12} aria-hidden="true" />
-                Recommended
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
-                Activity &amp; Conversations
-              </div>
-              {activityDefs.map((def) => (
-                <div key={def.type} className="toggle-row">
-                  <div style={{ paddingRight: 10 }}>
-                    <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
-                      {def.label}
-                    </label>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      {def.description}
-                    </div>
-                  </div>
-                  <button
-                    id={`push-alert-${def.type}`}
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(alerts[def.type])}
-                    disabled={busy}
-                    className="switch-btn"
-                    onClick={() => handleToggleAlert(def.type)}
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
-                Collections &amp; Server Notices
-              </div>
-              {systemDefs.map((def) => (
-                <div key={def.type} className="toggle-row">
-                  <div style={{ paddingRight: 10 }}>
-                    <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
-                      {def.label}
-                    </label>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      {def.description}
-                    </div>
-                  </div>
-                  <button
-                    id={`push-alert-${def.type}`}
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(alerts[def.type])}
-                    disabled={busy}
-                    className="switch-btn"
-                    onClick={() => handleToggleAlert(def.type)}
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>
-                Moderator &amp; Admin Alerts
-              </div>
-              {adminDefs.map((def) => (
-                <div key={def.type} className="toggle-row">
-                  <div style={{ paddingRight: 10 }}>
-                    <label htmlFor={`push-alert-${def.type}`} style={{ fontWeight: 600, display: 'block' }}>
-                      {def.label}
-                    </label>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      {def.description}
-                    </div>
-                  </div>
-                  <button
-                    id={`push-alert-${def.type}`}
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(alerts[def.type])}
-                    disabled={busy}
-                    className="switch-btn"
-                    onClick={() => handleToggleAlert(def.type)}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
         </>
       )}
     </section>

@@ -25,6 +25,7 @@ import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { ProfileTrustHeader } from './ProfileTrustHeader';
+import { TabBar } from './TabBar';
 import { ThreadContent } from './ThreadContent';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -53,6 +54,7 @@ export const ContextualInspector: React.FC = () => {
     closeInspector,
     openInspector,
     refreshCollections,
+    subscribeStatusMutation,
     navigate,
     announce,
     confirm,
@@ -251,6 +253,35 @@ export const ContextualInspector: React.FC = () => {
       cancelled = true;
     };
   }, [client, inspectorKind, inspectorTargetId, currentAccount?.id]);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setProfilePosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+        setReactionsStatus((prev) => (prev && prev.id === unwrapped.id ? unwrapped : prev));
+      } else if (ev.type === 'deleted') {
+        setProfilePosts((prev) =>
+          prev.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId),
+        );
+      } else if (ev.type === 'accountHidden') {
+        setProfilePosts((prev) =>
+          prev.filter(
+            (p) => p.account.id !== ev.accountId && p.reblog?.account.id !== ev.accountId,
+          ),
+        );
+      }
+    });
+  }, [subscribeStatusMutation]);
 
   const loadReactionsTab = useCallback(
     async (statusId: string, tab: ReactionsTab) => {
@@ -523,61 +554,38 @@ export const ContextualInspector: React.FC = () => {
 
           return (
             <div className="reactions-inspector">
-              <div
-                className="tabs-bar"
-                role="tablist"
-                aria-label="Post reactions"
-                onKeyDown={(e) => {
-                  const order: ReactionsTab[] = ['reblogs', 'favourites'];
-                  const i = order.indexOf(activeReactionsTab);
-                  let nextTab: ReactionsTab | null = null;
-                  if (e.key === 'ArrowRight') {
-                    nextTab = order[(i + 1) % order.length];
-                  } else if (e.key === 'ArrowLeft') {
-                    nextTab = order[(i - 1 + order.length) % order.length];
-                  } else if (e.key === 'Home') {
-                    nextTab = order[0];
-                  } else if (e.key === 'End') {
-                    nextTab = order[order.length - 1];
-                  }
-                  if (nextTab) {
-                    e.preventDefault();
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab });
-                    document.getElementById(`reactions-tab-${nextTab}`)?.focus();
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-reblogs"
-                  aria-selected={activeReactionsTab === 'reblogs'}
-                  aria-controls="reactions-panel-reblogs"
-                  tabIndex={activeReactionsTab === 'reblogs' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'reblogs' })
-                  }
-                >
-                  <span>Boosted by</span>
-                  {reblogsCount !== null && <span className="reactions-tab-count">{reblogsCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-favourites"
-                  aria-selected={activeReactionsTab === 'favourites'}
-                  aria-controls="reactions-panel-favourites"
-                  tabIndex={activeReactionsTab === 'favourites' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'favourites' })
-                  }
-                >
-                  <span>Favorited by</span>
-                  {favouritesCount !== null && <span className="reactions-tab-count">{favouritesCount}</span>}
-                </button>
-              </div>
+              <TabBar<ReactionsTab>
+                items={[
+                  {
+                    id: 'reblogs',
+                    label: (
+                      <>
+                        <span>Boosted by</span>
+                        {reblogsCount !== null && (
+                          <span className="reactions-tab-count">{reblogsCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'favourites',
+                    label: (
+                      <>
+                        <span>Favorited by</span>
+                        {favouritesCount !== null && (
+                          <span className="reactions-tab-count">{favouritesCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]}
+                activeId={activeReactionsTab}
+                onSelect={(nextTab) =>
+                  openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab })
+                }
+                ariaLabel="Post reactions"
+                idPrefix="reactions"
+              />
 
               <div
                 role="tabpanel"

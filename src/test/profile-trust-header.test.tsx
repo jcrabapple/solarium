@@ -24,6 +24,7 @@ vi.mock('../state/AppContext', async (importOriginal) => {
 });
 
 import {
+  ProfileTrustHeader,
   formatFamiliarFollowersSummary,
   formatJoinDate,
   hasSufficientRoleContrast,
@@ -514,5 +515,34 @@ describe('ProfileView and ContextualInspector trust header & discovery bar', () 
 
     await user.click(screen.getByRole('button', { name: /Go to new profile/i }));
     expect(openInspector).toHaveBeenCalledWith({ kind: 'profile', accountId: 'elena-new' });
+  });
+
+  it('resolves system theme when checking role contrast and omits missing.png banners', () => {
+    document.documentElement.dataset.theme = 'sunroom-light';
+    expect(hasSufficientRoleContrast('#2ee59d', 'system')).toBe(false);
+    document.documentElement.dataset.theme = 'sunroom';
+    expect(hasSufficientRoleContrast('#2ee59d', 'system')).toBe(true);
+    delete document.documentElement.dataset.theme;
+
+    const acc = makeAccount('elena', 'elena', {
+      header: 'https://home.example/headers/original/missing.png',
+      header_static: 'https://home.example/headers/original/missing.png',
+    });
+    createMockContext();
+    const { container } = render(
+      <ProfileTrustHeader
+        account={acc}
+        rel={makeRel('elena')}
+        isMe={false}
+        isAuthenticated={true}
+        relationshipBusy={false}
+        onToggleFollow={vi.fn()}
+        onToggleMute={vi.fn()}
+        onToggleBlock={vi.fn()}
+        onRelChange={vi.fn()}
+        onOpenAccount={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('img.profile-banner')).not.toBeInTheDocument();
   });
 });

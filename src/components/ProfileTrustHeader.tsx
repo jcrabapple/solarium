@@ -79,6 +79,22 @@ export function getContrastRatio(
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+function resolveThemeKey(theme: string): string {
+  if (theme !== 'system') return theme;
+  if (typeof document !== 'undefined') {
+    const applied = document.documentElement?.dataset?.theme;
+    if (applied && applied in THEME_SURFACE_HEX) return applied;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches
+  ) {
+    return 'sunroom-light';
+  }
+  return 'sunroom';
+}
+
 /**
  * Validates that a custom Mastodon server role hex color meets WCAG AA (4.5:1)
  * against the active theme surface; otherwise callers fall back to theme tokens.
@@ -89,7 +105,8 @@ export function hasSufficientRoleContrast(
 ): boolean {
   if (!color) return false;
   const fg = parseHexColor(color);
-  const bg = parseHexColor(THEME_SURFACE_HEX[theme] ?? THEME_SURFACE_HEX.sunroom);
+  const resolvedTheme = resolveThemeKey(theme);
+  const bg = parseHexColor(THEME_SURFACE_HEX[resolvedTheme] ?? THEME_SURFACE_HEX.sunroom);
   if (!fg || !bg) return false;
   return getContrastRatio(fg, bg) >= 4.5;
 }
@@ -151,11 +168,14 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
   const visibleFamiliar = familiarFollowers.slice(0, 3);
   const familiarSummary = formatFamiliarFollowersSummary(familiarFollowers);
 
+  const headerSrc = account.header_static || account.header;
+  const showHeaderBanner = Boolean(account.header && !/\/missing\.png(?:$|\?)/.test(headerSrc));
+
   return (
     <div>
-      {account.header && (
+      {showHeaderBanner && (
         <img
-          src={account.header_static || account.header}
+          src={headerSrc}
           alt=""
           className={compact ? 'profile-banner is-compact' : 'profile-banner'}
         />
@@ -199,7 +219,7 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
 
         <div
           className={`profile-top-row ${compact ? 'is-compact' : ''} ${
-            !account.header || hasNoticeBanner ? 'no-banner-overlap' : ''
+            !showHeaderBanner || hasNoticeBanner ? 'no-banner-overlap' : ''
           }`.trim()}
         >
           <img

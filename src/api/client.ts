@@ -157,7 +157,9 @@ export interface IMastodonClient {
   getStatusHistory(id: string): Promise<StatusEdit[]>;
   createStatus(params: CreateStatusParams): Promise<Status>;
   scheduleStatus(params: CreateStatusParams & { scheduled_at: string }): Promise<ScheduledStatus>;
-  getScheduledStatuses(opts?: { max_id?: string; limit?: number }): Promise<PaginatedResult<ScheduledStatus>>;
+  getScheduledStatuses(
+    opts?: { max_id?: string; limit?: number } & RequestOptions,
+  ): Promise<PaginatedResult<ScheduledStatus>>;
   updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus>;
   deleteScheduledStatus(id: string): Promise<void>;
   editStatus(id: string, params: EditStatusParams): Promise<Status>;
@@ -195,7 +197,7 @@ export interface IMastodonClient {
       pinned?: boolean;
       tagged?: string;
       max_id?: string;
-    },
+    } & RequestOptions,
   ): Promise<Status[]>;
   getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]>;
   getFeaturedTags(id: string): Promise<FeaturedTag[]>;
@@ -1165,14 +1167,20 @@ export class RestMastodonClient implements IMastodonClient {
     });
   }
 
-  async getScheduledStatuses(opts?: {
-    max_id?: string;
-    limit?: number;
-  }): Promise<PaginatedResult<ScheduledStatus>> {
+  async getScheduledStatuses(
+    opts?: {
+      max_id?: string;
+      limit?: number;
+    } & RequestOptions,
+  ): Promise<PaginatedResult<ScheduledStatus>> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     if (!this.isAuthenticated) return { items: [], nextMaxId: null };
     const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 20 });
     const { data, link } = await this.requestWithMeta<ScheduledStatus[]>(
       `/api/v1/scheduled_statuses${query}`,
+      { signal: opts?.signal, timeoutMs: opts?.timeoutMs },
     );
     return { items: data, nextMaxId: parseNextMaxId(link) };
   }
@@ -1377,8 +1385,11 @@ export class RestMastodonClient implements IMastodonClient {
       pinned?: boolean;
       tagged?: string;
       max_id?: string;
-    },
+    } & RequestOptions,
   ): Promise<Status[]> {
+    if (opts?.signal?.aborted) {
+      return Promise.reject(createAbortError());
+    }
     const query = buildQuery({
       exclude_replies: opts?.exclude_replies,
       only_media: opts?.only_media,
@@ -1387,7 +1398,10 @@ export class RestMastodonClient implements IMastodonClient {
       max_id: opts?.max_id,
       limit: 25,
     });
-    return this.request<Status[]>(`/api/v1/accounts/${encodeURIComponent(id)}/statuses${query}`);
+    return this.request<Status[]>(`/api/v1/accounts/${encodeURIComponent(id)}/statuses${query}`, {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
   }
 
   async getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]> {
