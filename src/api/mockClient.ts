@@ -939,6 +939,7 @@ export class DemoMastodonClient implements IMastodonClient {
   ]);
   private notificationsCleared = false;
   private notifMarkerId: string | null = null;
+  private homeMarkerId: string | null = null;
   private followRequests: Account[] = [structuredClone(ACCOUNTS.devon)];
   private scheduledStatuses: ScheduledStatus[] = [];
   private domainBlocks: string[] = ['spam.example'];
@@ -2225,6 +2226,14 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async setNotificationMarker(lastReadId: string): Promise<void> {
     this.notifMarkerId = lastReadId;
+  }
+
+  async getHomeMarker(): Promise<string | null> {
+    return this.homeMarkerId;
+  }
+
+  async setHomeMarker(lastReadId: string): Promise<void> {
+    this.homeMarkerId = lastReadId;
   }
 
   async getPushSubscription(): Promise<WebPushSubscription | null> {

@@ -222,6 +222,147 @@ button {
   box-shadow: var(--shadow-md);
 }
 
+/* Home Reading Position Resume Banner & Inline Unread Divider */
+.home-resume-banner {
+  margin: 14px 20px 4px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 88%, var(--accent) 12%);
+  border: 1px solid var(--warn-border);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-resume-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.home-resume-banner-icon {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.home-resume-banner-text {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-resume-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.home-resume-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), opacity var(--transition-fast);
+}
+
+.home-resume-jump-btn:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.home-resume-jump-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.home-resume-mark-btn {
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.home-resume-mark-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.home-resume-mark-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.unread-divider {
+  display: flex;
+  align-items: center;
+  padding: 6px 20px;
+  scroll-margin-top: calc(var(--scroll-pad-top) + 12px);
+}
+
+.unread-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--warn-border);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.unread-divider-pill {
+  margin: 0 12px;
+  padding: 2px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-canvas);
+  border: 1px solid var(--warn-border);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--accent-text);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .home-resume-banner {
+    margin: 10px 14px 4px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .home-resume-banner-text {
+    white-space: normal;
+  }
+
+  .home-resume-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .unread-divider {
+    padding: 6px 14px;
+  }
+}
+
 /* Brand & Left Rail */
 .brand-row {
   display: flex;
