@@ -16,14 +16,25 @@ import { safeExternalUrl } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 type LightboxLoadStatus = 'loading' | 'loaded' | 'error';
+type PanOffset = { readonly x: number; readonly y: number };
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.5;
+const ZERO_PAN: PanOffset = { x: 0, y: 0 };
+const WHEEL_ZOOM_THRESHOLD = 80;
+const WHEEL_LINE_PX = 40;
+const WHEEL_PAGE_PX = 400;
 
 function clampZoom(value: number): number {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
   return Math.round(clamped * 10) / 10;
+}
+
+function normalizeWheelDeltaY(e: React.WheelEvent<HTMLDivElement>): number {
+  if (e.deltaMode === 1) return e.deltaY * WHEEL_LINE_PX;
+  if (e.deltaMode === 2) return e.deltaY * WHEEL_PAGE_PX;
+  return e.deltaY;
 }
 
 export const MediaLightbox: React.FC = () => {
@@ -36,11 +47,15 @@ export const MediaLightbox: React.FC = () => {
   const [attempt, setAttempt] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [zoom, setZoom] = useState(MIN_ZOOM);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [pan, setPan] = useState<PanOffset>(ZERO_PAN);
   const [isPanning, setIsPanning] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const fullImgRef = useRef<HTMLImageElement>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const panRef = useRef<PanOffset>(ZERO_PAN);
+  const zoomRef = useRef(MIN_ZOOM);
+  const panRafRef = useRef<number | null>(null);
+  const wheelDeltaRef = useRef(0);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -62,44 +77,84 @@ export const MediaLightbox: React.FC = () => {
   const isAudio = item?.type === 'audio';
   const isImage = Boolean(item) && !isVideo && !isAudio;
 
-  const applyZoom = useCallback((nextZoom: number) => {
-    const clamped = clampZoom(nextZoom);
-    setZoom(clamped);
-    if (clamped <= MIN_ZOOM) {
-      setPan({ x: 0, y: 0 });
+  const cancelPendingPanFrame = useCallback(() => {
+    if (panRafRef.current !== null) {
+      cancelAnimationFrame(panRafRef.current);
+      panRafRef.current = null;
     }
   }, []);
 
-  const zoomIn = useCallback(() => {
-    setZoom((prev) => clampZoom(prev + ZOOM_STEP));
+  const applyImageTransform = useCallback((nextPan: PanOffset, nextZoom: number) => {
+    if (fullImgRef.current) {
+      fullImgRef.current.style.transform = `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextZoom})`;
+    }
   }, []);
+
+  const resetPanIfNeeded = useCallback(() => {
+    const hadPan = panRef.current.x !== 0 || panRef.current.y !== 0;
+    const wasDragging = dragRef.current !== null;
+    panRef.current = ZERO_PAN;
+    if (hadPan || wasDragging) {
+      setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : ZERO_PAN));
+    }
+  }, []);
+
+  const applyZoom = useCallback(
+    (nextZoom: number) => {
+      cancelPendingPanFrame();
+      wheelDeltaRef.current = 0;
+      const clamped = clampZoom(nextZoom);
+      if (clamped !== zoomRef.current) {
+        zoomRef.current = clamped;
+        setZoom(clamped);
+      }
+      if (clamped <= MIN_ZOOM) {
+        const wasDragging = dragRef.current !== null;
+        resetPanIfNeeded();
+        dragRef.current = null;
+        if (wasDragging) {
+          setIsPanning(false);
+        }
+      } else if (dragRef.current !== null) {
+        const livePan = panRef.current;
+        setPan((prev) => (prev.x === livePan.x && prev.y === livePan.y ? prev : livePan));
+      }
+    },
+    [cancelPendingPanFrame, resetPanIfNeeded],
+  );
+
+  const zoomIn = useCallback(() => {
+    applyZoom(zoomRef.current + ZOOM_STEP);
+  }, [applyZoom]);
 
   const zoomOut = useCallback(() => {
-    setZoom((prev) => {
-      const next = clampZoom(prev - ZOOM_STEP);
-      if (next <= MIN_ZOOM) setPan({ x: 0, y: 0 });
-      return next;
-    });
-  }, []);
+    applyZoom(zoomRef.current - ZOOM_STEP);
+  }, [applyZoom]);
 
   const resetZoom = useCallback(() => {
-    setZoom(MIN_ZOOM);
-    setPan({ x: 0, y: 0 });
-  }, []);
+    applyZoom(MIN_ZOOM);
+  }, [applyZoom]);
 
   useEffect(() => {
+    cancelPendingPanFrame();
+    wheelDeltaRef.current = 0;
+    dragRef.current = null;
+    touchStartXRef.current = null;
+    suppressBackdropClickRef.current = false;
+    zoomRef.current = MIN_ZOOM;
+    panRef.current = ZERO_PAN;
+
     if (!lightbox || !item) return;
     setLoadStatus(isImage ? 'loading' : 'loaded');
     setPlaybackError(false);
     setAttempt(0);
     setPreviewFailed(false);
-    setZoom(MIN_ZOOM);
-    setPan({ x: 0, y: 0 });
-    setIsPanning(false);
-    dragRef.current = null;
-    touchStartXRef.current = null;
-    suppressBackdropClickRef.current = false;
-  }, [lightbox, idx, item?.id, item?.url, isImage]);
+    setZoom((prev) => (prev === MIN_ZOOM ? prev : MIN_ZOOM));
+    setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : ZERO_PAN));
+    setIsPanning((prev) => (prev ? false : prev));
+
+    return cancelPendingPanFrame;
+  }, [lightbox, idx, item?.id, item?.url, isImage, cancelPendingPanFrame]);
 
   useEffect(() => {
     if (!isImage) return;
@@ -196,12 +251,13 @@ export const MediaLightbox: React.FC = () => {
     e.stopPropagation();
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    cancelPendingPanFrame();
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      originX: pan.x,
-      originY: pan.y,
+      originX: panRef.current.x,
+      originY: panRef.current.y,
       moved: false,
     };
     setIsPanning(true);
@@ -215,7 +271,13 @@ export const MediaLightbox: React.FC = () => {
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
       drag.moved = true;
     }
-    setPan({ x: drag.originX + dx, y: drag.originY + dy });
+    panRef.current = { x: drag.originX + dx, y: drag.originY + dy };
+    if (panRafRef.current === null) {
+      panRafRef.current = requestAnimationFrame(() => {
+        panRafRef.current = null;
+        applyImageTransform(panRef.current, zoomRef.current);
+      });
+    }
   };
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLImageElement>) => {
@@ -227,8 +289,12 @@ export const MediaLightbox: React.FC = () => {
       suppressBackdropClickRef.current = true;
     }
     e.currentTarget.releasePointerCapture?.(e.pointerId);
+    cancelPendingPanFrame();
+    const finalPan = panRef.current;
+    applyImageTransform(finalPan, zoomRef.current);
     dragRef.current = null;
     setIsPanning(false);
+    setPan((prev) => (prev.x === finalPan.x && prev.y === finalPan.y ? prev : finalPan));
   };
 
   return (
@@ -355,8 +421,20 @@ export const MediaLightbox: React.FC = () => {
             className="lightbox-media-frame"
             onWheel={(e) => {
               if (!showZoomControls) return;
-              if (e.deltaY < 0) zoomIn();
-              else if (e.deltaY > 0) zoomOut();
+              const deltaY = normalizeWheelDeltaY(e);
+              if (deltaY === 0) return;
+              if (
+                wheelDeltaRef.current !== 0 &&
+                Math.sign(wheelDeltaRef.current) !== Math.sign(deltaY)
+              ) {
+                wheelDeltaRef.current = 0;
+              }
+              wheelDeltaRef.current += deltaY;
+              if (Math.abs(wheelDeltaRef.current) < WHEEL_ZOOM_THRESHOLD) return;
+              const direction = Math.sign(wheelDeltaRef.current);
+              wheelDeltaRef.current = 0;
+              if (direction < 0) zoomIn();
+              else zoomOut();
             }}
           >
             {isVideo ? (
