@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   BarChart2,
   CalendarClock,
@@ -11,7 +11,6 @@ import {
   Quote,
   RotateCcw,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
@@ -22,7 +21,7 @@ import {
   type DraftRecord,
 } from '../utils/drafts';
 import { formatFullDate, formatRelativeTime } from '../utils/html';
-import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -66,12 +65,9 @@ function describeDraftContext(draft: DraftRecord): {
 export const DraftsModal: React.FC = () => {
   const { activeSession, client } = useAppCore();
   const { setDraftsModalOpen, openComposer, announce, confirm } = useAppActions();
-  const { draftsModalOpen, confirmDialog } = useAppOverlays();
-  const cardRef = useRef<HTMLDivElement>(null);
+  const { draftsModalOpen } = useAppOverlays();
 
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  useDialogFocusTrap(draftsModalOpen, cardRef);
 
   const sessionId = activeSession?.id ?? null;
 
@@ -94,20 +90,6 @@ export const DraftsModal: React.FC = () => {
   const setItems = (next: DraftRecord[] | ((prev: DraftRecord[]) => DraftRecord[])) => {
     draftsState.setData((prev) => (typeof next === 'function' ? next(prev ?? []) : next));
   };
-
-  useEffect(() => {
-    if (!draftsModalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (confirmDialog) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setDraftsModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [draftsModalOpen, confirmDialog, setDraftsModalOpen]);
 
   if (!draftsModalOpen || !client?.isAuthenticated || !sessionId) return null;
 
@@ -150,68 +132,38 @@ export const DraftsModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="modal-backdrop queue-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="drafts-modal-title"
-      onClick={() => setDraftsModalOpen(false)}
-    >
-      <div
-        ref={cardRef}
-        className="modal-card"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
-          <h2
-            id="drafts-modal-title"
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontSize: '1.25rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
+    <ModalShell
+      onClose={() => setDraftsModalOpen(false)}
+      backdropClassName="queue-modal-backdrop"
+      titleId="drafts-modal-title"
+      icon={<FileText size={18} color="var(--accent-text)" aria-hidden="true" />}
+      title={`Drafts (${items.length})`}
+      headerActions={
+        items.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ color: 'var(--danger-color)' }}
+            disabled={busyId === '__all__'}
+            onClick={() => void handleClearAll()}
           >
-            <FileText size={18} color="var(--accent-text)" aria-hidden="true" />
-            <span>Drafts ({items.length})</span>
-          </h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {items.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ color: 'var(--danger-color)' }}
-                disabled={busyId === '__all__'}
-                onClick={() => void handleClearAll()}
-              >
-                <Trash2 size={13} aria-hidden="true" />
-                Clear all
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="Close drafts"
-              onClick={() => setDraftsModalOpen(false)}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-          </div>
+            <Trash2 size={13} aria-hidden="true" />
+            Clear all
+          </button>
+        ) : undefined
+      }
+      closeLabel="Close drafts"
+    >
+      {loading ? (
+        <CardSkeleton count={3} variant="card" lines={2} label="Loading drafts" />
+      ) : loadError ? (
+        <ViewErrorState message={loadError} onRetry={draftsState.retry} />
+      ) : items.length === 0 ? (
+        <div className="empty-state" style={{ padding: '28px 12px' }}>
+          No saved drafts for this account. Unfinished posts and replies are auto-saved here locally.
         </div>
-
-        {loading ? (
-          <CardSkeleton count={3} variant="card" lines={2} label="Loading drafts" />
-        ) : loadError ? (
-          <ViewErrorState message={loadError} onRetry={draftsState.retry} />
-        ) : items.length === 0 ? (
-          <div className="empty-state" style={{ padding: '28px 12px' }}>
-            No saved drafts for this account. Unfinished posts and replies are auto-saved here locally.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '60vh', overflowY: 'auto' }}>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {items.map((item) => {
               const ctx = describeDraftContext(item);
               const threadItems = Array.isArray(item.threadItems) && item.threadItems.length > 1
@@ -363,9 +315,8 @@ export const DraftsModal: React.FC = () => {
                 </div>
               );
             })}
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </ModalShell>
   );
 };

@@ -2825,6 +2825,45 @@ button {
   background: var(--bg-surface);
 }
 
+.modal-header-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-header-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 1.5625rem;
+}
+
+.modal-header-titles {
+  min-width: 0;
+}
+
+.modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.modal-subtitle {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .modal-body {
   flex: 1;
   min-height: 0;
