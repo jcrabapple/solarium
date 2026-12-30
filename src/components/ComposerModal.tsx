@@ -1915,7 +1915,7 @@ export const ComposerModal: React.FC = () => {
             </div>
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
+        <div className="modal-header">
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
               ? 'Edit Post'
@@ -1972,174 +1972,171 @@ export const ComposerModal: React.FC = () => {
           </div>
         </div>
 
-        {closeConfirmOpen && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, marginBottom: 2 }}>
-                  {isEditing ? 'Discard unsaved edits?' : 'Save this draft before closing?'}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {isEditing
-                    ? 'Your edits to this published post will not be saved.'
-                    : isThread
-                      ? `You can save all ${segments.length} posts in this thread to Drafts, discard them, or keep editing.`
-                      : 'You can save your unfinished post to Drafts, discard it, or keep editing.'}
-                </div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setCloseConfirmOpen(false);
-                  const el = getSegmentTextareaEl(resolveActiveSegmentId());
-                  el?.focus();
-                }}
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ color: 'var(--danger-color)' }}
-                onClick={() => void handleDiscardAndClose()}
-              >
-                Discard
-              </button>
-              {!isEditing && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => void handleSaveAndClose()}
-                >
-                  <Save size={13} aria-hidden="true" />
-                  Save draft
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {threadFailureNotice && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1, fontSize: '0.82rem' }}>{threadFailureNotice}</div>
-            </div>
-          </div>
-        )}
-
-        {expiredMediaNotice && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1, fontSize: '0.82rem' }}>{expiredMediaNotice}</div>
-            </div>
-            {expiredMediaIds.size > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    setSegments((prev) =>
-                      prev.map((seg) => ({
-                        ...seg,
-                        media: seg.media.filter((item) => !expiredMediaIds.has(item.id)),
-                      })),
-                    );
-                    setExpiredMediaIds(new Set());
-                    setExpiredMediaNotice(null);
-                  }}
-                >
-                  Remove expired attachments
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {composer.redraftNotice && (
-          <div className="alt-gate-banner" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <span>{composer.redraftNotice}</span>
-          </div>
-        )}
-
-        {visibility === 'direct' && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 11px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-soft)',
-              color: 'var(--accent-text)',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              marginBottom: 12,
-            }}
-          >
-            <Mail size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <span>Private message — visible only to the @accounts mentioned in this post.</span>
-          </div>
-        )}
-
-        {effectiveReplyMeta ? (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              marginBottom: 12,
-              fontSize: '0.84rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {!restoredReplyTo && composer.replyTo ? (
-              <>
-                <strong>
-                  <AccountName
-                    name={composer.replyTo.account.display_name || composer.replyTo.account.username}
-                    emojis={composer.replyTo.account.emojis}
-                  />:
-                </strong>{' '}
-                {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
-              </>
-            ) : (
-              <>
-                <strong>{effectiveReplyMeta.displayName || `@${effectiveReplyMeta.username}`}:</strong>{' '}
-                {effectiveReplyMeta.snippet}
-              </>
-            )}
-          </div>
-        ) : composer.initialReplyToId ? (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              marginBottom: 12,
-              fontSize: '0.84rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <strong>Replying in thread</strong> — original parent post could not be loaded, but thread placement will be preserved.
-          </div>
-        ) : null}
-
         <form
+          className="modal-form"
           onSubmit={handleSubmit}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               void handleSubmit(e);
             }
           }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
         >
+          <div className="modal-body">
+            {closeConfirmOpen && (
+              <div className="alt-gate-banner" role="alert">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                      {isEditing ? 'Discard unsaved edits?' : 'Save this draft before closing?'}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {isEditing
+                        ? 'Your edits to this published post will not be saved.'
+                        : isThread
+                          ? `You can save all ${segments.length} posts in this thread to Drafts, discard them, or keep editing.`
+                          : 'You can save your unfinished post to Drafts, discard it, or keep editing.'}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setCloseConfirmOpen(false);
+                      const el = getSegmentTextareaEl(resolveActiveSegmentId());
+                      el?.focus();
+                    }}
+                  >
+                    Keep editing
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ color: 'var(--danger-color)' }}
+                    onClick={() => void handleDiscardAndClose()}
+                  >
+                    Discard
+                  </button>
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleSaveAndClose()}
+                    >
+                      <Save size={13} aria-hidden="true" />
+                      Save draft
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {threadFailureNotice && (
+              <div className="alt-gate-banner" role="alert">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                  <div style={{ flex: 1, fontSize: '0.82rem' }}>{threadFailureNotice}</div>
+                </div>
+              </div>
+            )}
+
+            {expiredMediaNotice && (
+              <div className="alt-gate-banner" role="alert">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                  <div style={{ flex: 1, fontSize: '0.82rem' }}>{expiredMediaNotice}</div>
+                </div>
+                {expiredMediaIds.size > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setSegments((prev) =>
+                          prev.map((seg) => ({
+                            ...seg,
+                            media: seg.media.filter((item) => !expiredMediaIds.has(item.id)),
+                          })),
+                        );
+                        setExpiredMediaIds(new Set());
+                        setExpiredMediaNotice(null);
+                      }}
+                    >
+                      Remove expired attachments
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {composer.redraftNotice && (
+              <div className="alt-gate-banner">
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span>{composer.redraftNotice}</span>
+              </div>
+            )}
+
+            {visibility === 'direct' && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 11px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent-text)',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                }}
+              >
+                <Mail size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span>Private message — visible only to the @accounts mentioned in this post.</span>
+              </div>
+            )}
+
+            {effectiveReplyMeta ? (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-elevated)',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {!restoredReplyTo && composer.replyTo ? (
+                  <>
+                    <strong>
+                      <AccountName
+                        name={composer.replyTo.account.display_name || composer.replyTo.account.username}
+                        emojis={composer.replyTo.account.emojis}
+                      />:
+                    </strong>{' '}
+                    {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
+                  </>
+                ) : (
+                  <>
+                    <strong>{effectiveReplyMeta.displayName || `@${effectiveReplyMeta.username}`}:</strong>{' '}
+                    {effectiveReplyMeta.snippet}
+                  </>
+                )}
+              </div>
+            ) : composer.initialReplyToId ? (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-elevated)',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <strong>Replying in thread</strong> — original parent post could not be loaded, but thread placement will be preserved.
+              </div>
+            ) : null}
           {!isThread && firstSegment ? (
             <>
               <div
@@ -2481,15 +2478,19 @@ export const ComposerModal: React.FC = () => {
             </div>
           )}
 
-          {/* Toolbar */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          </div>
+
+          {/* Pinned Toolbar Footer */}
+          <div className="modal-footer composer-footer">
+            <div className="composer-footer-tools composer-icon-toolbar">
               {!isThread && firstSegment && (
                 <>
                   <FileUploadButton
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
                     accept="image/*,video/*,audio/*"
                     multiple
+                    ariaLabel={uploading ? 'Uploading media…' : 'Media'}
+                    title={uploading ? 'Uploading media…' : 'Media'}
                     disabled={
                       firstSegment.showPoll ||
                       firstSegment.media.length +
@@ -2498,45 +2499,45 @@ export const ComposerModal: React.FC = () => {
                     }
                     onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
                   >
-                    <ImageIcon size={14} aria-hidden="true" />
-                    {uploading ? 'Uploading…' : 'Media'}
+                    <ImageIcon size={17} aria-hidden="true" />
                   </FileUploadButton>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
+                      aria-label="Poll"
+                      title="Poll"
                       disabled={uploading || firstSegment.media.length > 0}
                       aria-pressed={firstSegment.showPoll}
                       onClick={() =>
                         updateSegment(firstSegment.id, (seg) => ({ ...seg, showPoll: !seg.showPoll }))
                       }
                     >
-                      <BarChart2 size={14} aria-hidden="true" />
-                      Poll
+                      <BarChart2 size={17} aria-hidden="true" />
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
+                    title="Content warning"
                     aria-pressed={firstSegment.showCW}
                     onClick={() =>
                       updateSegment(firstSegment.id, (seg) => ({ ...seg, showCW: !seg.showCW }))
                     }
                   >
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    Content warning
+                    <AlertTriangle size={17} aria-hidden="true" />
+                    <span className="sr-only">Content warning</span>
                   </button>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
                       aria-label="Add post to thread"
                       title="Add another post to start a thread"
                       disabled={submitting}
                       onClick={addThreadSegment}
                     >
-                      <Layers size={14} aria-hidden="true" />
-                      Add to thread
+                      <Layers size={17} aria-hidden="true" />
                     </button>
                   )}
                 </>
@@ -2545,7 +2546,8 @@ export const ComposerModal: React.FC = () => {
               {!isEditing && (
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
+                  aria-label="Schedule"
                   aria-pressed={scheduleOpen}
                   aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
                   disabled={isThread}
@@ -2556,8 +2558,7 @@ export const ComposerModal: React.FC = () => {
                       : 'Schedule post for later'
                   }
                 >
-                  <CalendarClock size={14} aria-hidden="true" />
-                  Schedule
+                  <CalendarClock size={17} aria-hidden="true" />
                 </button>
               )}
 
@@ -2565,7 +2566,7 @@ export const ComposerModal: React.FC = () => {
                 <button
                   ref={emojiTriggerRef}
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
                   aria-haspopup="dialog"
                   aria-expanded={emojiOpen}
                   aria-controls={emojiOpen ? emojiPopoverId : undefined}
@@ -2573,8 +2574,7 @@ export const ComposerModal: React.FC = () => {
                   title="Insert emoji (or type :shortcode:)"
                   onClick={() => setEmojiOpen((v) => !v)}
                 >
-                  <Smile size={14} aria-hidden="true" />
-                  Emoji
+                  <Smile size={17} aria-hidden="true" />
                 </button>
 
                 {emojiOpen && (
@@ -2582,7 +2582,9 @@ export const ComposerModal: React.FC = () => {
                     id={emojiPopoverId}
                     wrapperRef={emojiWrapRef}
                     triggerRef={emojiTriggerRef}
+                    boundaryRef={cardRef}
                     align="end"
+                    preferredPlacement="top"
                     onSelect={insertEmoji}
                     onClose={() => setEmojiOpen(false)}
                   />
@@ -2590,46 +2592,46 @@ export const ComposerModal: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <select
-                className="select"
-                style={{ width: 'auto', maxWidth: 120, padding: '5px 8px', fontSize: '0.82rem' }}
-                aria-label="Post visibility"
-                disabled={isEditing}
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value as Visibility)}
-              >
-                {VISIBILITY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-
-              {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+            <div className="composer-footer-actions">
+              <div className="composer-footer-meta">
                 <select
-                  className="select"
-                  style={{ width: 'auto', maxWidth: 152, padding: '5px 8px', fontSize: '0.82rem' }}
-                  aria-label="Who can quote this post"
-                  value={quotePolicy}
-                  onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                  className="select composer-footer-select composer-footer-select--visibility"
+                  aria-label="Post visibility"
+                  disabled={isEditing}
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value as Visibility)}
                 >
-                  <option value="public">Anyone can quote</option>
-                  <option value="followers">Followers can quote</option>
-                  <option value="nobody">No one can quote</option>
+                  {VISIBILITY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
-              )}
 
-              <LanguagePicker
-                value={postLanguage}
-                onChange={setPostLanguage}
-                compact
-                allowAuto
-                ariaLabel="Post language"
-                dialogLabel="Select post language"
-              />
+                {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+                  <select
+                    className="select composer-footer-select composer-footer-select--quote"
+                    aria-label="Who can quote this post"
+                    value={quotePolicy}
+                    onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                  >
+                    <option value="public">Anyone can quote</option>
+                    <option value="followers">Followers can quote</option>
+                    <option value="nobody">No one can quote</option>
+                  </select>
+                )}
 
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <LanguagePicker
+                  value={postLanguage}
+                  onChange={setPostLanguage}
+                  compact
+                  allowAuto
+                  ariaLabel="Post language"
+                  dialogLabel="Select post language"
+                />
+              </div>
+
+              <div className="composer-footer-submit">
                 {!isThread && (
                   <span
                     style={{

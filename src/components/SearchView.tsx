@@ -12,9 +12,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { isAbortError } from '../api/client';
 import type { Account, Status, Tag } from '../api/types';
 import { useAppActions, useAppCore, type SearchTab } from '../state/AppContext';
+import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { formatCompactNumber, htmlToPlainText } from '../utils/html';
 import {
   RECENT_SEARCHES_EVENT,
@@ -26,6 +26,7 @@ import {
 import { AccountName } from './RichText';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
 interface SearchViewProps {
@@ -69,29 +70,13 @@ export const SEARCH_OPERATORS: readonly SearchOperatorTemplate[] = [
   { prefix: 'during:', example: 'during:YYYY-MM-DD', description: 'On a specific date' },
 ];
 
-function dedupeById<T extends { id: string }>(existing: T[], incoming: T[]): T[] {
-  const seen = new Set(existing.map((item) => item.id));
-  const merged = [...existing];
-  for (const item of incoming) {
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-      merged.push(item);
-    }
-  }
-  return merged;
-}
+type SearchFeedItem =
+  | { kind: 'post'; id: string; status: Status }
+  | { kind: 'account'; id: string; account: Account }
+  | { kind: 'hashtag'; id: string; tag: Tag };
 
-function dedupeTags(existing: Tag[], incoming: Tag[]): Tag[] {
-  const seen = new Set(existing.map((t) => t.name.toLowerCase()));
-  const merged = [...existing];
-  for (const item of incoming) {
-    const key = item.name.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      merged.push(item);
-    }
-  }
-  return merged;
+function getSearchFeedItemKey(item: SearchFeedItem): string {
+  return `${item.kind}:${item.id}`;
 }
 
 function formatAccountScopeLabel(raw: string): string {
@@ -108,7 +93,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   following = false,
 }) => {
   const { client, capabilities, activeSession } = useAppCore();
-  const { navigate, announce, ensureFullTextSearchCapability } = useAppActions();
+  const { navigate, subscribeStatusMutation, announce, ensureFullTextSearchCapability } =
+    useAppActions();
   const sessionKey = activeSession?.id ?? null;
   const isAuthenticated = Boolean(client?.isAuthenticated);
   const trimmedQuery = query.trim();
@@ -122,30 +108,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
   );
   const [optionsOpen, setOptionsOpen] = useState(false);
 
-  const [posts, setPosts] = useState<Status[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [hashtags, setHashtags] = useState<Tag[]>([]);
-
-  const [postsOffset, setPostsOffset] = useState(0);
-  const [accountsOffset, setAccountsOffset] = useState(0);
-  const [hashtagsOffset, setHashtagsOffset] = useState(0);
-
-  const [hasMorePosts, setHasMorePosts] = useState(false);
-  const [hasMoreAccounts, setHasMoreAccounts] = useState(false);
-  const [hasMoreHashtags, setHasMoreHashtags] = useState(false);
-
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchRetryTick, setSearchRetryTick] = useState(0);
-
-  const tabRefs = useRef<Partial<Record<SearchTab, HTMLButtonElement | null>>>({});
   const operatorBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const controlsContainerRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<{ start: number; end: number } | null>(null);
   const suppressFocusOpenRef = useRef(false);
-  const activeRequestRef = useRef(0);
 
   useEffect(() => {
     void ensureFullTextSearchCapability?.();
@@ -256,103 +223,199 @@ export const SearchView: React.FC<SearchViewProps> = ({
     ],
   );
 
+  const searchFeed = usePaginatedFeed<SearchFeedItem, number>({
+    scopeKey: `${sessionKey ?? ''}|${trimmedQuery}|${tab}|${activeAccountId ?? ''}|${effectiveFollowing ? '1' : '0'}`,
+    deps: [client],
+    enabled: Boolean(client && trimmedQuery),
+    initialCursor: 0,
+    getItemKey: getSearchFeedItemKey,
+    fallbackError: 'Search is unavailable on this server right now.',
+    loadMoreFallbackError: 'Failed to load more results',
+    onRefreshStart: () => {
+      if (trimmedQuery) {
+        saveRecentSearch(sessionKey, trimmedQuery);
+      }
+    },
+    onError: (message, mode) => {
+      if (mode === 'nextPage') {
+        announce(message);
+      }
+    },
+    fetchPage: async ({ mode, cursor, signal }) => {
+      if (!client || !trimmedQuery) {
+        return { items: [], hasMore: false, nextCursor: 0 };
+      }
+
+      const searchType =
+        tab === 'posts'
+          ? 'statuses'
+          : tab === 'accounts'
+            ? 'accounts'
+            : tab === 'hashtags'
+              ? 'hashtags'
+              : undefined;
+      const limit = tab === 'all' ? ALL_PREVIEW_LIMIT : SEARCH_PAGE_LIMIT;
+      const offset = mode === 'refresh' ? 0 : (cursor ?? 0);
+      const scopeOpts = {
+        ...(activeAccountId ? { account_id: activeAccountId } : {}),
+        ...(effectiveFollowing ? { following: true } : {}),
+      };
+
+      const res = await client.search(
+        trimmedQuery,
+        mode === 'refresh'
+          ? { type: searchType, limit, offset: 0, ...scopeOpts, signal }
+          : { type: searchType, limit: SEARCH_PAGE_LIMIT, offset, ...scopeOpts },
+      );
+
+      if (tab === 'all') {
+        const items: SearchFeedItem[] = [
+          ...(res.accounts ?? []).map((account) => ({
+            kind: 'account' as const,
+            id: account.id,
+            account,
+          })),
+          ...(res.hashtags ?? []).map((tag) => ({
+            kind: 'hashtag' as const,
+            id: tag.name.toLowerCase(),
+            tag,
+          })),
+          ...(res.statuses ?? []).map((status) => ({
+            kind: 'post' as const,
+            id: status.id,
+            status,
+          })),
+        ];
+        return { items, hasMore: false, nextCursor: 0 };
+      }
+
+      if (tab === 'posts') {
+        const incoming = res.statuses ?? [];
+        return {
+          items: incoming.map((status) => ({ kind: 'post' as const, id: status.id, status })),
+          hasMore: incoming.length >= limit,
+          nextCursor: offset + incoming.length,
+        };
+      }
+
+      if (tab === 'accounts') {
+        const incoming = res.accounts ?? [];
+        return {
+          items: incoming.map((account) => ({
+            kind: 'account' as const,
+            id: account.id,
+            account,
+          })),
+          hasMore: incoming.length >= limit,
+          nextCursor: offset + incoming.length,
+        };
+      }
+
+      const incoming = res.hashtags ?? [];
+      return {
+        items: incoming.map((tag) => ({
+          kind: 'hashtag' as const,
+          id: tag.name.toLowerCase(),
+          tag,
+        })),
+        hasMore: incoming.length >= limit,
+        nextCursor: offset + incoming.length,
+      };
+    },
+  });
+
+  const posts = useMemo(
+    () =>
+      searchFeed.items
+        .filter((item): item is Extract<SearchFeedItem, { kind: 'post' }> => item.kind === 'post')
+        .map((item) => item.status),
+    [searchFeed.items],
+  );
+  const accounts = useMemo(
+    () =>
+      searchFeed.items
+        .filter(
+          (item): item is Extract<SearchFeedItem, { kind: 'account' }> => item.kind === 'account',
+        )
+        .map((item) => item.account),
+    [searchFeed.items],
+  );
+  const hashtags = useMemo(
+    () =>
+      searchFeed.items
+        .filter(
+          (item): item is Extract<SearchFeedItem, { kind: 'hashtag' }> => item.kind === 'hashtag',
+        )
+        .map((item) => item.tag),
+    [searchFeed.items],
+  );
+
+  const hasMorePosts = tab === 'posts' && searchFeed.hasMore;
+  const hasMoreAccounts = tab === 'accounts' && searchFeed.hasMore;
+  const hasMoreHashtags = tab === 'hashtags' && searchFeed.hasMore;
+  const loading = searchFeed.loading;
+  const loadingMore = searchFeed.loadingMore;
+  const searchError = searchFeed.initialError;
+  const loadMoreError = searchFeed.loadMoreError;
+
+  const updatePost = useCallback(
+    (updated: Status) => {
+      const unwrapped = updated.reblog ?? updated;
+      searchFeed.setItems((prev) =>
+        prev.map((item) => {
+          if (item.kind !== 'post') return item;
+          if (item.status.id === unwrapped.id) {
+            return { ...item, status: unwrapped };
+          }
+          if (item.status.reblog?.id === unwrapped.id) {
+            return { ...item, status: { ...item.status, reblog: unwrapped } };
+          }
+          return item;
+        }),
+      );
+    },
+    [searchFeed.setItems],
+  );
+
+  const deletePost = useCallback(
+    (id: string) => {
+      searchFeed.setItems((prev) =>
+        prev.filter(
+          (item) => !(item.kind === 'post' && (item.id === id || item.status.reblog?.id === id)),
+        ),
+      );
+    },
+    [searchFeed.setItems],
+  );
+
+  const handleAccountHidden = useCallback(
+    (accountId: string) => {
+      searchFeed.setItems((prev) =>
+        prev.filter(
+          (item) =>
+            !(
+              item.kind === 'post' &&
+              (item.status.account.id === accountId ||
+                item.status.reblog?.account.id === accountId)
+            ),
+        ),
+      );
+    },
+    [searchFeed.setItems],
+  );
+
   useEffect(() => {
-    if (!client || !trimmedQuery) {
-      setPosts([]);
-      setAccounts([]);
-      setHashtags([]);
-      setPostsOffset(0);
-      setAccountsOffset(0);
-      setHashtagsOffset(0);
-      setHasMorePosts(false);
-      setHasMoreAccounts(false);
-      setHasMoreHashtags(false);
-      setLoading(false);
-      setLoadingMore(false);
-      setSearchError(null);
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const reqId = ++activeRequestRef.current;
-
-    saveRecentSearch(sessionKey, trimmedQuery);
-    setLoading(true);
-    setLoadingMore(false);
-    setSearchError(null);
-
-    const searchType: 'accounts' | 'hashtags' | 'statuses' | undefined =
-      tab === 'posts'
-        ? 'statuses'
-        : tab === 'accounts'
-          ? 'accounts'
-          : tab === 'hashtags'
-            ? 'hashtags'
-            : undefined;
-    const limit = tab === 'all' ? ALL_PREVIEW_LIMIT : SEARCH_PAGE_LIMIT;
-
-    const searchOpts = {
-      type: searchType,
-      limit,
-      offset: 0,
-      ...(activeAccountId ? { account_id: activeAccountId } : {}),
-      ...(effectiveFollowing ? { following: true } : {}),
-      signal: controller.signal,
-    };
-
-    void client
-      .search(trimmedQuery, searchOpts)
-      .then((res) => {
-        if (cancelled || controller.signal.aborted || activeRequestRef.current !== reqId) return;
-        const nextPosts = dedupeById([], res.statuses ?? []);
-        const nextAccounts = dedupeById([], res.accounts ?? []);
-        const nextTags = dedupeTags([], res.hashtags ?? []);
-
-        setPosts(nextPosts);
-        setAccounts(nextAccounts);
-        setHashtags(nextTags);
-
-        setPostsOffset(res.statuses?.length ?? 0);
-        setAccountsOffset(res.accounts?.length ?? 0);
-        setHashtagsOffset(res.hashtags?.length ?? 0);
-
-        setHasMorePosts(tab === 'posts' && (res.statuses?.length ?? 0) >= limit);
-        setHasMoreAccounts(tab === 'accounts' && (res.accounts?.length ?? 0) >= limit);
-        setHasMoreHashtags(tab === 'hashtags' && (res.hashtags?.length ?? 0) >= limit);
-      })
-      .catch((err) => {
-        if (
-          cancelled ||
-          controller.signal.aborted ||
-          isAbortError(err) ||
-          activeRequestRef.current !== reqId
-        ) {
-          return;
-        }
-        setPosts([]);
-        setAccounts([]);
-        setHashtags([]);
-        setHasMorePosts(false);
-        setHasMoreAccounts(false);
-        setHasMoreHashtags(false);
-        setSearchError(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Search is unavailable on this server right now.',
-        );
-      })
-      .finally(() => {
-        if (!cancelled && !controller.signal.aborted && activeRequestRef.current === reqId) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [client, trimmedQuery, tab, activeAccountId, effectiveFollowing, sessionKey, searchRetryTick]);
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        updatePost(ev.status);
+      } else if (ev.type === 'deleted') {
+        deletePost(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, updatePost, deletePost, handleAccountHidden]);
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -367,11 +430,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   };
 
   const handleSelectTab = useCallback(
-    (nextTab: SearchTab, moveFocus = false) => {
+    (nextTab: SearchTab) => {
       navigate(buildSearchRoute({ tab: nextTab }));
-      if (moveFocus) {
-        tabRefs.current[nextTab]?.focus();
-      }
     },
     [navigate, buildSearchRoute],
   );
@@ -478,50 +538,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   };
 
   const handleLoadMore = async () => {
-    if (!client || !trimmedQuery || loadingMore || tab === 'all') return;
-    const reqId = activeRequestRef.current;
-    const searchType = tab === 'posts' ? 'statuses' : tab === 'accounts' ? 'accounts' : 'hashtags';
-    const currentOffset =
-      tab === 'posts' ? postsOffset : tab === 'accounts' ? accountsOffset : hashtagsOffset;
-
-    setLoadingMore(true);
-    try {
-      const res = await client.search(trimmedQuery, {
-        type: searchType,
-        limit: SEARCH_PAGE_LIMIT,
-        offset: currentOffset,
-        ...(activeAccountId ? { account_id: activeAccountId } : {}),
-        ...(effectiveFollowing ? { following: true } : {}),
-      });
-      if (activeRequestRef.current !== reqId) return;
-
-      if (tab === 'posts') {
-        const incoming = res.statuses ?? [];
-        setPosts((prev) => dedupeById(prev, incoming));
-        setPostsOffset((prev) => prev + incoming.length);
-        setHasMorePosts(incoming.length >= SEARCH_PAGE_LIMIT);
-      } else if (tab === 'accounts') {
-        const incoming = res.accounts ?? [];
-        setAccounts((prev) => dedupeById(prev, incoming));
-        setAccountsOffset((prev) => prev + incoming.length);
-        setHasMoreAccounts(incoming.length >= SEARCH_PAGE_LIMIT);
-      } else if (tab === 'hashtags') {
-        const incoming = res.hashtags ?? [];
-        setHashtags((prev) => dedupeTags(prev, incoming));
-        setHashtagsOffset((prev) => prev + incoming.length);
-        setHasMoreHashtags(incoming.length >= SEARCH_PAGE_LIMIT);
-      }
-    } catch (err) {
-      if (activeRequestRef.current !== reqId) return;
-      announce(err instanceof Error ? err.message : 'Failed to load more results');
-      if (tab === 'posts') setHasMorePosts(false);
-      if (tab === 'accounts') setHasMoreAccounts(false);
-      if (tab === 'hashtags') setHasMoreHashtags(false);
-    } finally {
-      if (activeRequestRef.current === reqId) {
-        setLoadingMore(false);
-      }
-    }
+    if (!client || !trimmedQuery || tab === 'all') return;
+    await searchFeed.loadMore();
   };
 
   const handleRunRecent = (q: string) => {
@@ -631,7 +649,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <ViewErrorState
             title="Couldn’t complete search"
             message={searchError}
-            onRetry={() => setSearchRetryTick((t) => t + 1)}
+            onRetry={() => void searchFeed.retry()}
           />
           <p
             style={{
@@ -889,48 +907,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
         )}
       </div>
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Search result categories"
-        onKeyDown={(e) => {
-          const idx = SEARCH_TABS.findIndex(([id]) => id === tab);
-          if (idx === -1) return;
-          let nextIdx: number | null = null;
-          if (e.key === 'ArrowRight') {
-            nextIdx = (idx + 1) % SEARCH_TABS.length;
-          } else if (e.key === 'ArrowLeft') {
-            nextIdx = (idx - 1 + SEARCH_TABS.length) % SEARCH_TABS.length;
-          } else if (e.key === 'Home') {
-            nextIdx = 0;
-          } else if (e.key === 'End') {
-            nextIdx = SEARCH_TABS.length - 1;
-          }
-          if (nextIdx !== null) {
-            e.preventDefault();
-            handleSelectTab(SEARCH_TABS[nextIdx][0], true);
-          }
-        }}
-      >
-        {SEARCH_TABS.map(([id, label]) => (
-          <button
-            key={id}
-            ref={(el) => {
-              tabRefs.current[id] = el;
-            }}
-            id={`search-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`search-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => handleSelectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={SEARCH_TABS.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={handleSelectTab}
+        ariaLabel="Search result categories"
+        idPrefix="search"
+      />
 
       <div id={`search-panel-${tab}`} role="tabpanel" aria-labelledby={`search-tab-${tab}`}>
         {!trimmedQuery ? (
@@ -1060,12 +1043,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       <StatusCard
                         key={s.id}
                         status={s}
-                        onStatusChange={(updated) =>
-                          setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-                        }
-                        onStatusDelete={(id) =>
-                          setPosts((prev) => prev.filter((p) => p.id !== id))
-                        }
+                        onStatusChange={updatePost}
+                        onStatusDelete={deletePost}
+                        onAccountHidden={handleAccountHidden}
                       />
                     ))}
                   </div>
@@ -1080,10 +1060,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 <StatusCard
                   key={s.id}
                   status={s}
-                  onStatusChange={(updated) =>
-                    setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-                  }
-                  onStatusDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+                  onStatusChange={updatePost}
+                  onStatusDelete={deletePost}
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             </div>
@@ -1104,6 +1083,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
           </div>
         ) : (
           renderEmptyState('hashtags')
+        )}
+
+        {loadMoreError && !loading && (
+          <ViewErrorState
+            variant="banner"
+            message={loadMoreError}
+            onRetry={() => void searchFeed.retry()}
+          />
         )}
 
         {showLoadMore && !loading && (

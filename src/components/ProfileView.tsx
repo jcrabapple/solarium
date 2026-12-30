@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import type { Account, Collection, Relationship, Status } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
-import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
+import { useAsyncViewState } from '../state/useAsyncViewState';
+import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { routeToTitle } from '../utils/routing';
 import { AccountName, RichText } from './RichText';
@@ -20,6 +21,7 @@ import {
 import { StatusCard } from './StatusCard';
 import { ListeningPill } from './ListeningPill';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
 interface ProfileViewProps {
@@ -30,16 +32,18 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount, prefs } = useAppCore();
-  const { openInspector, setEditProfileOpen, announce, navigate, ensureFullTextSearchCapability } =
-    useAppActions();
+  const {
+    openInspector,
+    setEditProfileOpen,
+    subscribeStatusMutation,
+    announce,
+    navigate,
+    ensureFullTextSearchCapability,
+  } = useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
-  const [statuses, setStatuses] = useState<Status[]>([]);
   const [pinnedStatuses, setPinnedStatuses] = useState<Status[]>([]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [inCollections, setInCollections] = useState<Collection[]>([]);
   const [collectionsRequestAccountId, setCollectionsRequestAccountId] = useState<string | null>(null);
@@ -70,14 +74,84 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     [accountId],
   );
 
-  const handlePinnedStatusDelete = useCallback((id: string) => {
-    setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
-    setStatuses((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const tabFeed = usePaginatedFeed<Status, string | undefined>({
+    scopeKey: `${accountId}:${tab}`,
+    deps: [client],
+    enabled: Boolean(client && tab !== 'collections'),
+    getItemKey: (s) => s.id,
+    fallbackError: 'Unable to load posts',
+    loadMoreFallbackError: 'Unable to load older posts',
+    onError: (message, mode) => {
+      if (mode === 'nextPage') {
+        announce(message);
+      }
+    },
+    fetchPage: async ({ mode, cursor, signal }) => {
+      if (!client) throw new Error('Not connected');
+      const res = await client.getAccountStatuses(accountId, {
+        exclude_replies: tab === 'posts',
+        only_media: tab === 'media',
+        ...(mode === 'nextPage' && cursor ? { max_id: cursor } : {}),
+        signal,
+      });
+      return {
+        items: res,
+        hasMore: res.length >= 20,
+        nextCursor: res.length > 0 ? res[res.length - 1].id : cursor,
+      };
+    },
+  });
 
-  const handleStatusDelete = useCallback((id: string) => {
-    setStatuses((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const statuses = tabFeed.items;
+  const loadingMore = tabFeed.loadingMore;
+  const loadMoreError = tabFeed.loadMoreError;
+  const hasMore = tabFeed.hasMore;
+
+  const handlePinnedStatusDelete = useCallback(
+    (id: string) => {
+      setPinnedStatuses((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+    },
+    [tabFeed.setItems],
+  );
+
+  const handleStatusDelete = useCallback(
+    (id: string) => {
+      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+    },
+    [tabFeed.setItems],
+  );
+
+  const handleAccountHidden = useCallback(
+    (hiddenAccountId: string) => {
+      const keep = (p: Status) =>
+        p.account.id !== hiddenAccountId && p.reblog?.account.id !== hiddenAccountId;
+      setPinnedStatuses((prev) => prev.filter(keep));
+      tabFeed.setItems((prev) => prev.filter(keep));
+    },
+    [tabFeed.setItems],
+  );
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        const patch = (p: Status): Status =>
+          p.id === unwrapped.id
+            ? unwrapped
+            : p.reblog?.id === unwrapped.id
+              ? { ...p, reblog: unwrapped }
+              : p;
+        setPinnedStatuses((prev) => prev.map(patch));
+        tabFeed.setItems((prev) => prev.map(patch));
+      } else if (ev.type === 'deleted') {
+        handlePinnedStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handlePinnedStatusDelete, handleAccountHidden, tabFeed.setItems]);
 
   useEffect(() => {
     if (!account || account.id !== accountId) return;
@@ -85,6 +159,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     if (!label) return;
     document.title = routeToTitle({ view: 'profile', accountId }, { profileName: label });
   }, [account, accountId]);
+  useEffect(() => {
+    if (!currentAccount || currentAccount.id !== accountId) return;
+    setAccount((prev) => (prev && prev.id === currentAccount.id ? { ...prev, ...currentAccount } : prev));
+  }, [currentAccount, accountId]);
+
   const {
     busy: relationshipBusy,
     handleToggleFollow,
@@ -120,7 +199,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         setCollectionsLoaded(false);
         setCollectionsRequestAccountId(null);
         setPinnedStatuses([]);
-        setLoadMoreError(null);
         setTab('posts');
       },
       onSuccess: ({ acc, rel: nextRel, pinned }) => {
@@ -157,55 +235,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
     },
   );
 
-  const tabState = useAsyncViewState(
-    async () => {
-      if (!client) throw new Error('Not connected');
-      return client.getAccountStatuses(accountId, {
-        exclude_replies: tab === 'posts',
-        only_media: tab === 'media',
-      });
-    },
-    [client, accountId, tab],
-    {
-      enabled: Boolean(client && tab !== 'collections'),
-      fallbackError: 'Unable to load posts',
-      onStart: () => {
-        setStatuses([]);
-        setHasMore(false);
-        setLoadMoreError(null);
-      },
-      onSuccess: (res) => {
-        setStatuses(res);
-        setHasMore(res.length >= 20);
-      },
-    },
-  );
-
-  const loadOlder = async () => {
-    if (!client || loadingMore || statuses.length === 0) return;
-    const maxId = statuses[statuses.length - 1]?.id;
-    if (!maxId) return;
-    setLoadingMore(true);
-    setLoadMoreError(null);
-    try {
-      const more = await client.getAccountStatuses(accountId, {
-        exclude_replies: tab === 'posts',
-        only_media: tab === 'media',
-        max_id: maxId,
-      });
-      setStatuses((prev) => {
-        const seen = new Set(prev.map((s) => s.id));
-        return [...prev, ...more.filter((s) => !seen.has(s.id))];
-      });
-      setHasMore(more.length >= 20);
-    } catch (err) {
-      const message = extractErrorMessage(err, 'Unable to load older posts');
-      setLoadMoreError(message);
-      announce(message);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  const loadOlder = () => tabFeed.loadMore();
 
   if (profileState.loading) {
     return (
@@ -254,7 +284,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         </div>
       </header>
 
-      {account.header && <img src={account.header_static || account.header} alt="" className="profile-banner" />}
+      {account.header && !/\/missing\.png(?:$|\?)/.test(account.header_static || account.header) && (
+        <img src={account.header_static || account.header} alt="" className="profile-banner" />
+      )}
 
       <div className="profile-meta-box">
         <div className="profile-top-row">
@@ -352,50 +384,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         )}
       </div>
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Profile sections"
-        onKeyDown={(e) => {
-          const order: ProfileTab[] = ['posts', 'replies', 'media', 'collections'];
-          const i = order.indexOf(tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(order[(i + 1) % order.length]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(order[(i - 1 + order.length) % order.length]);
-          }
-        }}
-      >
-        {(
-          [
-            ['posts', 'Posts'],
-            ['replies', 'Posts & Replies'],
-            ['media', 'Media'],
-            [
-              'collections',
-              collectionsLoaded
-                ? `Featured (${collections.length + inCollections.length})`
-                : 'Featured',
-            ],
-          ] as Array<[ProfileTab, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            id={`profile-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`profile-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar<ProfileTab>
+        items={[
+          { id: 'posts', label: 'Posts' },
+          { id: 'replies', label: 'Posts & Replies' },
+          { id: 'media', label: 'Media' },
+          {
+            id: 'collections',
+            label: collectionsLoaded
+              ? `Featured (${collections.length + inCollections.length})`
+              : 'Featured',
+          },
+        ]}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Profile sections"
+        idPrefix="profile"
+      />
 
       <div id={`profile-panel-${tab}`} role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
         {tab === 'collections' ? (
@@ -444,12 +449,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
               )}
             </div>
           )
-        ) : tabState.loading ? (
+        ) : tabFeed.loading ? (
           <StatusSkeleton count={3} label="Loading posts" />
-        ) : tabState.error ? (
+        ) : tabFeed.initialError ? (
           <ViewErrorState
-            message={tabState.error}
-            onRetry={tabState.retry}
+            message={tabFeed.initialError}
+            onRetry={() => void tabFeed.retry()}
           />
         ) : statuses.length === 0 && (tab !== 'posts' || pinnedStatuses.length === 0) ? (
           <div className="empty-state">No posts in this tab.</div>
@@ -465,6 +470,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   <StatusCard
                     status={st}
                     onStatusDelete={handlePinnedStatusDelete}
+                    onAccountHidden={handleAccountHidden}
                   />
                 </div>
               ))}
@@ -475,13 +481,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   key={st.id}
                   status={st}
                   onStatusDelete={handleStatusDelete}
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             {loadMoreError && (
               <ViewErrorState
                 variant="banner"
                 message={loadMoreError}
-                onRetry={() => void loadOlder()}
+                onRetry={() => void tabFeed.retry()}
               />
             )}
             {hasMore && (
