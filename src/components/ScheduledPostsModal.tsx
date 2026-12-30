@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock, Trash2, X } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
-import { useAsyncViewState } from '../state/useAsyncViewState';
+import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { formatFullDate } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { CardSkeleton } from './Skeleton';
@@ -27,27 +27,43 @@ export const ScheduledPostsModal: React.FC = () => {
 
   useDialogFocusTrap(scheduledModalOpen, cardRef);
 
-  const scheduledState = useAsyncViewState<ScheduledStatus[]>(
-    async () => {
-      if (!client?.isAuthenticated) return [];
-      const res = await client.getScheduledStatuses();
-      return res.items;
+  const scheduledFeed = usePaginatedFeed<ScheduledStatus, string | null>({
+    scopeKey: scheduledModalOpen ? `${client?.instance ?? 'open'}:open` : 'closed',
+    deps: [client],
+    enabled: scheduledModalOpen && Boolean(client?.isAuthenticated),
+    initialCursor: null,
+    getItemKey: (item) => item.id,
+    fallbackError: 'Failed to load scheduled posts',
+    loadMoreFallbackError: 'Failed to load older scheduled posts',
+    onRefreshStart: () => setEditingId(null),
+    onError: (message, mode) => {
+      if (mode === 'nextPage') {
+        announce(message);
+      }
     },
-    [client],
-    {
-      enabled: scheduledModalOpen && Boolean(client?.isAuthenticated),
-      fallbackError: 'Failed to load scheduled posts',
-      initialData: [],
-      onStart: () => setEditingId(null),
+    fetchPage: async ({ mode, cursor, signal }) => {
+      if (!client?.isAuthenticated) {
+        return { items: [], hasMore: false, nextCursor: null };
+      }
+      const res = await client.getScheduledStatuses({
+        ...(mode === 'nextPage' && cursor ? { max_id: cursor } : {}),
+        signal,
+      });
+      return {
+        items: res.items,
+        hasMore: res.nextMaxId !== null,
+        nextCursor: res.nextMaxId,
+      };
     },
-  );
+  });
 
-  const items = scheduledState.data ?? [];
-  const loading = scheduledState.loading;
-  const loadError = scheduledState.error;
-  const setItems = (updater: (prev: ScheduledStatus[]) => ScheduledStatus[]) => {
-    scheduledState.setData((prev) => updater(prev ?? []));
-  };
+  const items = scheduledFeed.items;
+  const loading = scheduledFeed.loading;
+  const loadingMore = scheduledFeed.loadingMore;
+  const hasMore = scheduledFeed.hasMore;
+  const loadError = scheduledFeed.initialError;
+  const loadMoreError = scheduledFeed.loadMoreError;
+  const setItems = scheduledFeed.setItems;
 
   useEffect(() => {
     if (!scheduledModalOpen) return;
@@ -137,7 +153,7 @@ export const ScheduledPostsModal: React.FC = () => {
         {loading ? (
           <CardSkeleton count={3} variant="card" lines={2} label="Loading scheduled posts" />
         ) : loadError ? (
-          <ViewErrorState message={loadError} onRetry={scheduledState.retry} />
+          <ViewErrorState message={loadError} onRetry={() => void scheduledFeed.retry()} />
         ) : items.length === 0 ? (
           <div className="empty-state" style={{ padding: '28px 12px' }}>
             No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.
@@ -224,6 +240,26 @@ export const ScheduledPostsModal: React.FC = () => {
                 </div>
               );
             })}
+            {loadMoreError && (
+              <ViewErrorState
+                variant="banner"
+                compact
+                message={loadMoreError}
+                onRetry={() => void scheduledFeed.retry()}
+              />
+            )}
+            {hasMore && (
+              <div style={{ padding: '6px 0 2px', textAlign: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={loadingMore}
+                  onClick={() => void scheduledFeed.loadMore()}
+                >
+                  {loadingMore ? 'Loading older scheduled posts…' : 'Load older scheduled posts'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
