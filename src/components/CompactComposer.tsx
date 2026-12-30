@@ -10,6 +10,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   Film,
   Image as ImageIcon,
@@ -24,12 +25,19 @@ import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import {
+  isExpiredMediaError,
   toDraftTargetMeta,
   type DraftMediaItem,
   type DraftRecord,
   type DraftSurface,
 } from '../utils/drafts';
 import { countMastodonCharacters } from '../utils/html';
+import {
+  EXPIRED_MEDIA_SYNC_NOTICE,
+  formatMediaMetadataFailureReason,
+  formatMediaMetadataFailureSummary,
+  syncMediaMetadata,
+} from '../utils/mediaMetadataSync';
 import { FileUploadButton } from './FileUploadButton';
 import { MentionTextarea } from './MentionTextarea';
 
@@ -119,12 +127,20 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
     const [uploadingCount, setUploadingCount] = useState(0);
     const [sending, setSending] = useState(false);
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const [mediaSyncFailure, setMediaSyncFailure] = useState<{
+      failedMediaIds: string[];
+      count: number;
+      reason: string;
+    } | null>(null);
+    const [expiredMediaIds, setExpiredMediaIds] = useState<Set<string>>(new Set());
+    const [expiredMediaNotice, setExpiredMediaNotice] = useState<string | null>(null);
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const cwInputRef = useRef<HTMLInputElement>(null);
     const emojiWrapRef = useRef<HTMLDivElement>(null);
     const emojiTriggerRef = useRef<HTMLButtonElement>(null);
     const emojiPopoverId = useId();
+    const syncedMediaRef = useRef<Map<string, string>>(new Map());
 
     const prevContextKeyRef = useRef<string>(`${draftId ?? ''}|${defaultVisibility}|${defaultSpoilerText}`);
     const hydratedFromDraftRef = useRef(false);
@@ -140,6 +156,10 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
         setSpoilerText(defaultSpoilerText);
         setMedia([]);
         setEmojiOpen(false);
+        setMediaSyncFailure(null);
+        setExpiredMediaIds(new Set());
+        setExpiredMediaNotice(null);
+        syncedMediaRef.current.clear();
       }
     }, [draftId, defaultVisibility, defaultSpoilerText]);
 
@@ -168,6 +188,10 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       setSpoilerText(defaultSpoilerText);
       setMedia([]);
       setEmojiOpen(false);
+      setMediaSyncFailure(null);
+      setExpiredMediaIds(new Set());
+      setExpiredMediaNotice(null);
+      syncedMediaRef.current.clear();
     }, [defaultVisibility, defaultSpoilerText]);
 
     const hasNonTextContent = Boolean(
@@ -374,12 +398,22 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
 
     const handleRemoveMedia = (id: string) => {
       markUserEdited();
+      syncedMediaRef.current.delete(id);
+      setMediaSyncFailure((prev) => (prev && prev.failedMediaIds.includes(id) ? null : prev));
+      setExpiredMediaIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        if (next.size === 0) setExpiredMediaNotice(null);
+        return next;
+      });
       setMedia((prev) => prev.filter((m) => m.id !== id));
       void client?.deleteMedia(id).catch(() => {});
     };
 
     const handleAltChange = (id: string, description: string) => {
       markUserEdited();
+      setMediaSyncFailure((prev) => (prev && prev.failedMediaIds.includes(id) ? null : prev));
       setMedia((prev) => prev.map((m) => (m.id === id ? { ...m, description } : m)));
     };
 
@@ -407,17 +441,34 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       }
     };
 
-    const submitPost = async () => {
+    const submitPost = async (options?: { skipMediaMetadataSync?: boolean }) => {
       if (!client?.isAuthenticated || !canSubmit) return;
       setSending(true);
+      setMediaSyncFailure(null);
       try {
-        const mediaToUpdate = media.filter((m) => m.description.trim().length > 0);
-        if (mediaToUpdate.length > 0) {
-          await Promise.all(
-            mediaToUpdate.map((m) =>
-              client.updateMedia(m.id, { description: m.description.trim() }).catch(() => null),
-            ),
-          );
+        if (!options?.skipMediaMetadataSync) {
+          const syncResult = await syncMediaMetadata(client, media, syncedMediaRef.current);
+          if (syncResult.expiredMediaIds.length > 0) {
+            setExpiredMediaIds((prev) => {
+              const next = new Set(prev);
+              for (const id of syncResult.expiredMediaIds) next.add(id);
+              return next;
+            });
+            setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
+            announce(EXPIRED_MEDIA_SYNC_NOTICE);
+            return;
+          }
+          if (syncResult.retryableFailures.length > 0) {
+            const reason = formatMediaMetadataFailureReason(syncResult.retryableFailures);
+            const summary = formatMediaMetadataFailureSummary(syncResult.retryableFailures, 'publish');
+            setMediaSyncFailure({
+              failedMediaIds: syncResult.retryableFailures.map((f) => f.id),
+              count: syncResult.retryableFailures.length,
+              reason,
+            });
+            announce(summary);
+            return;
+          }
         }
 
         const cleanSpoiler = showCW && spoilerText.trim() ? spoilerText.trim() : undefined;
@@ -435,7 +486,13 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
         resetExtrasToDefaults();
         onPublished?.(created);
       } catch (err) {
-        announce(err instanceof Error ? err.message : 'Could not publish post');
+        if (media.length > 0 && isExpiredMediaError(err)) {
+          setExpiredMediaIds(new Set(media.map((m) => m.id)));
+          setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
+          announce(EXPIRED_MEDIA_SYNC_NOTICE);
+        } else {
+          announce(err instanceof Error ? err.message : 'Could not publish post');
+        }
       } finally {
         setSending(false);
       }
@@ -532,6 +589,71 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
                 </span>
               </div>
             )}
+          </div>
+        )}
+
+        {expiredMediaNotice && (
+          <div className="alt-gate-banner compact-composer-alert" role="alert">
+            <div className="compact-composer-alert-body">
+              <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <div style={{ flex: 1 }}>{expiredMediaNotice}</div>
+            </div>
+            {expiredMediaIds.size > 0 && (
+              <div className="compact-composer-alert-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={sending || uploading}
+                  onClick={() => {
+                    for (const id of expiredMediaIds) {
+                      syncedMediaRef.current.delete(id);
+                    }
+                    markUserEdited();
+                    setMedia((prev) => prev.filter((item) => !expiredMediaIds.has(item.id)));
+                    setExpiredMediaIds(new Set());
+                    setExpiredMediaNotice(null);
+                  }}
+                >
+                  Remove expired attachments
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mediaSyncFailure && (
+          <div className="alt-gate-banner compact-composer-alert" role="alert">
+            <div className="compact-composer-alert-body">
+              <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                  {mediaSyncFailure.count === 1
+                    ? 'Could not save alt text for 1 attachment'
+                    : `Could not save alt text for ${mediaSyncFailure.count} attachments`}
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  Publishing stopped ({mediaSyncFailure.reason}).
+                </div>
+              </div>
+            </div>
+            <div className="compact-composer-alert-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={sending || uploading}
+                onClick={() => void submitPost()}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={sending || uploading}
+                onClick={() => void submitPost({ skipMediaMetadataSync: true })}
+              >
+                Publish without alt text
+              </button>
+            </div>
           </div>
         )}
 
