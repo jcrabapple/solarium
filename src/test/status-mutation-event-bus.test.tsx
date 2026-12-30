@@ -500,4 +500,35 @@ describe('Scoped status & moderation event bus', () => {
     // timelineCache was cleared when accountHidden fired
     expect(appActions!.timelineCache.get('test-home-key', 0)).toBeUndefined();
   });
+
+  it('filters muted and blocked authors (direct and boosted posts) from DemoMastodonClient timelines', async () => {
+    const demo = new DemoMastodonClient();
+    const initialHome = await demo.getTimeline('home');
+    const boostedAuthorId = initialHome.find((s) => s.reblog)?.reblog?.account.id;
+    expect(boostedAuthorId).toBeTruthy();
+
+    await demo.muteAccount(boostedAuthorId!, true);
+    const afterMute = await demo.getTimeline('home');
+    expect(
+      afterMute.some(
+        (s) => s.account.id === boostedAuthorId || s.reblog?.account.id === boostedAuthorId,
+      ),
+    ).toBe(false);
+
+    await demo.muteAccount(boostedAuthorId!, false);
+    const afterUnmute = await demo.getTimeline('home');
+    expect(
+      afterUnmute.some(
+        (s) => s.account.id === boostedAuthorId || s.reblog?.account.id === boostedAuthorId,
+      ),
+    ).toBe(true);
+
+    await demo.blockAccount(boostedAuthorId!, true);
+    const afterBlock = await demo.getTimeline('home');
+    expect(
+      afterBlock.some(
+        (s) => s.account.id === boostedAuthorId || s.reblog?.account.id === boostedAuthorId,
+      ),
+    ).toBe(false);
+  });
 });
