@@ -1689,6 +1689,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectorStack([]);
       setDraftsModalOpen(false);
       setGuestInteraction(null);
+      setMobileMenuOpen(false);
+      setMobileSearchOpen(false);
       const nextRoute = resolveRouteForSessionSwitch(routeRef.current, target.mode);
       setRoute(nextRoute);
       resetSessionStateForNavigation(nextRoute, true);

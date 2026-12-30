@@ -90,11 +90,12 @@ export const LeftRail: React.FC = () => {
   useEffect(() => {
     if (switcherOpen || !restoreSwitcherFocusRef.current) return;
     restoreSwitcherFocusRef.current = false;
+    if (isCompactViewport && !mobileMenuOpen) return;
     const toggle = switcherToggleRef.current;
     if (toggle && toggle.isConnected) {
       toggle.focus();
     }
-  }, [switcherOpen, activeSession?.id]);
+  }, [switcherOpen, activeSession?.id, isCompactViewport, mobileMenuOpen]);
 
   useEffect(() => {
     const onOpenTimelineLens = () => {
@@ -591,7 +592,9 @@ export const LeftRail: React.FC = () => {
                       if (!isActive) {
                         switchSession(s.id);
                       }
-                      restoreSwitcherFocusRef.current = true;
+                      if (isActive || !isDrawerDialogActive) {
+                        restoreSwitcherFocusRef.current = true;
+                      }
                       setSwitcherOpen(false);
                     }}
                   >
