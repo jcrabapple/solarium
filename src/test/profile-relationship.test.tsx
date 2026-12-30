@@ -491,4 +491,37 @@ describe('useProfileRelationship and shared profile relationship controls', () =
       resolveLists?.([]);
     });
   });
+
+  it('ProfileView syncs own profile display name and header when currentAccount updates', async () => {
+    const meInitial = makeAccount('me', 'me', {
+      acct: 'me',
+      display_name: 'Initial Me',
+      header: 'https://home.example/header.jpg',
+      header_static: 'https://home.example/header.jpg',
+    });
+
+    const { ctx } = createMockContext({
+      client: {
+        getAccount: vi.fn().mockResolvedValue(meInitial),
+        getRelationships: vi.fn().mockResolvedValue([]),
+      },
+    });
+    ctx.currentAccount = meInitial;
+
+    const { rerender, container } = render(<ProfileView accountId="me" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Initial Me' })).toBeInTheDocument();
+    expect(container.querySelector('img.profile-banner')).toHaveAttribute('src', 'https://home.example/header.jpg');
+
+    const meUpdated = makeAccount('me', 'me', {
+      acct: 'me',
+      display_name: 'Updated Me',
+      header: 'https://home.example/headers/original/missing.png',
+      header_static: 'https://home.example/headers/original/missing.png',
+    });
+    mockUseApp.mockReturnValue({ ...ctx, currentAccount: meUpdated });
+    rerender(<ProfileView accountId="me" />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Updated Me' })).toBeInTheDocument();
+    expect(container.querySelector('img.profile-banner')).not.toBeInTheDocument();
+  });
 });

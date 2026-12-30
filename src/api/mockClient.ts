@@ -1002,6 +1002,18 @@ export class DemoMastodonClient implements IMastodonClient {
   private rebloggedBy = new Map<string, Account[]>();
   private favouritedBy = new Map<string, Account[]>();
 
+  private isAccountHidden(accountId: string): boolean {
+    const rel = this.relationships.get(accountId);
+    return Boolean(rel?.muting || rel?.blocking);
+  }
+
+  private isStatusFromHiddenAccount(status: Status): boolean {
+    return (
+      this.isAccountHidden(status.account.id) ||
+      Boolean(status.reblog && this.isAccountHidden(status.reblog.account.id))
+    );
+  }
+
   private getOrSeedReactionAccounts(statusId: string, kind: 'reblogs' | 'favourites'): Account[] {
     const target = this.data.allById.get(statusId);
     const actual = target ? (target.reblog ?? target) : null;
@@ -1172,17 +1184,20 @@ export class DemoMastodonClient implements IMastodonClient {
       items = items.filter((s) => (s.reblog ?? s).bookmarked);
     } else if (kind === 'favourites') {
       items = items.filter((s) => (s.reblog ?? s).favourited);
-    } else if (kind === 'list') {
-      const allowed = this.listMembers.get(opts?.listId ?? '') ?? new Set<string>();
-      items = items.filter((s) => allowed.has((s.reblog ?? s).account.id));
-    } else if (kind === 'tag' && opts?.tag) {
-      const needle = opts.tag.toLowerCase();
-      items = items.filter((s) =>
-        (s.reblog ?? s).tags.some((t) => t.name.toLowerCase() === needle) ||
-        (s.reblog ?? s).content.toLowerCase().includes(`#${needle}`),
-      );
-    } else if (kind === 'local') {
-      items = items.filter((s) => !s.reblog);
+    } else {
+      items = items.filter((s) => !this.isStatusFromHiddenAccount(s));
+      if (kind === 'list') {
+        const allowed = this.listMembers.get(opts?.listId ?? '') ?? new Set<string>();
+        items = items.filter((s) => allowed.has((s.reblog ?? s).account.id));
+      } else if (kind === 'tag' && opts?.tag) {
+        const needle = opts.tag.toLowerCase();
+        items = items.filter((s) =>
+          (s.reblog ?? s).tags.some((t) => t.name.toLowerCase() === needle) ||
+          (s.reblog ?? s).content.toLowerCase().includes(`#${needle}`),
+        );
+      } else if (kind === 'local') {
+        items = items.filter((s) => !s.reblog);
+      }
     }
 
     if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
@@ -1604,7 +1619,7 @@ export class DemoMastodonClient implements IMastodonClient {
       .map((mid) => this.uploadedMedia.get(mid))
       .filter((m): m is MediaAttachment => Boolean(m));
     const item: ScheduledStatus = {
-      id: `sched-${Date.now()}`,
+      id: `sched-${Date.now()}-${this.scheduledStatuses.length + 1}-${Math.random().toString(36).slice(2, 6)}`,
       scheduled_at: params.scheduled_at,
       params: {
         text: params.status,
@@ -1623,8 +1638,24 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(item);
   }
 
-  async getScheduledStatuses(): Promise<PaginatedResult<ScheduledStatus>> {
-    return { items: structuredClone(this.scheduledStatuses), nextMaxId: null };
+  async getScheduledStatuses(
+    opts?: { max_id?: string; limit?: number } & RequestOptions,
+  ): Promise<PaginatedResult<ScheduledStatus>> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
+    const limit = opts?.limit ?? 20;
+    let startIdx = 0;
+    if (opts?.max_id) {
+      const idx = this.scheduledStatuses.findIndex((s) => s.id === opts.max_id);
+      startIdx = idx >= 0 ? idx + 1 : this.scheduledStatuses.length;
+    }
+    const slice = this.scheduledStatuses.slice(startIdx, startIdx + limit);
+    const hasMore = startIdx + limit < this.scheduledStatuses.length;
+    return {
+      items: structuredClone(slice),
+      nextMaxId: hasMore && slice.length > 0 ? slice[slice.length - 1].id : null,
+    };
   }
 
   async updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus> {
@@ -1839,14 +1870,26 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getAccountStatuses(
     id: string,
-    opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean },
+    opts?: {
+      exclude_replies?: boolean;
+      only_media?: boolean;
+      pinned?: boolean;
+      max_id?: string;
+    } & RequestOptions,
   ): Promise<Status[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     let items = Array.from(this.data.allById.values()).filter(
       (s) => !s.reblog && s.account.id === id,
     );
     if (opts?.exclude_replies) items = items.filter((s) => !s.in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => s.media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    if (opts?.max_id) {
+      const idx = items.findIndex((s) => s.id === opts.max_id);
+      items = idx >= 0 ? items.slice(idx + 1) : [];
+    }
+    return items.slice(0, 25).map((s) => structuredClone(s));
   }
 
   async getRelationships(ids: string[]): Promise<Relationship[]> {
@@ -2369,6 +2412,7 @@ export class DemoMastodonClient implements IMastodonClient {
     const allowed = new Set(tags.map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean));
     if (allowed.size === 0) return [];
     let items = this.data.statuses.filter((s) => {
+      if (this.isStatusFromHiddenAccount(s)) return false;
       const actual = s.reblog ?? s;
       return actual.tags.some((t) => allowed.has(t.name.toLowerCase()));
     });
@@ -2594,6 +2638,9 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async getTrendingStatuses(): Promise<Status[]> {
-    return this.data.statuses.filter((s) => !s.reblog).slice(0, 6).map((s) => structuredClone(s));
+    return this.data.statuses
+      .filter((s) => !s.reblog && !this.isStatusFromHiddenAccount(s))
+      .slice(0, 6)
+      .map((s) => structuredClone(s));
   }
 }

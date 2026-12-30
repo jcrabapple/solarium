@@ -108,6 +108,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     openComposer,
     subscribeUserStream,
     subscribeReplyCreated,
+    subscribeStatusMutation,
     announce,
     confirm,
     timelineCache,
@@ -807,6 +808,37 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     },
     [syncLoadedIndexSnapshot],
   );
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        handleUpdate(unwrapped);
+        setQueuedNew((prev) =>
+          prev.map((s) =>
+            s.id === unwrapped.id
+              ? unwrapped
+              : s.reblog?.id === unwrapped.id
+                ? { ...s, reblog: unwrapped }
+                : s,
+          ),
+        );
+      } else if (ev.type === 'deleted') {
+        handleDelete(ev.statusId);
+        setQueuedNew((prev) =>
+          prev.filter((s) => s.id !== ev.statusId && s.reblog?.id !== ev.statusId),
+        );
+      } else if (ev.type === 'accountHidden') {
+        handleHideAccount(ev.accountId);
+        setQueuedNew((prev) =>
+          prev.filter(
+            (s) => s.account.id !== ev.accountId && s.reblog?.account.id !== ev.accountId,
+          ),
+        );
+      }
+    });
+  }, [subscribeStatusMutation, handleUpdate, handleDelete, handleHideAccount]);
 
   const handleSelect = useCallback(() => {
     setKbdSelectedId(null);

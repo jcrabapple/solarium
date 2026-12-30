@@ -564,13 +564,13 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     setWindowScrollY(480);
     const switcherBtn = screen.getByRole('button', { name: /Switch or add account/i });
     fireEvent.click(switcherBtn);
-    const signOutBtn = screen.getByRole('button', { name: /Sign out of @alex@solarium\.demo/i });
+    const signOutBtn = screen.getByRole('button', { name: /Exit demo workspace/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
     });
     const confirmDialog = await screen.findByRole('alertdialog');
     await act(async () => {
-      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Exit demo$/i }));
     });
     await waitFor(() => {
       expect(
@@ -622,13 +622,13 @@ describe('Cache invalidation on filters, stream events, manual refresh, and sess
     setWindowScrollY(520);
     const switcherBtn = screen.getByRole('button', { name: /Switch or add account/i });
     fireEvent.click(switcherBtn);
-    const signOutBtn = screen.getByRole('button', { name: /Sign out of @alex@solarium\.demo/i });
+    const signOutBtn = screen.getByRole('button', { name: /Exit demo workspace/i });
     await act(async () => {
       fireEvent.click(signOutBtn);
     });
     const confirmDialog = await screen.findByRole('alertdialog');
     await act(async () => {
-      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Sign out$/i }));
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: /^Exit demo$/i }));
     });
 
     await waitFor(() => {

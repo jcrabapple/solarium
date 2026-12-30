@@ -147,6 +147,17 @@ describe('Browser Web Push notifications & per-type alert controls', () => {
       name: /Enable browser push notifications/i,
     });
     expect(masterSwitch).toHaveAttribute('aria-checked', 'false');
+
+    // Dependent push controls should be hidden while browser push is disabled
+    expect(screen.queryByText(/Subscribed \(Demo mode\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Who can send push notifications/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^All on$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^All off$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Recommended$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Favorites/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Mentions & private messages/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Collection updates/i })).not.toBeInTheDocument();
+
     await user.click(masterSwitch);
     await waitFor(() => {
       expect(masterSwitch).toHaveAttribute('aria-checked', 'true');
@@ -194,5 +205,15 @@ describe('Browser Web Push notifications & per-type alert controls', () => {
     await waitFor(() => {
       expect(masterSwitch).toHaveAttribute('aria-checked', 'false');
     });
+
+    // Dependent push controls should disappear again when push is turned off
+    expect(screen.queryByText(/Subscribed \(Demo mode\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Who can send push notifications/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^All on$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^All off$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Recommended$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Favorites/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Mentions & private messages/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Collection updates/i })).not.toBeInTheDocument();
   });
 });
