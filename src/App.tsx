@@ -446,7 +446,7 @@ const SolariumWorkspace: React.FC = () => {
           federated: 'Federated Timeline',
           bookmarks: 'Bookmarks',
           favourites: 'Favorites',
-          lists: 'Lists',
+          lists: 'Lists & Collections',
           list: 'List',
           notifications: 'Notifications',
           messages: 'Messages',

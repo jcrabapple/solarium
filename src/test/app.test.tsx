@@ -24,9 +24,10 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     expect(await screen.findByText(/3 grouped boosts/i)).toBeInTheDocument();
     expect(screen.queryByText(/5\.0 v12/i)).not.toBeInTheDocument();
 
-    // Verify Timeline Lens, Spaces, and Trending widgets start collapsed by default and expand on click
+    // Verify Timeline Lens, Lists & Collections, and Trending widgets start collapsed by default and expand on click
     const lensToggle = screen.getByRole('button', { name: /Timeline Lens/i });
-    const spacesToggle = screen.getByRole('button', { name: /^Spaces/i });
+    const listsSection = screen.getByRole('region', { name: 'Lists & Collections' });
+    const spacesToggle = within(listsSection).getByRole('button', { name: /^Lists & Collections/i });
     const trendingToggle = screen.getByRole('button', { name: /Trending/i });
     expect(lensToggle).toHaveAttribute('aria-expanded', 'false');
     expect(spacesToggle).toHaveAttribute('aria-expanded', 'false');
@@ -96,13 +97,22 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(within(filtersDialog).getByRole('button', { name: /^Done$/i }));
     expect(screen.getByText(/4 of 5 followed hashtags/i)).toBeInTheDocument();
 
-    // Navigate to Explore -> Collections tab
+    // Navigate to Explore and confirm only the 3 discovery tabs render (no personal Collections tab)
     const exploreNav = screen.getAllByRole('button', { name: /^Explore$/i })[0];
     await user.click(exploreNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Explore' })).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('tab', { name: /^Collections$/i }));
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Trending Posts',
+      'Hashtags',
+      'News',
+    ]);
+    expect(screen.queryByRole('tab', { name: /^Collections$/i })).not.toBeInTheDocument();
+
+    // Navigate to Lists & Collections to verify personal Collections live there
+    const mainNav = screen.getByRole('navigation', { name: 'Main sections' });
+    await user.click(within(mainNav).getByRole('button', { name: /^Lists & Collections$/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Accessible Design & Type/i })).toBeInTheDocument();
     });
