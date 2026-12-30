@@ -114,6 +114,8 @@ interface QuickEmojiPickerPopoverProps {
   onSelect: (token: string, isCustom: boolean) => void;
   onClose: () => void;
   align?: 'start' | 'end';
+  preferredPlacement?: 'auto' | 'top' | 'bottom';
+  boundaryRef?: React.RefObject<HTMLElement | null>;
   dialogLabel?: string;
   searchLabel?: string;
   searchPlaceholder?: string;
@@ -126,6 +128,8 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
   onSelect,
   onClose,
   align = 'start',
+  preferredPlacement = 'auto',
+  boundaryRef,
   dialogLabel = 'Emoji picker',
   searchLabel = 'Search emojis',
   searchPlaceholder = 'Search emojis…',
@@ -183,12 +187,28 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       const vpWidth = vv ? vv.width : window.innerWidth;
       const vpHeight = vv ? vv.height : window.innerHeight;
       const vpTop = vv ? vv.offsetTop : 0;
-      const width = Math.min(DEFAULT_POPOVER_WIDTH, vpWidth - 16);
+
+      const boundaryRect = boundaryRef?.current?.getBoundingClientRect() ?? null;
+      const hasBoundary = Boolean(boundaryRect && boundaryRect.width > 0);
+      const minLeft = hasBoundary
+        ? Math.max(8, boundaryRect!.left + 12)
+        : 8;
+      const maxRight = hasBoundary
+        ? Math.min(vpWidth - 8, boundaryRect!.right - 12)
+        : vpWidth - 8;
+      const maxBoundWidth = Math.max(180, maxRight - minLeft);
+      const width = Math.min(DEFAULT_POPOVER_WIDTH, vpWidth - 16, maxBoundWidth);
+
       const rawLeft = align === 'end' ? rect.right - width : rect.left;
-      const preferredLeft = Math.min(Math.max(8, rawLeft), Math.max(8, vpWidth - width - 8));
+      const preferredLeft = Math.min(Math.max(minLeft, rawLeft), Math.max(minLeft, maxRight - width));
       const spaceBelow = vpTop + vpHeight - rect.bottom - 12;
       const spaceAbove = rect.top - vpTop - 12;
-      const openAbove = spaceBelow < 260 && spaceAbove > spaceBelow;
+      const openAbove =
+        preferredPlacement === 'top'
+          ? spaceAbove >= 160 || spaceAbove >= spaceBelow
+          : preferredPlacement === 'bottom'
+            ? spaceBelow < 160 && spaceAbove > spaceBelow
+            : spaceBelow < 260 && spaceAbove > spaceBelow;
       const availableHeight = Math.max(180, Math.min(320, openAbove ? spaceAbove : spaceBelow));
 
       setPopoverWidth(width);
@@ -222,7 +242,7 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
       window.removeEventListener('scroll', updatePosition, true);
       window.visualViewport?.removeEventListener('resize', updatePosition);
     };
-  }, [triggerRef, align]);
+  }, [triggerRef, align, preferredPlacement, boundaryRef]);
 
   useEffect(() => {
     const scrollEl = scrollRef.current;

@@ -2482,14 +2482,16 @@ export const ComposerModal: React.FC = () => {
           )}
 
           {/* Toolbar */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="composer-toolbar-shell">
+            <div className="composer-icon-toolbar">
               {!isThread && firstSegment && (
                 <>
                   <FileUploadButton
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
                     accept="image/*,video/*,audio/*"
                     multiple
+                    ariaLabel={uploading ? 'Uploading media…' : 'Media'}
+                    title={uploading ? 'Uploading media…' : 'Media'}
                     disabled={
                       firstSegment.showPoll ||
                       firstSegment.media.length +
@@ -2498,45 +2500,45 @@ export const ComposerModal: React.FC = () => {
                     }
                     onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
                   >
-                    <ImageIcon size={14} aria-hidden="true" />
-                    {uploading ? 'Uploading…' : 'Media'}
+                    <ImageIcon size={17} aria-hidden="true" />
                   </FileUploadButton>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
+                      aria-label="Poll"
+                      title="Poll"
                       disabled={uploading || firstSegment.media.length > 0}
                       aria-pressed={firstSegment.showPoll}
                       onClick={() =>
                         updateSegment(firstSegment.id, (seg) => ({ ...seg, showPoll: !seg.showPoll }))
                       }
                     >
-                      <BarChart2 size={14} aria-hidden="true" />
-                      Poll
+                      <BarChart2 size={17} aria-hidden="true" />
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
+                    title="Content warning"
                     aria-pressed={firstSegment.showCW}
                     onClick={() =>
                       updateSegment(firstSegment.id, (seg) => ({ ...seg, showCW: !seg.showCW }))
                     }
                   >
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    Content warning
+                    <AlertTriangle size={17} aria-hidden="true" />
+                    <span className="sr-only">Content warning</span>
                   </button>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
                       aria-label="Add post to thread"
                       title="Add another post to start a thread"
                       disabled={submitting}
                       onClick={addThreadSegment}
                     >
-                      <Layers size={14} aria-hidden="true" />
-                      Add to thread
+                      <Layers size={17} aria-hidden="true" />
                     </button>
                   )}
                 </>
@@ -2545,7 +2547,8 @@ export const ComposerModal: React.FC = () => {
               {!isEditing && (
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
+                  aria-label="Schedule"
                   aria-pressed={scheduleOpen}
                   aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
                   disabled={isThread}
@@ -2556,8 +2559,7 @@ export const ComposerModal: React.FC = () => {
                       : 'Schedule post for later'
                   }
                 >
-                  <CalendarClock size={14} aria-hidden="true" />
-                  Schedule
+                  <CalendarClock size={17} aria-hidden="true" />
                 </button>
               )}
 
@@ -2565,7 +2567,7 @@ export const ComposerModal: React.FC = () => {
                 <button
                   ref={emojiTriggerRef}
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
                   aria-haspopup="dialog"
                   aria-expanded={emojiOpen}
                   aria-controls={emojiOpen ? emojiPopoverId : undefined}
@@ -2573,8 +2575,7 @@ export const ComposerModal: React.FC = () => {
                   title="Insert emoji (or type :shortcode:)"
                   onClick={() => setEmojiOpen((v) => !v)}
                 >
-                  <Smile size={14} aria-hidden="true" />
-                  Emoji
+                  <Smile size={17} aria-hidden="true" />
                 </button>
 
                 {emojiOpen && (
@@ -2582,7 +2583,9 @@ export const ComposerModal: React.FC = () => {
                     id={emojiPopoverId}
                     wrapperRef={emojiWrapRef}
                     triggerRef={emojiTriggerRef}
+                    boundaryRef={cardRef}
                     align="end"
+                    preferredPlacement="top"
                     onSelect={insertEmoji}
                     onClose={() => setEmojiOpen(false)}
                   />
@@ -2590,10 +2593,9 @@ export const ComposerModal: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="composer-footer-row">
               <select
-                className="select"
-                style={{ width: 'auto', maxWidth: 120, padding: '5px 8px', fontSize: '0.82rem' }}
+                className="select composer-footer-select composer-footer-select--visibility"
                 aria-label="Post visibility"
                 disabled={isEditing}
                 value={visibility}
@@ -2608,8 +2610,7 @@ export const ComposerModal: React.FC = () => {
 
               {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
                 <select
-                  className="select"
-                  style={{ width: 'auto', maxWidth: 152, padding: '5px 8px', fontSize: '0.82rem' }}
+                  className="select composer-footer-select composer-footer-select--quote"
                   aria-label="Who can quote this post"
                   value={quotePolicy}
                   onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
