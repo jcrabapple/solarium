@@ -25,6 +25,9 @@ const AuthScreen = lazy(() =>
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView })),
 );
+const CatchupView = lazy(() =>
+  import('./components/CatchupView').then((m) => ({ default: m.CatchupView })),
+);
 const MessagesView = lazy(() =>
   import('./components/MessagesView').then((m) => ({ default: m.MessagesView })),
 );
@@ -442,6 +445,7 @@ const SolariumWorkspace: React.FC = () => {
       ? `#${route.tag}`
       : ({
           home: 'Home',
+          catchup: 'Catch-up',
           local: 'Local Timeline',
           federated: 'Federated Timeline',
           bookmarks: 'Bookmarks',
@@ -462,6 +466,8 @@ const SolariumWorkspace: React.FC = () => {
     switch (route.view) {
       case 'home':
         return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
+      case 'catchup':
+        return <CatchupView key={`${activeSession.id}:catchup`} />;
       case 'local':
         return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':

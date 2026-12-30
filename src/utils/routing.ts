@@ -30,6 +30,8 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
   switch (route.view) {
     case 'home':
       return formatDocumentTitle('Home');
+    case 'catchup':
+      return formatDocumentTitle('Catch-up');
     case 'notifications':
       return formatDocumentTitle('Notifications');
     case 'messages':
@@ -104,6 +106,8 @@ export function routeToPath(route: RouteState): string {
   switch (route.view) {
     case 'home':
       return '/';
+    case 'catchup':
+      return '/catchup';
     case 'notifications':
       return '/notifications';
     case 'messages':
@@ -161,6 +165,8 @@ export function pathToRoute(pathname: string, authed: boolean, search = ''): Rou
 
   const [first, second] = parts;
   switch (first) {
+    case 'catchup':
+      return authed ? { view: 'catchup' } : { view: 'local' };
     case 'notifications':
       return authed ? { view: 'notifications' } : { view: 'local' };
     case 'messages':

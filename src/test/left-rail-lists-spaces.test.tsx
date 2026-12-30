@@ -15,7 +15,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders 7 core primary nav items without Search, groups Library views, and places Settings in the footer', async () => {
+  it('renders 8 core primary nav items without Search, groups Library views, and places Settings in the footer', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -27,11 +27,12 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     const leftRail = screen.getByLabelText('Primary navigation and timeline controls');
     const mainNav = within(leftRail).getByRole('navigation', { name: 'Main sections' });
     const navButtons = within(mainNav).getAllByRole('button');
-    expect(navButtons).toHaveLength(7);
+    expect(navButtons).toHaveLength(8);
 
     const labels = navButtons.map((btn) => btn.textContent?.replace(/\s*\(\d+\s*unread\)\s*\d+\s*$/, '').trim());
     expect(labels).toEqual([
       'Home',
+      'Catch-up',
       'Notifications',
       'Messages',
       'Local',
