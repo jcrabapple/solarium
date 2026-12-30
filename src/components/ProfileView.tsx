@@ -31,7 +31,7 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount, prefs } = useAppCore();
-  const { openInspector, setEditProfileOpen, announce } = useAppActions();
+  const { openInspector, setEditProfileOpen, subscribeStatusMutation, announce } = useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -97,18 +97,49 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   const handlePinnedStatusDelete = useCallback(
     (id: string) => {
-      setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
-      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id));
+      setPinnedStatuses((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
     },
     [tabFeed.setItems],
   );
 
   const handleStatusDelete = useCallback(
     (id: string) => {
-      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id));
+      tabFeed.setItems((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
     },
     [tabFeed.setItems],
   );
+
+  const handleAccountHidden = useCallback(
+    (hiddenAccountId: string) => {
+      const keep = (p: Status) =>
+        p.account.id !== hiddenAccountId && p.reblog?.account.id !== hiddenAccountId;
+      setPinnedStatuses((prev) => prev.filter(keep));
+      tabFeed.setItems((prev) => prev.filter(keep));
+    },
+    [tabFeed.setItems],
+  );
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        const patch = (p: Status): Status =>
+          p.id === unwrapped.id
+            ? unwrapped
+            : p.reblog?.id === unwrapped.id
+              ? { ...p, reblog: unwrapped }
+              : p;
+        setPinnedStatuses((prev) => prev.map(patch));
+        tabFeed.setItems((prev) => prev.map(patch));
+      } else if (ev.type === 'deleted') {
+        handlePinnedStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handlePinnedStatusDelete, handleAccountHidden, tabFeed.setItems]);
 
   useEffect(() => {
     if (!account || account.id !== accountId) return;
@@ -401,6 +432,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   <StatusCard
                     status={st}
                     onStatusDelete={handlePinnedStatusDelete}
+                    onAccountHidden={handleAccountHidden}
                   />
                 </div>
               ))}
@@ -411,6 +443,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   key={st.id}
                   status={st}
                   onStatusDelete={handleStatusDelete}
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             {loadMoreError && (

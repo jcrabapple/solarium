@@ -60,6 +60,7 @@ export const ContextualInspector: React.FC = () => {
     closeInspector,
     openInspector,
     refreshCollections,
+    subscribeStatusMutation,
     navigate,
     announce,
     confirm,
@@ -225,6 +226,35 @@ export const ContextualInspector: React.FC = () => {
   );
 
   const loading = inspectorState.loading;
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setProfilePosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+        setReactionsStatus((prev) => (prev && prev.id === unwrapped.id ? unwrapped : prev));
+      } else if (ev.type === 'deleted') {
+        setProfilePosts((prev) =>
+          prev.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId),
+        );
+      } else if (ev.type === 'accountHidden') {
+        setProfilePosts((prev) =>
+          prev.filter(
+            (p) => p.account.id !== ev.accountId && p.reblog?.account.id !== ev.accountId,
+          ),
+        );
+      }
+    });
+  }, [subscribeStatusMutation]);
 
   const loadReactionsTab = useCallback(
     async (statusId: string, tab: ReactionsTab) => {

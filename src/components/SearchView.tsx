@@ -43,7 +43,7 @@ function getSearchFeedItemKey(item: SearchFeedItem): string {
 
 export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' }) => {
   const { client, activeSession } = useAppCore();
-  const { navigate, announce } = useAppActions();
+  const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const sessionKey = activeSession?.id ?? null;
   const trimmedQuery = query.trim();
 
@@ -198,10 +198,18 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
 
   const updatePost = useCallback(
     (updated: Status) => {
+      const unwrapped = updated.reblog ?? updated;
       searchFeed.setItems((prev) =>
-        prev.map((item) =>
-          item.kind === 'post' && item.id === updated.id ? { ...item, status: updated } : item,
-        ),
+        prev.map((item) => {
+          if (item.kind !== 'post') return item;
+          if (item.status.id === unwrapped.id) {
+            return { ...item, status: unwrapped };
+          }
+          if (item.status.reblog?.id === unwrapped.id) {
+            return { ...item, status: { ...item.status, reblog: unwrapped } };
+          }
+          return item;
+        }),
       );
     },
     [searchFeed.setItems],
@@ -210,11 +218,42 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   const deletePost = useCallback(
     (id: string) => {
       searchFeed.setItems((prev) =>
-        prev.filter((item) => !(item.kind === 'post' && item.id === id)),
+        prev.filter(
+          (item) => !(item.kind === 'post' && (item.id === id || item.status.reblog?.id === id)),
+        ),
       );
     },
     [searchFeed.setItems],
   );
+
+  const handleAccountHidden = useCallback(
+    (accountId: string) => {
+      searchFeed.setItems((prev) =>
+        prev.filter(
+          (item) =>
+            !(
+              item.kind === 'post' &&
+              (item.status.account.id === accountId ||
+                item.status.reblog?.account.id === accountId)
+            ),
+        ),
+      );
+    },
+    [searchFeed.setItems],
+  );
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        updatePost(ev.status);
+      } else if (ev.type === 'deleted') {
+        deletePost(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, updatePost, deletePost, handleAccountHidden]);
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -574,6 +613,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
                         status={s}
                         onStatusChange={updatePost}
                         onStatusDelete={deletePost}
+                        onAccountHidden={handleAccountHidden}
                       />
                     ))}
                   </div>
@@ -590,6 +630,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
                   status={s}
                   onStatusChange={updatePost}
                   onStatusDelete={deletePost}
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             </div>
