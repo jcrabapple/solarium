@@ -2062,6 +2062,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const notifyStatusMutation = useCallback((event: StatusMutationEvent) => {
     if (event.type === 'accountHidden' || event.type === 'deleted') {
       timelineCacheRef.current.clear();
+    } else if (event.type === 'updated') {
+      timelineCacheRef.current.patchStatus(event.status);
     }
     for (const listener of statusMutationListenersRef.current) {
       listener(event);

@@ -242,6 +242,7 @@ export const ComposerModal: React.FC = () => {
     setDraftsModalOpen,
     bumpTimeline,
     notifyReplyCreated,
+    notifyStatusMutation,
     announce,
     confirm,
   } = useAppActions();
@@ -1286,7 +1287,7 @@ export const ComposerModal: React.FC = () => {
     if (composer.editStatus) {
       const seg = segments[0];
       try {
-        await client.editStatus(composer.editStatus.id, {
+        const updatedStatus = await client.editStatus(composer.editStatus.id, {
           status: seg.text.trim(),
           spoiler_text: seg.showCW && seg.spoilerText.trim() ? seg.spoilerText.trim() : '',
           sensitive: seg.sensitiveMedia || (seg.showCW && Boolean(seg.spoilerText.trim())),
@@ -1299,7 +1300,7 @@ export const ComposerModal: React.FC = () => {
           quote_approval_policy:
             visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         });
-        bumpTimeline();
+        notifyStatusMutation({ type: 'updated', status: updatedStatus });
         closeComposer();
         announce('Post updated');
       } catch (err) {
