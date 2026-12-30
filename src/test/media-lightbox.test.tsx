@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MediaAttachment } from '../api/types';
+import { App } from '../App';
 import { AppProvider, useAppActions } from '../state/AppContext';
 import { MediaGrid } from '../components/MediaGrid';
 import { MediaLightbox } from '../components/MediaLightbox';
@@ -428,5 +431,82 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     expect(screen.getByText('2 / 2')).toBeInTheDocument();
     const videoInLightbox = container.querySelector('video.lightbox-video') as HTMLVideoElement;
     expect(videoInLightbox).toHaveAttribute('src', 'https://cdn.example.invalid/demo-loop.mp4');
+  });
+
+  it('suppresses visual .toast while MediaLightbox is open while keeping the sr-only live region active', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
+
+    // Demo mode triggers a global toast and populates the polite live region
+    let initialToast: Element | null = null;
+    await waitFor(() => {
+      initialToast = document.querySelector('.toast[role="status"]');
+      expect(initialToast).not.toBeNull();
+    });
+    const toastText = initialToast!.textContent ?? '';
+    expect(toastText).toContain('Launched interactive Mastodon 5.0 demo workspace');
+
+    const getFeedbackLiveRegion = () =>
+      Array.from(document.querySelectorAll('.sr-only[aria-live="polite"][aria-atomic="true"]')).find(
+        (el) => el.textContent === toastText,
+      ) ?? null;
+
+    await waitFor(() => {
+      expect(getFeedbackLiveRegion()).not.toBeNull();
+    });
+
+    // Open a media image in the lightbox while the toast is still active
+    const mediaBtns = await screen.findAllByRole('button', { name: /Open image 1:/i });
+    await user.click(mediaBtns[0]);
+
+    const lightboxDialog = await screen.findByRole('dialog', { name: 'Media viewer' });
+    expect(lightboxDialog).toBeInTheDocument();
+    expect(lightboxDialog.querySelector('.lightbox-alt')).not.toBeNull();
+
+    // Visual .toast is suppressed while the lightbox is open, but sr-only live region remains intact
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(getFeedbackLiveRegion()).not.toBeNull();
+
+    // Closing the lightbox restores the visual toast if still active
+    await user.click(screen.getByRole('button', { name: /Close media viewer/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Media viewer' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('layers lightbox-backdrop above .toast and below confirm-dialog-backdrop and styles .toast as a compact rounded banner', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+
+    const toastRule = css.match(/\/\* Toast \*\/\s*\.toast\s*\{([^}]+)\}/);
+    const lightboxRule = css.match(/\.modal-backdrop\.lightbox-backdrop\s*\{([^}]+)\}/);
+    const confirmRule = css.match(/\.modal-backdrop\.confirm-dialog-backdrop\s*\{([^}]+)\}/);
+    const mobileBlock = css.match(/@media\s*\(max-width:\s*820px\)\s*\{[\s\S]*?\.toast\s*\{([^}]+)\}/);
+
+    expect(toastRule).not.toBeNull();
+    expect(lightboxRule).not.toBeNull();
+    expect(confirmRule).not.toBeNull();
+    expect(mobileBlock).not.toBeNull();
+
+    const toastZ = Number(toastRule![1].match(/z-index:\s*(\d+)/)?.[1]);
+    const lightboxZ = Number(lightboxRule![1].match(/z-index:\s*(\d+)/)?.[1]);
+    const confirmZ = Number(confirmRule![1].match(/z-index:\s*(\d+)/)?.[1]);
+
+    expect(lightboxZ).toBeGreaterThan(toastZ);
+    expect(confirmZ).toBe(300);
+    expect(confirmZ).toBeGreaterThan(lightboxZ);
+
+    // Desktop toast uses compact --radius-md and explicit max-width (no pill distortion)
+    expect(toastRule![1]).toContain('border-radius: var(--radius-md)');
+    expect(toastRule![1]).not.toContain('--radius-pill');
+    expect(toastRule![1]).toMatch(/max-width:/);
+
+    // Mobile toast uses compact --radius-sm, explicit max-width, and safe-area-inset-bottom clearance
+    expect(mobileBlock![1]).toContain('border-radius: var(--radius-sm)');
+    expect(mobileBlock![1]).toMatch(/max-width:/);
+    expect(mobileBlock![1]).toContain('safe-area-inset-bottom');
   });
 });
