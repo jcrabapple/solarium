@@ -1496,7 +1496,7 @@ describe('Incremental page caching, memoized rows, and bounded DOM windowing ben
     }
   }, 30000);
 
-  it('exposes an accessible expand control for collapsed chunks', async () => {
+  it('exposes an accessible expand control for collapsed chunks and moves focus into static fallback container', async () => {
     const io = installMockIntersectionObserver();
     try {
       const { container } = render(
@@ -1508,17 +1508,131 @@ describe('Incremental page caching, memoized rows, and bounded DOM windowing ben
       act(() => {
         io.setWindow(new Set([]));
       });
-      expect(container.querySelector('[data-windowed-chunk="collapsed"]')).not.toBeNull();
+      const chunkEl = container.querySelector('[data-windowed-chunk="collapsed"]') as HTMLElement | null;
+      expect(chunkEl).not.toBeNull();
       expect(container.textContent).not.toContain('Hidden chunk content');
       expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
 
       const expandButton = screen.getByRole('button', { name: /Show 3 collapsed posts/i });
+      // Focusing the expand button alone should not prematurely expand the collapsed chunk
+      act(() => {
+        expandButton.focus();
+      });
+      expect(container.querySelector('[data-windowed-chunk="collapsed"]')).not.toBeNull();
+      expect(document.activeElement).toBe(expandButton);
+
+      await act(async () => {
+        fireEvent.click(expandButton);
+      });
+
+      const mountedChunkEl = container.querySelector('[data-windowed-chunk="mounted"]') as HTMLElement | null;
+      expect(mountedChunkEl).not.toBeNull();
+      expect(container.textContent).toContain('Hidden chunk content');
+      expect(document.activeElement).toBe(mountedChunkEl);
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      io.restore();
+    }
+  });
+
+  it('transfers focus to the first focusable descendant when manually expanding a collapsed chunk', async () => {
+    const io = installMockIntersectionObserver();
+    try {
+      const { container } = render(
+        <WindowedChunk itemCount={2} chunkId="focus-expand-chunk">
+          <div>
+            <button type="button">First revealed action</button>
+            <button type="button">Second revealed action</button>
+          </div>
+        </WindowedChunk>,
+      );
+
+      act(() => {
+        io.setWindow(new Set([]));
+      });
+      expect(container.querySelector('[data-windowed-chunk="collapsed"]')).not.toBeNull();
+
+      const expandButton = screen.getByRole('button', { name: /Show 2 collapsed posts/i });
+      act(() => {
+        expandButton.focus();
+      });
+
       await act(async () => {
         fireEvent.click(expandButton);
       });
 
       expect(container.querySelector('[data-windowed-chunk="mounted"]')).not.toBeNull();
-      expect(container.textContent).toContain('Hidden chunk content');
+      const firstAction = screen.getByRole('button', { name: 'First revealed action' });
+      expect(document.activeElement).toBe(firstAction);
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      io.restore();
+    }
+  });
+
+  it('keeps an off-screen chunk mounted while focused and collapses cleanly when focus leaves', () => {
+    const io = installMockIntersectionObserver();
+    try {
+      const { container } = render(
+        <div>
+          <WindowedChunk itemCount={2} chunkId="focus-guard-chunk">
+            <div>
+              <button type="button">Inside action 1</button>
+              <button type="button">Inside action 2</button>
+            </div>
+          </WindowedChunk>
+          <button type="button">Outside control</button>
+        </div>,
+      );
+
+      const chunkEl = container.querySelector('[data-chunk-id="focus-guard-chunk"]') as HTMLElement;
+      let mockHeight = 420;
+      vi.spyOn(chunkEl, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            height: mockHeight,
+            width: 600,
+            top: 0,
+            left: 0,
+            bottom: mockHeight,
+            right: 600,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const inside1 = screen.getByRole('button', { name: 'Inside action 1' });
+      const inside2 = screen.getByRole('button', { name: 'Inside action 2' });
+      const outside = screen.getByRole('button', { name: 'Outside control' });
+
+      act(() => {
+        inside1.focus();
+      });
+      expect(document.activeElement).toBe(inside1);
+
+      // Chunk leaves the viewport window while focused: must remain mounted and retain focus
+      act(() => {
+        io.setWindow(new Set([]));
+      });
+      expect(chunkEl.getAttribute('data-windowed-chunk')).toBe('mounted');
+      expect(document.activeElement).toBe(inside1);
+
+      // Moving focus to another control inside the same off-screen chunk must keep it mounted
+      act(() => {
+        inside2.focus();
+      });
+      expect(chunkEl.getAttribute('data-windowed-chunk')).toBe('mounted');
+      expect(document.activeElement).toBe(inside2);
+
+      // Simulate height change while focused off-screen, then move focus outside
+      mockHeight = 560;
+      act(() => {
+        outside.focus();
+      });
+      expect(document.activeElement).toBe(outside);
+      expect(chunkEl.getAttribute('data-windowed-chunk')).toBe('collapsed');
+      expect(chunkEl.style.height).toBe('560px');
     } finally {
       io.restore();
     }
