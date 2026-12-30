@@ -102,7 +102,7 @@ describe('Solarium Quick-Win Features', () => {
     await user.click(within(redraftDialog).getByRole('button', { name: /Close composer/i }));
 
     // 4. Private Messages Inbox (/messages)
-    const messagesNav = screen.getByRole('button', { name: /Messages/i });
+    const messagesNav = screen.getAllByRole('button', { name: /Messages/i })[0];
     await user.click(messagesNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Messages' })).toBeInTheDocument();

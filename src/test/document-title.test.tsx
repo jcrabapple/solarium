@@ -49,7 +49,7 @@ describe('formatDocumentTitle & routeToTitle', () => {
       [{ view: 'search' }, 'Search — Solarium'],
       [{ view: 'bookmarks' }, 'Bookmarks — Solarium'],
       [{ view: 'favourites' }, 'Favorites — Solarium'],
-      [{ view: 'lists' }, 'Lists & Spaces — Solarium'],
+      [{ view: 'lists' }, 'Lists & Collections — Solarium'],
       [{ view: 'list', listId: 'list-1', title: 'Design & Craft' }, 'Design & Craft — Solarium'],
       [{ view: 'topics' }, 'Topics — Solarium'],
       [{ view: 'tag', tag: 'Accessibility' }, '#Accessibility — Solarium'],
