@@ -14,27 +14,24 @@ import {
 } from '../utils/exploreSource';
 import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
-import { CollectionsView } from './CollectionsView';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
-type ExploreTab = 'posts' | 'tags' | 'links' | 'collections';
-type TrendingSection = 'posts' | 'tags' | 'links';
+type ExploreTab = 'posts' | 'tags' | 'links';
+type TrendingSection = ExploreTab;
 
 const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
   ['posts', 'Trending Posts'],
   ['tags', 'Hashtags'],
   ['links', 'News'],
-  ['collections', 'Collections'],
 ];
 
 export const ExploreView: React.FC = () => {
-  const { client, activeSession, instanceInfo, capabilities } = useAppCore();
+  const { client, activeSession, instanceInfo } = useAppCore();
   const { navigate, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
-  const showCollectionsTab = capabilities?.collections ?? true;
 
   const [tab, setTab] = useState<ExploreTab>('posts');
   const [remoteHost, setRemoteHost] = useState<string | null>(() => {
@@ -61,12 +58,6 @@ export const ExploreView: React.FC = () => {
   const handleStatusDelete = useCallback((id: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== id));
   }, []);
-
-  useEffect(() => {
-    if (!showCollectionsTab && tab === 'collections') {
-      setTab('posts');
-    }
-  }, [showCollectionsTab, tab]);
 
   useEffect(() => {
     const syncSource = () => {
@@ -319,9 +310,7 @@ export const ExploreView: React.FC = () => {
     [exploreClient, postsState, tagsState, linksState],
   );
 
-  const exploreTabs = showCollectionsTab
-    ? ALL_EXPLORE_TABS
-    : ALL_EXPLORE_TABS.filter(([id]) => id !== 'collections');
+  const exploreTabs = ALL_EXPLORE_TABS;
 
   const suggestedServers = SUGGESTED_EXPLORE_SERVERS.filter(
     (host) => host !== activeExploreHost && host !== homeHost,
@@ -332,9 +321,7 @@ export const ExploreView: React.FC = () => {
       ? postsState.loading
       : tab === 'tags'
         ? tagsState.loading
-        : tab === 'links'
-          ? linksState.loading
-          : false;
+        : linksState.loading;
 
   const renderServerChooser = (idPrefix: string) => (
     <div className="explore-server-chooser">
@@ -465,9 +452,7 @@ export const ExploreView: React.FC = () => {
       </div>
 
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
-        {tab === 'collections' ? (
-          <CollectionsView embedded />
-        ) : loading ? (
+        {loading ? (
           tab === 'posts' ? (
             <StatusSkeleton count={3} showMedia label="Loading trending posts" />
           ) : (

@@ -138,7 +138,7 @@ export const LeftRail: React.FC = () => {
     { id: 'federated', label: 'Federated', icon: Globe, route: { view: 'federated' } as const },
     { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
     ...(authed
-      ? [{ id: 'lists', label: 'Lists & Spaces', icon: ListIcon, route: { view: 'lists' } as const }]
+      ? [{ id: 'lists', label: 'Lists & Collections', icon: ListIcon, route: { view: 'lists' } as const }]
       : []),
   ];
 
@@ -374,7 +374,7 @@ export const LeftRail: React.FC = () => {
 
       {/* Pinned Lists & Collections (permanently visible for signed-in users, expanded when empty) */}
       {authed && (
-        <section className="rail-section is-collapsible" aria-label="Lists and Spaces">
+        <section className="rail-section is-collapsible" aria-label="Lists & Collections">
           <button
             type="button"
             className="rail-collapse-btn"
@@ -384,7 +384,7 @@ export const LeftRail: React.FC = () => {
           >
             <span className="rail-collapse-label">
               <ListIcon size={13} aria-hidden="true" />
-              <span>Spaces</span>
+              <span>Lists &amp; Collections</span>
             </span>
             <span className="rail-collapse-meta">
               {totalSpaces > 0 && <span className="rail-count-pill">{totalSpaces}</span>}
@@ -405,13 +405,6 @@ export const LeftRail: React.FC = () => {
                     >
                       <Plus size={13} aria-hidden="true" />
                       New List
-                    </button>
-                    <button
-                      type="button"
-                      className="rail-spaces-manage-link"
-                      onClick={() => navigate({ view: 'lists' })}
-                    >
-                      Manage Lists &amp; Spaces
                     </button>
                   </div>
                 </div>
@@ -450,28 +443,6 @@ export const LeftRail: React.FC = () => {
                       <PanelRight size={13} className="space-inspector-cue" aria-hidden="true" />
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className="nav-item-btn"
-                    style={{
-                      padding: '6px 9px',
-                      fontSize: '0.82rem',
-                      color: 'var(--accent-text)',
-                      fontWeight: 600,
-                      marginTop: 2,
-                      borderTop: '1px solid var(--border-subtle)',
-                      borderRadius: '0 0 var(--radius-xs) var(--radius-xs)',
-                    }}
-                    aria-current={route.view === 'lists' ? 'page' : undefined}
-                    onClick={() => navigate({ view: 'lists' })}
-                  >
-                    <span>
-                      {lists.length > 6 || collections.length > 4
-                        ? `Manage Lists & Spaces (${totalSpaces})…`
-                        : 'Manage Lists & Spaces'}
-                    </span>
-                    <ChevronRight size={14} style={{ marginLeft: 'auto' }} aria-hidden="true" />
-                  </button>
                 </>
               )}
             </div>

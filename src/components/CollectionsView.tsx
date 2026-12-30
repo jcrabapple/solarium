@@ -33,7 +33,8 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   const [editDiscoverable, setEditDiscoverable] = useState(true);
   const pending = usePendingActions();
 
-  const canLoadCollections = Boolean(client && capabilities.collections && currentAccount?.id);
+  const isAuthenticated = Boolean(client?.isAuthenticated && currentAccount?.id);
+  const canLoadCollections = Boolean(isAuthenticated && capabilities.collections);
   const collectionsState = useAsyncViewState<Collection[]>(
     async () => {
       if (!client || !capabilities.collections || !currentAccount?.id) return [];
@@ -153,39 +154,43 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   return (
     <div className={flush ? 'collections-embedded-flush' : undefined}>
       {embedded ? (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: flush ? '0 0 8px' : '14px 20px 4px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div className="center-header-subtitle">
-            Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+        isAuthenticated && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: flush ? '0 0 8px' : '14px 20px 4px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div className="center-header-subtitle">
+              Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+            </div>
+            {capabilities.collections && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setCreating((v) => !v)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                New Collection
+              </button>
+            )}
           </div>
-          {capabilities.collections && client?.isAuthenticated && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setCreating((v) => !v)}
-            >
-              <Plus size={14} aria-hidden="true" />
-              New Collection
-            </button>
-          )}
-        </div>
+        )
       ) : (
         <header className="center-header">
           <div>
             <h1 className="center-header-title">Collections</h1>
-            <div className="center-header-subtitle">
-              Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
-            </div>
+            {isAuthenticated && (
+              <div className="center-header-subtitle">
+                Curated Discovery • Limit {items.length}/{capabilities.maxCollections} (max {capabilities.maxItemsPerCollection} accounts each)
+              </div>
+            )}
           </div>
-          {capabilities.collections && client?.isAuthenticated && (
+          {capabilities.collections && isAuthenticated && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -198,7 +203,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
         </header>
       )}
 
-      {!capabilities.collections && (
+      {isAuthenticated && !capabilities.collections && (
         <div className="state-banner">
           <span>
             Your server does not support Collections yet. Collections require Mastodon 4.6 or newer.
@@ -206,7 +211,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
         </div>
       )}
 
-      {creating && (
+      {isAuthenticated && creating && (
         <form onSubmit={handleCreate} className="collection-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ margin: 0, fontSize: '1rem' }}>Create a consent-based Collection</h2>
           <div>
@@ -281,7 +286,11 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
         </form>
       )}
 
-      {loading ? (
+      {!isAuthenticated ? (
+        <div className="empty-state" style={flush ? { padding: '24px 12px' } : undefined}>
+          Sign in to view and manage your personal collections.
+        </div>
+      ) : loading ? (
         <CardSkeleton count={3} variant="card" lines={3} label="Loading collections" />
       ) : loadError ? (
         <ViewErrorState message={loadError} onRetry={collectionsState.retry} />
