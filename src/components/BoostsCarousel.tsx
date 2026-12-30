@@ -20,7 +20,8 @@ interface BoostSlideProps {
 }
 
 const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onStatusChange }) => {
-  const { client, capabilities } = useAppSession();
+  const { client, capabilities, isOnline } = useAppSession();
+  const offline = isOnline === false;
   const { navigate, openInspector, openComposer, openGuestInteraction, announce, confirm, getPrefs } =
     useAppActions();
   const [orig, setOrig] = useState<Status>(item.reblog ?? item);
@@ -56,6 +57,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
     client,
     syncUpdate,
     announce,
+    isOnline: !offline,
     confirmBoost: confirm
       ? (sourceStatus) => {
           if (!getPrefs?.().confirmBeforeBoost) return true;
@@ -181,8 +183,16 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
         <StatusActionButton
           label="Boost"
           count={orig.reblogs_count}
-          className={`boost-action-btn ${orig.reblogged ? 'is-boosted' : ''}`.trim()}
+          className={[
+            'boost-action-btn',
+            orig.reblogged ? 'is-boosted' : '',
+            canInteract && offline ? 'is-offline-guarded' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
           disabled={!boostAllowed}
+          ariaDisabled={canInteract && offline}
+          title={canInteract && offline ? 'Paused while offline' : undefined}
           pending={isPending('boost')}
           pressed={Boolean(orig.reblogged)}
           icon={<Repeat2 size={17} aria-hidden="true" />}
@@ -196,7 +206,15 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
         <StatusActionButton
           label="Favorite"
           count={orig.favourites_count}
-          className={`boost-action-btn ${orig.favourited ? 'is-faved' : ''}`.trim()}
+          className={[
+            'boost-action-btn',
+            orig.favourited ? 'is-faved' : '',
+            canInteract && offline ? 'is-offline-guarded' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          ariaDisabled={canInteract && offline}
+          title={canInteract && offline ? 'Paused while offline' : undefined}
           pending={isPending('fav')}
           pressed={Boolean(orig.favourited)}
           icon={<Star size={17} fill={orig.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}

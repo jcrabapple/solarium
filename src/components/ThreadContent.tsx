@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import {
   AlertTriangle,
   BookOpen,
@@ -839,25 +840,28 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
   );
 
   const renderPageHeader = () => (
-    <header className="center-header thread-view-header">
-      <div className="thread-view-header-left">
-        {onBack && (
-          <button
-            type="button"
-            className="btn btn-sm thread-back-btn"
-            aria-label={`Back to ${backLabel}`}
-            onClick={onBack}
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>{backLabel}</span>
-          </button>
-        )}
-        <h1 className="center-header-title">Thread</h1>
-      </div>
-      <div className="thread-view-header-controls" role="toolbar" aria-label="Thread tools">
-        {renderToolbarControls()}
-      </div>
-    </header>
+    <>
+      <header className="center-header thread-view-header">
+        <div className="thread-view-header-left">
+          {onBack && (
+            <button
+              type="button"
+              className="btn btn-sm thread-back-btn"
+              aria-label={`Back to ${backLabel}`}
+              onClick={onBack}
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+              <span>{backLabel}</span>
+            </button>
+          )}
+          <h1 className="center-header-title">Thread</h1>
+        </div>
+        <div className="thread-view-header-controls" role="toolbar" aria-label="Thread tools">
+          {renderToolbarControls()}
+        </div>
+      </header>
+      <OfflineBanner />
+    </>
   );
 
   if (loading) {

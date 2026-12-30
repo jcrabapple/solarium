@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import { Clock, Hash, Search, Trash2, Users, X } from 'lucide-react';
 import { isAbortError } from '../api/client';
 import type { Account, Status, Tag } from '../api/types';
@@ -413,6 +414,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
           </div>
         </div>
       </header>
+
+      <OfflineBanner />
 
       <form className="search-page-form" onSubmit={handleSubmit} role="search" aria-label="Search Solarium">
         <div className="search-box search-page-input-wrap">

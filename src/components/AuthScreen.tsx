@@ -3,6 +3,7 @@ import { AlertTriangle, ExternalLink, Globe, LogIn, Sun, UserPlus, X } from 'luc
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { OfflineBanner } from './OfflineBanner';
 
 const SUGGESTED_SERVERS = ['mastodon.social', 'hachyderm.io', 'fosstodon.org', 'infosec.exchange'];
 const EMPTY_SERVER_ERROR = 'Enter a Mastodon server domain, e.g. mastodon.social';
@@ -217,6 +218,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
   return (
     <main className="auth-page">
       <div className="auth-shell">
+        <OfflineBanner variant="auth" />
+
         <header className="auth-mobile-header">
           <span className="brand-sun auth-mobile-sun" aria-hidden="true">
             <Sun size={22} />

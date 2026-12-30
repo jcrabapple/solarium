@@ -29,6 +29,7 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar } from './ActiveFilterBar';
+import { OfflineBanner } from './OfflineBanner';
 import { WindowedChunk } from './WindowedChunk';
 
 export const MAX_QUEUED_NEW_STATUSES = 250;
@@ -100,7 +101,7 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const { activeSession, client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion } =
+  const { activeSession, client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion, isOnline } =
     useAppCore();
   const {
     updatePrefs,
@@ -659,6 +660,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         openComposer({ quoteStatus: actual });
       } else if (e.key === 'f' && client?.isAuthenticated) {
         e.preventDefault();
+        if (isOnline === false) {
+          announce('You are offline. Reconnect to favorite posts.');
+          return;
+        }
         const actionKey = `fav:${actual.id}`;
         if (pendingShortcutActionsRef.current.has(actionKey)) return;
         pendingShortcutActionsRef.current.add(actionKey);
@@ -684,6 +689,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           });
       } else if (e.key === 'b' && client?.isAuthenticated && canBoost) {
         e.preventDefault();
+        if (isOnline === false) {
+          announce('You are offline. Reconnect to boost posts.');
+          return;
+        }
         const actionKey = `boost:${actual.id}`;
         if (pendingShortcutActionsRef.current.has(actionKey)) return;
         pendingShortcutActionsRef.current.add(actionKey);
@@ -894,6 +903,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
           </button>
         </div>
       </header>
+
+      <OfflineBanner />
 
       {!isSavedCollection && <ActiveFilterBar />}
 

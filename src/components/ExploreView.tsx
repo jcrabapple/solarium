@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
@@ -413,6 +414,8 @@ export const ExploreView: React.FC = () => {
           </button>
         )}
       </header>
+
+      <OfflineBanner />
 
       {serverPickerOpen && (
         <section

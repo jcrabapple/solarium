@@ -11,6 +11,7 @@ import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewSta
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { routeToTitle } from '../utils/routing';
 import { AccountName, RichText } from './RichText';
+import { OfflineBanner } from './OfflineBanner';
 import {
   ProfilePrimaryActions,
   ProfilePrivateNote,
@@ -204,6 +205,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   if (profileState.loading) {
     return (
       <div>
+        <OfflineBanner />
         <ProfileHeaderSkeleton label="Loading profile" />
         <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
@@ -212,16 +214,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   if (profileState.error) {
     return (
-      <ViewErrorState
-        message={profileState.error}
-        onRetry={profileState.retry}
-      />
+      <div>
+        <OfflineBanner />
+        <ViewErrorState
+          message={profileState.error}
+          onRetry={profileState.retry}
+        />
+      </div>
     );
   }
 
   if (!account) {
     return (
       <div>
+        <OfflineBanner />
         <ProfileHeaderSkeleton label="Loading profile" />
         <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
@@ -240,6 +246,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
           <div className="center-header-subtitle">{account.statuses_count} posts</div>
         </div>
       </header>
+
+      <OfflineBanner />
 
       {account.header && <img src={account.header_static || account.header} alt="" className="profile-banner" />}
 

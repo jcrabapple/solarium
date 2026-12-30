@@ -10,6 +10,7 @@ import {
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LeftRail } from './components/LeftRail';
+import { OfflineBanner } from './components/OfflineBanner';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
@@ -57,7 +58,10 @@ const ConfirmDialog = lazy(() =>
 );
 
 const ViewLoadingFallback: React.FC = () => (
-  <StatusSkeleton count={3} label="Loading view" />
+  <>
+    <OfflineBanner />
+    <StatusSkeleton count={3} label="Loading view" />
+  </>
 );
 
 const AuthLoadingFallback: React.FC = () => (

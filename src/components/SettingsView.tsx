@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import {
   Accessibility,
   AlertCircle,
@@ -344,6 +345,8 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </header>
+
+      <OfflineBanner />
 
       <div
         className="tabs-bar"

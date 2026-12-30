@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import {
   AtSign,
   BarChart2,
@@ -759,6 +760,8 @@ export const NotificationsView: React.FC = () => {
           </button>
         </div>
       </header>
+
+      <OfflineBanner />
 
       <div
         className="tabs-bar"

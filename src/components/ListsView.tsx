@@ -5,6 +5,7 @@ import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CollectionsView } from './CollectionsView';
+import { OfflineBanner } from './OfflineBanner';
 import { AccountName } from './RichText';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -294,6 +295,8 @@ export const ListsView: React.FC = () => {
           </button>
         )}
       </header>
+
+      <OfflineBanner />
 
       {creating && (
         <form

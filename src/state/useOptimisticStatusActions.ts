@@ -17,6 +17,8 @@ export interface UseOptimisticStatusActionsOptions {
   confirmBoost?: (sourceStatus: Status) => boolean | Promise<boolean>;
   /** Default visibility when boosting without an explicit override. */
   defaultBoostVisibility?: Visibility;
+  /** Shared connectivity flag; when false, mutations return early with an offline notice. */
+  isOnline?: boolean;
 }
 
 export interface OptimisticStatusActionsResult {
@@ -41,9 +43,17 @@ export function useOptimisticStatusActions({
   resolveStatus,
   confirmBoost,
   defaultBoostVisibility,
+  isOnline,
 }: UseOptimisticStatusActionsOptions): OptimisticStatusActionsResult {
   const internalPending = usePendingActions();
   const pending = externalPending ?? internalPending;
+
+  const isOffline = useCallback(
+    () =>
+      isOnline === false ||
+      (isOnline === undefined && typeof navigator !== 'undefined' && navigator.onLine === false),
+    [isOnline],
+  );
 
   const statusRef = useRef<Status>(status);
   statusRef.current = status;
@@ -61,6 +71,10 @@ export function useOptimisticStatusActions({
     async (e: React.MouseEvent) => {
       e.stopPropagation();
       if (!client?.isAuthenticated) return;
+      if (isOffline()) {
+        announce('You are offline. Reconnect to favorite posts.');
+        return;
+      }
       await pending.run('fav', async () => {
         const prevStatus = statusRef.current;
         const nextFav = !prevStatus.favourited;
@@ -101,12 +115,16 @@ export function useOptimisticStatusActions({
         }
       });
     },
-    [client, pending, announce],
+    [client, pending, announce, isOffline],
   );
 
   const performBoost = useCallback(
     async (visibilityOverride?: Visibility) => {
       if (!client?.isAuthenticated) return;
+      if (isOffline()) {
+        announce('You are offline. Reconnect to boost posts.');
+        return;
+      }
       await pending.run('boost', async () => {
         const prevStatus = statusRef.current;
         if (!prevStatus.reblogged && confirmBoostRef.current) {
@@ -157,7 +175,7 @@ export function useOptimisticStatusActions({
         }
       });
     },
-    [client, pending, defaultBoostVisibility, announce],
+    [client, pending, defaultBoostVisibility, announce, isOffline],
   );
 
   const handleBoost = useCallback(
@@ -172,6 +190,10 @@ export function useOptimisticStatusActions({
     async (e: React.MouseEvent) => {
       e.stopPropagation();
       if (!client?.isAuthenticated) return;
+      if (isOffline()) {
+        announce('You are offline. Reconnect to bookmark posts.');
+        return;
+      }
       await pending.run('bookmark', async () => {
         const prevStatus = statusRef.current;
         const nextBookmarked = !prevStatus.bookmarked;
@@ -209,7 +231,7 @@ export function useOptimisticStatusActions({
         }
       });
     },
-    [client, pending, announce],
+    [client, pending, announce, isOffline],
   );
 
   return {

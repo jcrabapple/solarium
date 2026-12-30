@@ -313,6 +313,7 @@ export interface AppSessionContextValue {
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
   authError: string | null;
+  isOnline: boolean;
 }
 
 export interface AppDirectoryContextValue {
@@ -355,6 +356,7 @@ export interface AppCoreContextValue {
   previousRoute: RouteState | null;
   timelineVersion: number;
   authError: string | null;
+  isOnline: boolean;
 }
 
 export interface AppActionsContextValue {
@@ -411,6 +413,7 @@ export interface AppActionsContextValue {
   removeSession: (sessionId: string) => void;
   announce: (message: string, showToast?: boolean) => void;
   clearAuthError: () => void;
+  checkConnectivity: () => boolean;
 }
 
 export interface AppFeedbackContextValue {
@@ -573,6 +576,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
 
   const [demoClient, setDemoClient] = useState<IMastodonClient | null>(null);
   const demoClientRef = useRef<IMastodonClient | null>(null);
@@ -743,6 +751,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOffline = () => {
+      if (!isOnlineRef.current) return;
+      isOnlineRef.current = false;
+      setIsOnline(false);
+      announce('You are offline. Check your network connection.', false);
+    };
+    const handleOnline = () => {
+      if (isOnlineRef.current) return;
+      isOnlineRef.current = true;
+      setIsOnline(true);
+      announce('Back online', true);
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [announce]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null,
@@ -2035,6 +2065,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTimelineVersion((v) => v + 1);
   }, []);
 
+  const checkConnectivity = useCallback(() => {
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    isOnlineRef.current = online;
+    setIsOnline(online);
+    if (online) {
+      announce('Back online', true);
+      bumpTimeline();
+    } else {
+      announce('Still offline. Check your network connection.', true);
+    }
+    return online;
+  }, [announce, bumpTimeline]);
+
   const notifyReplyCreated = useCallback((reply: Status, inReplyToId: string) => {
     const ev: ReplyCreatedEvent = { reply, inReplyToId };
     for (const listener of replyCreatedListenersRef.current) {
@@ -2144,6 +2187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       serverPreferences,
 
       authError,
+      isOnline,
     }),
     [
       sessions,
@@ -2155,6 +2199,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentAccount,
       serverPreferences,
       authError,
+      isOnline,
     ],
   );
 
@@ -2239,6 +2284,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeSession,
       announce,
       clearAuthError,
+      checkConnectivity,
     }),
     [
       syncCurrentAccount,
@@ -2290,6 +2336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeSession,
       announce,
       clearAuthError,
+      checkConnectivity,
     ],
   );
 
