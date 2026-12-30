@@ -43,6 +43,7 @@ import { APP_COMMIT, GITHUB_REPO_URL, getCommitUrl } from '../utils/buildInfo';
 import { SettingsFiltersPanel } from './SettingsFiltersPanel';
 import { SettingsModerationPanel } from './SettingsModerationPanel';
 import { SettingsPushPanel } from './SettingsPushPanel';
+import { TabBar } from './TabBar';
 
 type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about';
 
@@ -134,7 +135,6 @@ export const SettingsView: React.FC = () => {
   const [tab, setTab] = useState<SettingsTab>(
     route.view === 'settings' && route.tab ? route.tab : 'preferences',
   );
-  const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
   const [fediScrobbleOpen, setFediScrobbleOpen] = useState<boolean>(() => Boolean(prefs.fediscrobbleEnabled));
 
   useEffect(() => {
@@ -142,10 +142,6 @@ export const SettingsView: React.FC = () => {
       setTab(route.tab ?? 'preferences');
     }
   }, [route]);
-
-  useEffect(() => {
-    tabRefs.current[tab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [tab]);
 
   const initialAccountPrefs = deriveAccountServerPrefs(currentAccount, serverPreferences);
   const [accountPrefs, setAccountPrefs] = useState<AccountServerPrefs>(initialAccountPrefs);
@@ -348,50 +344,13 @@ export const SettingsView: React.FC = () => {
 
       <OfflineBanner />
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Settings sections"
-        onKeyDown={(e) => {
-          const i = tabs.findIndex(([id]) => id === tab);
-          if (i === -1 || tabs.length === 0) return;
-          let nextIdx: number | null = null;
-          if (e.key === 'ArrowRight') {
-            nextIdx = (i + 1) % tabs.length;
-          } else if (e.key === 'ArrowLeft') {
-            nextIdx = (i - 1 + tabs.length) % tabs.length;
-          } else if (e.key === 'Home') {
-            nextIdx = 0;
-          } else if (e.key === 'End') {
-            nextIdx = tabs.length - 1;
-          }
-          if (nextIdx !== null) {
-            e.preventDefault();
-            const nextTab = tabs[nextIdx][0];
-            handleSelectTab(nextTab);
-            tabRefs.current[nextTab]?.focus();
-          }
-        }}
-      >
-        {tabs.map(([id, label]) => (
-          <button
-            key={id}
-            ref={(el) => {
-              tabRefs.current[id] = el;
-            }}
-            id={`settings-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`settings-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => handleSelectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={tabs.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={handleSelectTab}
+        ariaLabel="Settings sections"
+        idPrefix="settings"
+      />
 
       <div
         id={`settings-panel-${tab}`}

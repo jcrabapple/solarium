@@ -33,6 +33,7 @@ import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewSta
 import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 import { WindowedChunk } from './WindowedChunk';
 
@@ -763,37 +764,13 @@ export const NotificationsView: React.FC = () => {
 
       <OfflineBanner />
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Notification filters"
-        onKeyDown={(e) => {
-          const i = tabItems.findIndex(([id]) => id === tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(tabItems[(i + 1) % tabItems.length][0]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(tabItems[(i - 1 + tabItems.length) % tabItems.length][0]);
-          }
-        }}
-      >
-        {tabItems.map(([id, label]) => (
-          <button
-            key={id}
-            id={`notif-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`notif-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={tabItems.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Notification filters"
+        idPrefix="notif"
+      />
 
       <div id={`notif-panel-${tab}`} role="tabpanel" aria-labelledby={`notif-tab-${tab}`}>
         {loading ? (

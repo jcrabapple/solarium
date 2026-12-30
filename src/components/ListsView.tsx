@@ -275,7 +275,7 @@ export const ListsView: React.FC = () => {
         <div>
           <h1 className="center-header-title">
             <ListIcon size={20} color="var(--accent-text)" aria-hidden="true" />
-            Lists &amp; Spaces
+            Lists &amp; Collections
           </h1>
           <div className="center-header-subtitle">
             {lists.length} {lists.length === 1 ? 'list' : 'lists'}

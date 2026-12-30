@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef } from 'react';
-import { Bell, Compass, Hash, Home, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
+import { Bell, Compass, Home, Mail, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import {
   AppProvider,
   useAppActions,
@@ -228,8 +228,8 @@ const MobileSearchButton: React.FC = () => {
     <button
       type="button"
       className="btn btn-ghost mobile-search-btn is-drawer-trigger"
-      title="Open search and server info"
-      aria-label="Open search and server info"
+      title="Open search and discover"
+      aria-label="Open search and discover"
       aria-expanded={mobileSearchOpen}
       onClick={() => setMobileSearchOpen(true)}
     >
@@ -239,15 +239,16 @@ const MobileSearchButton: React.FC = () => {
   );
 };
 
-const MobileNotifBadge: React.FC = () => {
-  const { unreadNotifCount } = useAppUnread();
-  if (unreadNotifCount <= 0) return null;
+const MobileUnreadBadge: React.FC<{ kind: 'notifications' | 'messages' }> = ({ kind }) => {
+  const { unreadNotifCount, unreadMessagesCount } = useAppUnread();
+  const count = kind === 'notifications' ? unreadNotifCount : unreadMessagesCount;
+  if (count <= 0) return null;
 
   return (
     <>
-      <span className="sr-only"> ({unreadNotifCount} unread)</span>
+      <span className="sr-only"> ({count} unread)</span>
       <span className="mobile-nav-dot" aria-hidden="true">
-        {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+        {count > 9 ? '9+' : count}
       </span>
     </>
   );
@@ -290,10 +291,11 @@ const OverlayModalsHost: React.FC = () => {
 
 const FeedbackAnnouncer: React.FC = () => {
   const { toast, liveMessage } = useAppFeedback();
+  const { lightbox } = useAppOverlays();
 
   return (
     <>
-      {toast && (
+      {toast && !lightbox && (
         <div className="toast" role="status">
           {toast}
         </div>
@@ -450,7 +452,7 @@ const SolariumWorkspace: React.FC = () => {
           federated: 'Federated Timeline',
           bookmarks: 'Bookmarks',
           favourites: 'Favorites',
-          lists: 'Lists',
+          lists: 'Lists & Collections',
           list: 'List',
           notifications: 'Notifications',
           messages: 'Messages',
@@ -535,6 +537,9 @@ const SolariumWorkspace: React.FC = () => {
                 <Sun size={15} />
               </span>
               <span>Solarium</span>
+              {activeSession.mode === 'demo' && (
+                <span className="demo-mode-badge demo-mode-badge-sm mobile-demo-badge">Demo</span>
+              )}
             </button>
 
             <MobileSearchButton />
@@ -581,8 +586,20 @@ const SolariumWorkspace: React.FC = () => {
             style={{ position: 'relative' }}
           >
             <Bell size={20} aria-hidden="true" />
-            <MobileNotifBadge />
             <span>Notifs</span>
+            <MobileUnreadBadge kind="notifications" />
+          </button>
+        )}
+        {authed && (
+          <button
+            type="button"
+            aria-current={route.view === 'messages' ? 'page' : undefined}
+            onClick={() => navigate({ view: 'messages' })}
+            style={{ position: 'relative' }}
+          >
+            <Mail size={20} aria-hidden="true" />
+            <span>Messages</span>
+            <MobileUnreadBadge kind="messages" />
           </button>
         )}
         <button
@@ -593,16 +610,6 @@ const SolariumWorkspace: React.FC = () => {
           <Compass size={20} aria-hidden="true" />
           <span>Explore</span>
         </button>
-        {authed && (
-          <button
-            type="button"
-            aria-current={route.view === 'topics' ? 'page' : undefined}
-            onClick={() => navigate({ view: 'topics' })}
-          >
-            <Hash size={20} aria-hidden="true" />
-            <span>Topics</span>
-          </button>
-        )}
         {authed ? (
           <button
             type="button"

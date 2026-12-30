@@ -87,6 +87,7 @@ describe('Semantic HTML & ARIA fixes across core components', () => {
     expect(homeRegion.tagName).toBe('SECTION');
     expect(document.querySelector('[role="feed"]')).toBeNull();
 
+    await user.click(screen.getByRole('button', { name: /Library/i }));
     await user.click(screen.getAllByRole('button', { name: /^Topics$/i })[0]);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Topics' })).toBeInTheDocument();

@@ -84,9 +84,17 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
   onBack,
   backLabel = 'Home',
 }) => {
-  const { client, currentAccount, prefs, timelineVersion } = useAppCore();
-  const { openInspector, openComposer, notifyReplyCreated, subscribeReplyCreated, announce } =
-    useAppActions();
+  const { client, currentAccount, prefs } = useAppCore();
+  const {
+    openInspector,
+    closeInspector,
+    openComposer,
+    notifyReplyCreated,
+    subscribeReplyCreated,
+    notifyStatusMutation,
+    subscribeStatusMutation,
+    announce,
+  } = useAppActions();
 
   const isInspector = variant === 'inspector';
 
@@ -202,7 +210,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
       }
       return true;
     },
-    [client, statusId, timelineVersion],
+    [client, statusId],
     {
       enabled: Boolean(client && statusId),
       fallbackError: 'Unable to load thread',
@@ -332,6 +340,77 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
       }
     });
   }, [subscribeReplyCreated, isInspector, scrollInspectorToBottom]);
+
+  // Apply scoped status updates, deletions, and account hides without reloading the thread
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    const patchStatus = (st: Status, updated: Status): Status =>
+      st.id === updated.id
+        ? updated
+        : st.reblog?.id === updated.id
+          ? { ...st, reblog: updated }
+          : st;
+    const matchesAccount = (st: Status, accountId: string): boolean =>
+      st.account.id === accountId || st.reblog?.account.id === accountId;
+
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setThreadStatus((prev) => (prev ? patchStatus(prev, unwrapped) : prev));
+        setThreadCtx((prev) => ({
+          ancestors: prev.ancestors.map((a) => patchStatus(a, unwrapped)),
+          descendants: prev.descendants.map((d) => patchStatus(d, unwrapped)),
+        }));
+        setReplyTarget((prev) => (prev ? patchStatus(prev, unwrapped) : prev));
+        return;
+      }
+
+      if (ev.type === 'deleted') {
+        const currentStatus = threadStatusRef.current;
+        if (currentStatus?.id === ev.statusId || statusId === ev.statusId) {
+          if (isInspector) {
+            closeInspector();
+          } else {
+            onBack?.();
+          }
+          return;
+        }
+        setThreadCtx((prev) => ({
+          ancestors: prev.ancestors.filter(
+            (a) => a.id !== ev.statusId && a.reblog?.id !== ev.statusId,
+          ),
+          descendants: prev.descendants.filter(
+            (d) => d.id !== ev.statusId && d.reblog?.id !== ev.statusId,
+          ),
+        }));
+        setReplyTarget((prev) =>
+          prev && (prev.id === ev.statusId || prev.reblog?.id === ev.statusId)
+            ? threadStatusRef.current
+            : prev,
+        );
+        return;
+      }
+
+      if (ev.type === 'accountHidden') {
+        const currentStatus = threadStatusRef.current;
+        if (currentStatus && matchesAccount(currentStatus, ev.accountId)) {
+          if (isInspector) {
+            closeInspector();
+          } else {
+            onBack?.();
+          }
+          return;
+        }
+        setThreadCtx((prev) => ({
+          ancestors: prev.ancestors.filter((a) => !matchesAccount(a, ev.accountId)),
+          descendants: prev.descendants.filter((d) => !matchesAccount(d, ev.accountId)),
+        }));
+        setReplyTarget((prev) =>
+          prev && matchesAccount(prev, ev.accountId) ? threadStatusRef.current : prev,
+        );
+      }
+    });
+  }, [subscribeStatusMutation, statusId, isInspector, closeInspector, onBack]);
 
   const handleReplyToInThread = useCallback(
     (target: Status) => {
@@ -494,7 +573,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
       remoteFetchAbortRef.current?.abort();
       remoteFetchAbortRef.current = null;
     };
-  }, [client, statusId, timelineVersion]);
+  }, [client, statusId]);
 
   const handleRefreshThread = useCallback(async () => {
     if (!client || !statusId || threadRefreshing || loading) return;
@@ -652,8 +731,20 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
 
   const opAccountId = threadCtx.ancestors[0]?.account.id ?? threadStatus?.account.id ?? null;
 
-  const handleFocusedStatusChange = useCallback((updated: Status) => {
-    setThreadStatus(updated.reblog ?? updated);
+  const handleStatusChangeInThread = useCallback((updated: Status) => {
+    const unwrapped = updated.reblog ?? updated;
+    const patch = (st: Status) =>
+      st.id === unwrapped.id
+        ? unwrapped
+        : st.reblog?.id === unwrapped.id
+          ? { ...st, reblog: unwrapped }
+          : st;
+    setThreadStatus((prev) => (prev ? patch(prev) : prev));
+    setThreadCtx((prev) => ({
+      ancestors: prev.ancestors.map(patch),
+      descendants: prev.descendants.map(patch),
+    }));
+    setReplyTarget((prev) => (prev ? patch(prev) : prev));
   }, []);
 
   const replyingToById = useMemo(() => {
@@ -735,6 +826,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
             remoteOrigin={remoteStatusOrigins.get(node.status.id) ?? null}
             onResolveRemote={handleResolveRemoteStatus}
             onReply={handleReplyToInThread}
+            onStatusChange={handleStatusChangeInThread}
             replyingTo={replyingToById.get(node.status.id) ?? null}
           />
 
@@ -1076,13 +1168,9 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
                         <PollCard
                           poll={post.poll}
                           onUpdated={(updatedPoll) => {
-                            const patch = (st: Status) =>
-                              st.id === post.id ? { ...st, poll: updatedPoll } : st;
-                            setThreadStatus((prev) => (prev ? patch(prev) : prev));
-                            setThreadCtx((prev) => ({
-                              ancestors: prev.ancestors.map(patch),
-                              descendants: prev.descendants.map(patch),
-                            }));
+                            const updatedStatus = { ...post, poll: updatedPoll };
+                            handleStatusChangeInThread(updatedStatus);
+                            notifyStatusMutation?.({ type: 'updated', status: updatedStatus });
                           }}
                         />
                       )}
@@ -1147,6 +1235,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
                     remoteOrigin={remoteStatusOrigins.get(a.id) ?? null}
                     onResolveRemote={handleResolveRemoteStatus}
                     onReply={handleReplyToInThread}
+                    onStatusChange={handleStatusChangeInThread}
                     replyingTo={replyingToById.get(a.id) ?? null}
                   />
                 </div>
@@ -1165,7 +1254,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
               isOp={threadStatus.account.id === opAccountId}
               hideTimelineReplyCue
               onReply={handleReplyToInThread}
-              onStatusChange={handleFocusedStatusChange}
+              onStatusChange={handleStatusChangeInThread}
               replyingTo={replyingToById.get(threadStatus.id) ?? null}
             />
             <div className="thread-reactions-bar" aria-label="Post reactions">

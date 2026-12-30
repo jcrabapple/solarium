@@ -15,27 +15,25 @@ import {
 } from '../utils/exploreSource';
 import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
-import { CollectionsView } from './CollectionsView';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
-type ExploreTab = 'posts' | 'tags' | 'links' | 'collections';
-type TrendingSection = 'posts' | 'tags' | 'links';
+type ExploreTab = 'posts' | 'tags' | 'links';
+type TrendingSection = ExploreTab;
 
 const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
   ['posts', 'Trending Posts'],
   ['tags', 'Hashtags'],
   ['links', 'News'],
-  ['collections', 'Collections'],
 ];
 
 export const ExploreView: React.FC = () => {
-  const { client, activeSession, instanceInfo, capabilities } = useAppCore();
-  const { navigate, announce } = useAppActions();
+  const { client, activeSession, instanceInfo } = useAppCore();
+  const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
-  const showCollectionsTab = capabilities?.collections ?? true;
 
   const [tab, setTab] = useState<ExploreTab>('posts');
   const [remoteHost, setRemoteHost] = useState<string | null>(() => {
@@ -60,14 +58,36 @@ export const ExploreView: React.FC = () => {
   });
 
   const handleStatusDelete = useCallback((id: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== id));
+    setPosts((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+  }, []);
+
+  const handleAccountHidden = useCallback((accountId: string) => {
+    setPosts((prev) =>
+      prev.filter((p) => p.account.id !== accountId && p.reblog?.account.id !== accountId),
+    );
   }, []);
 
   useEffect(() => {
-    if (!showCollectionsTab && tab === 'collections') {
-      setTab('posts');
-    }
-  }, [showCollectionsTab, tab]);
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+      } else if (ev.type === 'deleted') {
+        handleStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handleStatusDelete, handleAccountHidden]);
 
   useEffect(() => {
     const syncSource = () => {
@@ -320,9 +340,7 @@ export const ExploreView: React.FC = () => {
     [exploreClient, postsState, tagsState, linksState],
   );
 
-  const exploreTabs = showCollectionsTab
-    ? ALL_EXPLORE_TABS
-    : ALL_EXPLORE_TABS.filter(([id]) => id !== 'collections');
+  const exploreTabs = ALL_EXPLORE_TABS;
 
   const suggestedServers = SUGGESTED_EXPLORE_SERVERS.filter(
     (host) => host !== activeExploreHost && host !== homeHost,
@@ -333,9 +351,7 @@ export const ExploreView: React.FC = () => {
       ? postsState.loading
       : tab === 'tags'
         ? tagsState.loading
-        : tab === 'links'
-          ? linksState.loading
-          : false;
+        : linksState.loading;
 
   const renderServerChooser = (idPrefix: string) => (
     <div className="explore-server-chooser">
@@ -435,42 +451,16 @@ export const ExploreView: React.FC = () => {
         </section>
       )}
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Explore sections"
-        onKeyDown={(e) => {
-          const i = exploreTabs.findIndex(([id]) => id === tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(exploreTabs[(i + 1) % exploreTabs.length][0]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(exploreTabs[(i - 1 + exploreTabs.length) % exploreTabs.length][0]);
-          }
-        }}
-      >
-        {exploreTabs.map(([id, label]) => (
-          <button
-            key={id}
-            id={`explore-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`explore-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={exploreTabs.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Explore sections"
+        idPrefix="explore"
+      />
 
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
-        {tab === 'collections' ? (
-          <CollectionsView embedded />
-        ) : loading ? (
+        {loading ? (
           tab === 'posts' ? (
             <StatusSkeleton count={3} showMedia label="Loading trending posts" />
           ) : (
@@ -504,6 +494,7 @@ export const ExploreView: React.FC = () => {
                   remoteOrigin={postOrigin}
                   onResolveRemote={postOrigin ? handleResolveRemoteStatus : undefined}
                   onStatusDelete={handleStatusDelete}
+                  onAccountHidden={handleAccountHidden}
                 />
               );
             })

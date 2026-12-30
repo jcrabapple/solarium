@@ -124,7 +124,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     openComposer,
     openReportModal,
     openGuestInteraction,
-    bumpTimeline,
+    notifyStatusMutation,
     announce,
     confirm,
   } = useAppActions();
@@ -223,6 +223,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     const unwrapped = updated.reblog ?? updated;
     setLocalStatus(unwrapped);
     onStatusChange?.(status.reblog ? { ...status, reblog: unwrapped } : unwrapped);
+    notifyStatusMutation?.({ type: 'updated', status: unwrapped });
   };
 
   const ensureLocalStatus = async (
@@ -466,7 +467,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
         }
 
         onStatusDelete?.(localStatus.id);
-        bumpTimeline();
+        notifyStatusMutation?.({ type: 'deleted', statusId: localStatus.id });
         openComposer({
           replyTo: replyToStatus,
           initialReplyToId: replyToId,
@@ -504,7 +505,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       try {
         await client.deleteStatus(localStatus.id, { deleteMedia: true });
         onStatusDelete?.(localStatus.id);
-        bumpTimeline();
+        notifyStatusMutation?.({ type: 'deleted', statusId: localStatus.id });
         announce('Post deleted');
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not delete post');
@@ -522,6 +523,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
           duration: prefs.defaultMuteDuration,
         });
         onAccountHidden?.(localStatus.account.id);
+        notifyStatusMutation?.({ type: 'accountHidden', accountId: localStatus.account.id });
         announce(`Muted @${localStatus.account.acct}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not mute account');
@@ -543,6 +545,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       try {
         await client.blockAccount(localStatus.account.id, true);
         onAccountHidden?.(localStatus.account.id);
+        notifyStatusMutation?.({ type: 'accountHidden', accountId: localStatus.account.id });
         announce(`Blocked @${localStatus.account.acct}`);
       } catch (err) {
         announce(err instanceof Error ? err.message : 'Could not block account');

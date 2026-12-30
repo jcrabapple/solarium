@@ -29,7 +29,7 @@ function getBackLabel(route: RouteState | null, authed: boolean): string {
       return 'Favorites';
     case 'lists':
     case 'list':
-      return route.view === 'list' && route.title ? route.title : 'Lists';
+      return route.view === 'list' && route.title ? route.title : 'Lists & Collections';
     case 'topics':
       return 'Topics';
     case 'tag':

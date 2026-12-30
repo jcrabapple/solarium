@@ -171,6 +171,11 @@ export interface ReplyCreatedEvent {
   inReplyToId: string;
 }
 
+export type StatusMutationEvent =
+  | { type: 'updated'; status: Status }
+  | { type: 'deleted'; statusId: string }
+  | { type: 'accountHidden'; accountId: string };
+
 export interface ComposerState {
   open: boolean;
   replyTo?: Status | null;
@@ -379,6 +384,8 @@ export interface AppActionsContextValue {
   timelineCache: TimelineCache;
   notifyReplyCreated: (reply: Status, inReplyToId: string) => void;
   subscribeReplyCreated: (listener: (ev: ReplyCreatedEvent) => void) => () => void;
+  notifyStatusMutation: (event: StatusMutationEvent) => void;
+  subscribeStatusMutation: (listener: (ev: StatusMutationEvent) => void) => () => void;
   refreshSidebarData: () => Promise<void>;
   refreshLists: () => Promise<void>;
   refreshCollections: () => Promise<void>;
@@ -606,6 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const liveTimerRef = useRef<number | null>(null);
   const userStreamListenersRef = useRef<Set<(ev: StreamEvent) => void>>(new Set());
   const replyCreatedListenersRef = useRef<Set<(ev: ReplyCreatedEvent) => void>>(new Set());
+  const statusMutationListenersRef = useRef<Set<(ev: StatusMutationEvent) => void>>(new Set());
   const replyFocusSeqRef = useRef(0);
   const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const confirmSeqRef = useRef(0);
@@ -1719,6 +1727,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectorStack([]);
       setDraftsModalOpen(false);
       setGuestInteraction(null);
+      setMobileMenuOpen(false);
+      setMobileSearchOpen(false);
       const nextRoute = resolveRouteForSessionSwitch(routeRef.current, target.mode);
       setRoute(nextRoute);
       resetSessionStateForNavigation(nextRoute, true);
@@ -2092,6 +2102,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  const notifyStatusMutation = useCallback((event: StatusMutationEvent) => {
+    if (event.type === 'accountHidden' || event.type === 'deleted') {
+      timelineCacheRef.current.clear();
+    }
+    for (const listener of statusMutationListenersRef.current) {
+      listener(event);
+    }
+  }, []);
+
+  const subscribeStatusMutation = useCallback((listener: (ev: StatusMutationEvent) => void) => {
+    statusMutationListenersRef.current.add(listener);
+    return () => {
+      statusMutationListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const openLightbox = useCallback((media: MediaAttachment[], index: number) => {
     setLightbox({ media, index });
     window.history.pushState(
@@ -2253,6 +2279,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timelineCache: timelineCacheRef.current,
       notifyReplyCreated,
       subscribeReplyCreated,
+      notifyStatusMutation,
+      subscribeStatusMutation,
       refreshSidebarData,
       refreshLists,
       refreshCollections,
@@ -2305,6 +2333,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bumpTimeline,
       notifyReplyCreated,
       subscribeReplyCreated,
+      notifyStatusMutation,
+      subscribeStatusMutation,
       refreshSidebarData,
       refreshLists,
       refreshCollections,
