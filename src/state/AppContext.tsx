@@ -208,6 +208,11 @@ export interface ReportTarget {
   status?: Status;
 }
 
+export interface FilterPostTarget {
+  status: Status;
+  onApplied?: (updated: Status) => void;
+}
+
 export type GuestInteractionAction =
   | 'reply'
   | 'boost'
@@ -396,6 +401,8 @@ export interface AppActionsContextValue {
   setMobileSearchOpen: (open: boolean) => void;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
+  openFilterPostModal: (target: FilterPostTarget) => void;
+  closeFilterPostModal: () => void;
   openGuestInteraction: (prompt: GuestInteractionPrompt) => void;
   closeGuestInteraction: () => void;
   setEditProfileOpen: (open: boolean) => void;
@@ -433,6 +440,7 @@ export interface AppOverlaysContextValue {
   mobileMenuOpen: boolean;
   mobileSearchOpen: boolean;
   reportTarget: ReportTarget | null;
+  filterPostTarget: FilterPostTarget | null;
   guestInteraction: GuestInteractionPrompt | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
@@ -527,6 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [filterPostTarget, setFilterPostTarget] = useState<FilterPostTarget | null>(null);
   const [guestInteraction, setGuestInteraction] = useState<GuestInteractionPrompt | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
@@ -2083,6 +2092,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReportTarget(null);
   }, []);
 
+  const openFilterPostModal = useCallback((target: FilterPostTarget) => {
+    setFilterPostTarget(target);
+  }, []);
+
+  const closeFilterPostModal = useCallback(() => {
+    setFilterPostTarget(null);
+  }, []);
+
   const openGuestInteraction = useCallback((prompt: GuestInteractionPrompt) => {
     setGuestInteraction(prompt);
   }, []);
@@ -2224,6 +2241,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openFilterPostModal,
+      closeFilterPostModal,
       openGuestInteraction,
       closeGuestInteraction,
       setEditProfileOpen,
@@ -2275,6 +2294,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openFilterPostModal,
+      closeFilterPostModal,
       openGuestInteraction,
       closeGuestInteraction,
       setEditProfileOpen,
@@ -2320,6 +2341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
@@ -2336,6 +2358,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,

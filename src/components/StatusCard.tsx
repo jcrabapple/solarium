@@ -6,6 +6,7 @@ import {
   Bookmark,
   CornerDownRight,
   ExternalLink,
+  Filter,
   Flag,
   Globe,
   Hash,
@@ -121,6 +122,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     openInspector,
     openComposer,
     openReportModal,
+    openFilterPostModal,
     openGuestInteraction,
     bumpTimeline,
     announce,
@@ -132,7 +134,8 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
   const [localStatus, setLocalStatus] = useState<Status>(actual);
   const [cwOpen, setCwOpen] = useState(prefs.autoExpandCW || !actual.spoiler_text);
-  const filterTitle = getStatusFilterWarning(status);
+  const effectiveStatus = status.reblog ? { ...status, reblog: localStatus } : localStatus;
+  const filterTitle = getStatusFilterWarning(effectiveStatus);
   const [filterRevealed, setFilterRevealed] = useState(!filterTitle);
   const pending = usePendingActions();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -220,7 +223,11 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   const syncUpdate = (updated: Status) => {
     const unwrapped = updated.reblog ?? updated;
     setLocalStatus(unwrapped);
-    onStatusChange?.(status.reblog ? { ...status, reblog: unwrapped } : unwrapped);
+    const nextWrapped = status.reblog ? { ...status, reblog: unwrapped } : unwrapped;
+    if (getStatusFilterWarning(nextWrapped)) {
+      setFilterRevealed(false);
+    }
+    onStatusChange?.(nextWrapped);
   };
 
   const ensureLocalStatus = async (
@@ -837,21 +844,37 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                           </button>
                         )}
                         {canInteract && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className={`status-menu-item ${isPending('mute-conv') ? 'is-pending' : ''}`.trim()}
-                            disabled={isPending('mute-conv')}
-                            aria-busy={isPending('mute-conv') || undefined}
-                            onClick={() => void handleToggleMuteConversation()}
-                          >
-                            {localStatus.muted ? (
-                              <Bell size={14} aria-hidden="true" />
-                            ) : (
-                              <BellOff size={14} aria-hidden="true" />
-                            )}
-                            <span>{localStatus.muted ? 'Unmute conversation' : 'Mute conversation'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`status-menu-item ${isPending('mute-conv') ? 'is-pending' : ''}`.trim()}
+                              disabled={isPending('mute-conv')}
+                              aria-busy={isPending('mute-conv') || undefined}
+                              onClick={() => void handleToggleMuteConversation()}
+                            >
+                              {localStatus.muted ? (
+                                <Bell size={14} aria-hidden="true" />
+                              ) : (
+                                <BellOff size={14} aria-hidden="true" />
+                              )}
+                              <span>{localStatus.muted ? 'Unmute conversation' : 'Mute conversation'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="status-menu-item"
+                              onClick={async () => {
+                                setMenuOpen(false);
+                                const target = await ensureLocalStatus();
+                                if (!target) return;
+                                openFilterPostModal({ status: target, onApplied: syncUpdate });
+                              }}
+                            >
+                              <Filter size={14} aria-hidden="true" />
+                              <span>Filter this post</span>
+                            </button>
+                          </>
                         )}
                         {isOwnPost && (
                           <>

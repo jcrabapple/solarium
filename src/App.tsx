@@ -87,6 +87,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -119,6 +120,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
       } else if (
         composer.open ||
         reportTarget ||
+        filterPostTarget ||
         guestInteraction ||
         editProfileOpen ||
         scheduledModalOpen ||
@@ -155,6 +157,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     inspector,
     closeInspector,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -254,6 +257,7 @@ const OverlayModalsHost: React.FC = () => {
     composer,
     editProfileOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     scheduledModalOpen,
     draftsModalOpen,
@@ -266,6 +270,7 @@ const OverlayModalsHost: React.FC = () => {
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(filterPostTarget) ||
     Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||
@@ -336,6 +341,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -349,6 +355,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(filterPostTarget) ||
     Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||

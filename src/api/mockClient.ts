@@ -16,7 +16,9 @@ import type {
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FilterContext,
   FilterKeyword,
+  FilterResult,
   FilterStatus,
   FilterV2,
   GroupedNotificationsResults,
@@ -953,6 +955,7 @@ export class DemoMastodonClient implements IMastodonClient {
       statuses: [],
     },
   ];
+  private filterStatusSeq = 0;
   private muteExpirations = new Map<string, string | null>();
   private pushSubscription: WebPushSubscription | null = null;
   private followedTags: Tag[] = [
@@ -1188,7 +1191,9 @@ export class DemoMastodonClient implements IMastodonClient {
     if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
     if (opts?.exclude_replies) items = items.filter((s) => !(s.reblog ?? s).in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => (s.reblog ?? s).media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    const filterContext: FilterContext =
+      kind === 'local' || kind === 'federated' || kind === 'tag' ? 'public' : 'home';
+    return items.map((s) => this.applyFiltersToStatus(structuredClone(s), filterContext));
   }
 
   async getTimelinePage(
@@ -1205,7 +1210,7 @@ export class DemoMastodonClient implements IMastodonClient {
   async getStatus(id: string): Promise<Status> {
     const found = this.data.allById.get(id);
     if (!found) throw new Error('Status not found');
-    return structuredClone(found);
+    return this.applyFiltersToStatus(structuredClone(found), 'thread');
   }
 
   async getStatusSource(id: string): Promise<StatusSource> {
@@ -1278,7 +1283,11 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async getStatusContext(id: string): Promise<StatusContext> {
-    return structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    const raw = structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    return {
+      ancestors: raw.ancestors.map((s) => this.applyFiltersToStatus(s, 'thread')),
+      descendants: raw.descendants.map((s) => this.applyFiltersToStatus(s, 'thread')),
+    };
   }
 
   private demoRemoteStatuses(): Map<string, Status> {
@@ -1846,7 +1855,7 @@ export class DemoMastodonClient implements IMastodonClient {
     );
     if (opts?.exclude_replies) items = items.filter((s) => !s.in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => s.media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    return items.map((s) => this.applyFiltersToStatus(structuredClone(s), 'account'));
   }
 
   async getRelationships(ids: string[]): Promise<Relationship[]> {
@@ -2085,10 +2094,53 @@ export class DemoMastodonClient implements IMastodonClient {
     }
   }
 
+  private applyFiltersToSingleStatus(status: Status, context: FilterContext): Status {
+    const now = Date.now();
+    const dynamicResults: FilterResult[] = [];
+    for (const f of this.filters) {
+      if (f.expires_at && Date.parse(f.expires_at) <= now) continue;
+      if (!f.context.includes(context)) continue;
+      if (f.statuses.some((entry) => entry.status_id === status.id)) {
+        dynamicResults.push({
+          filter: {
+            id: f.id,
+            title: f.title,
+            context: [...f.context],
+            expires_at: f.expires_at,
+            filter_action: f.filter_action,
+          },
+          status_matches: [status.id],
+        });
+      }
+    }
+    const baseFiltered = (status.filtered ?? []).filter(
+      (entry) => !dynamicResults.some((dyn) => dyn.filter.id === entry.filter.id),
+    );
+    const merged = [...baseFiltered, ...dynamicResults];
+    return merged.length > 0 ? { ...status, filtered: merged } : { ...status, filtered: undefined };
+  }
+
+  private applyFiltersToStatus(status: Status, context: FilterContext): Status {
+    const withOwn = this.applyFiltersToSingleStatus(status, context);
+    if (withOwn.reblog) {
+      return {
+        ...withOwn,
+        reblog: this.applyFiltersToSingleStatus(withOwn.reblog, context),
+      };
+    }
+    return withOwn;
+  }
+
   async addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus> {
     const found = this.filters.find((f) => f.id === filterId);
     if (!found) throw new Error('Filter not found');
-    const st: FilterStatus = { id: `fs-${Date.now()}`, status_id: statusId };
+    const existing = found.statuses.find((s) => s.status_id === statusId);
+    if (existing) return structuredClone(existing);
+    this.filterStatusSeq += 1;
+    const st: FilterStatus = {
+      id: `fs-${Date.now()}-${this.filterStatusSeq}`,
+      status_id: statusId,
+    };
     found.statuses.push(st);
     return structuredClone(st);
   }
