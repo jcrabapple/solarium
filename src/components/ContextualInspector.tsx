@@ -31,6 +31,7 @@ import {
   ProfileRelationshipToolbar,
 } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
+import { TabBar } from './TabBar';
 import { ThreadContent } from './ThreadContent';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -562,61 +563,38 @@ export const ContextualInspector: React.FC = () => {
 
           return (
             <div className="reactions-inspector">
-              <div
-                className="tabs-bar"
-                role="tablist"
-                aria-label="Post reactions"
-                onKeyDown={(e) => {
-                  const order: ReactionsTab[] = ['reblogs', 'favourites'];
-                  const i = order.indexOf(activeReactionsTab);
-                  let nextTab: ReactionsTab | null = null;
-                  if (e.key === 'ArrowRight') {
-                    nextTab = order[(i + 1) % order.length];
-                  } else if (e.key === 'ArrowLeft') {
-                    nextTab = order[(i - 1 + order.length) % order.length];
-                  } else if (e.key === 'Home') {
-                    nextTab = order[0];
-                  } else if (e.key === 'End') {
-                    nextTab = order[order.length - 1];
-                  }
-                  if (nextTab) {
-                    e.preventDefault();
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab });
-                    document.getElementById(`reactions-tab-${nextTab}`)?.focus();
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-reblogs"
-                  aria-selected={activeReactionsTab === 'reblogs'}
-                  aria-controls="reactions-panel-reblogs"
-                  tabIndex={activeReactionsTab === 'reblogs' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'reblogs' })
-                  }
-                >
-                  <span>Boosted by</span>
-                  {reblogsCount !== null && <span className="reactions-tab-count">{reblogsCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-favourites"
-                  aria-selected={activeReactionsTab === 'favourites'}
-                  aria-controls="reactions-panel-favourites"
-                  tabIndex={activeReactionsTab === 'favourites' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'favourites' })
-                  }
-                >
-                  <span>Favorited by</span>
-                  {favouritesCount !== null && <span className="reactions-tab-count">{favouritesCount}</span>}
-                </button>
-              </div>
+              <TabBar<ReactionsTab>
+                items={[
+                  {
+                    id: 'reblogs',
+                    label: (
+                      <>
+                        <span>Boosted by</span>
+                        {reblogsCount !== null && (
+                          <span className="reactions-tab-count">{reblogsCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'favourites',
+                    label: (
+                      <>
+                        <span>Favorited by</span>
+                        {favouritesCount !== null && (
+                          <span className="reactions-tab-count">{favouritesCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]}
+                activeId={activeReactionsTab}
+                onSelect={(nextTab) =>
+                  openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab })
+                }
+                ariaLabel="Post reactions"
+                idPrefix="reactions"
+              />
 
               <div
                 role="tabpanel"

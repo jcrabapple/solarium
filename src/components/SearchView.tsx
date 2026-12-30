@@ -14,6 +14,7 @@ import {
 import { AccountName } from './RichText';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
 interface SearchViewProps {
@@ -82,7 +83,6 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchRetryTick, setSearchRetryTick] = useState(0);
 
-  const tabRefs = useRef<Partial<Record<SearchTab, HTMLButtonElement | null>>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRequestRef = useRef(0);
 
@@ -195,11 +195,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   };
 
   const handleSelectTab = useCallback(
-    (nextTab: SearchTab, moveFocus = false) => {
+    (nextTab: SearchTab) => {
       navigate({ view: 'search', ...(trimmedQuery ? { query: trimmedQuery } : {}), tab: nextTab });
-      if (moveFocus) {
-        tabRefs.current[nextTab]?.focus();
-      }
     },
     [navigate, trimmedQuery],
   );
@@ -451,48 +448,13 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
         </button>
       </form>
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Search result categories"
-        onKeyDown={(e) => {
-          const idx = SEARCH_TABS.findIndex(([id]) => id === tab);
-          if (idx === -1) return;
-          let nextIdx: number | null = null;
-          if (e.key === 'ArrowRight') {
-            nextIdx = (idx + 1) % SEARCH_TABS.length;
-          } else if (e.key === 'ArrowLeft') {
-            nextIdx = (idx - 1 + SEARCH_TABS.length) % SEARCH_TABS.length;
-          } else if (e.key === 'Home') {
-            nextIdx = 0;
-          } else if (e.key === 'End') {
-            nextIdx = SEARCH_TABS.length - 1;
-          }
-          if (nextIdx !== null) {
-            e.preventDefault();
-            handleSelectTab(SEARCH_TABS[nextIdx][0], true);
-          }
-        }}
-      >
-        {SEARCH_TABS.map(([id, label]) => (
-          <button
-            key={id}
-            ref={(el) => {
-              tabRefs.current[id] = el;
-            }}
-            id={`search-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`search-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => handleSelectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={SEARCH_TABS.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={handleSelectTab}
+        ariaLabel="Search result categories"
+        idPrefix="search"
+      />
 
       <div id={`search-panel-${tab}`} role="tabpanel" aria-labelledby={`search-tab-${tab}`}>
         {!trimmedQuery ? (
