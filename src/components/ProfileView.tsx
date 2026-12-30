@@ -29,7 +29,7 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount, prefs } = useAppCore();
-  const { openInspector, setEditProfileOpen, announce } = useAppActions();
+  const { openInspector, setEditProfileOpen, subscribeStatusMutation, announce } = useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -65,13 +65,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   );
 
   const handlePinnedStatusDelete = useCallback((id: string) => {
-    setPinnedStatuses((prev) => prev.filter((p) => p.id !== id));
-    setStatuses((prev) => prev.filter((p) => p.id !== id));
+    setPinnedStatuses((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
+    setStatuses((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
   }, []);
 
   const handleStatusDelete = useCallback((id: string) => {
-    setStatuses((prev) => prev.filter((p) => p.id !== id));
+    setStatuses((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
   }, []);
+
+  const handleAccountHidden = useCallback((hiddenAccountId: string) => {
+    const keep = (p: Status) =>
+      p.account.id !== hiddenAccountId && p.reblog?.account.id !== hiddenAccountId;
+    setPinnedStatuses((prev) => prev.filter(keep));
+    setStatuses((prev) => prev.filter(keep));
+  }, []);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        const patch = (p: Status): Status =>
+          p.id === unwrapped.id
+            ? unwrapped
+            : p.reblog?.id === unwrapped.id
+              ? { ...p, reblog: unwrapped }
+              : p;
+        setPinnedStatuses((prev) => prev.map(patch));
+        setStatuses((prev) => prev.map(patch));
+      } else if (ev.type === 'deleted') {
+        handlePinnedStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handlePinnedStatusDelete, handleAccountHidden]);
 
   useEffect(() => {
     if (!account || account.id !== accountId) return;
@@ -433,6 +461,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   <StatusCard
                     status={st}
                     onStatusDelete={handlePinnedStatusDelete}
+                    onAccountHidden={handleAccountHidden}
                   />
                 </div>
               ))}
@@ -443,6 +472,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
                   key={st.id}
                   status={st}
                   onStatusDelete={handleStatusDelete}
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             {loadMoreError && (

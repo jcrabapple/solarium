@@ -30,7 +30,7 @@ const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
 
 export const ExploreView: React.FC = () => {
   const { client, activeSession, instanceInfo, capabilities } = useAppCore();
-  const { navigate, announce } = useAppActions();
+  const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
@@ -59,8 +59,36 @@ export const ExploreView: React.FC = () => {
   });
 
   const handleStatusDelete = useCallback((id: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== id));
+    setPosts((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
   }, []);
+
+  const handleAccountHidden = useCallback((accountId: string) => {
+    setPosts((prev) =>
+      prev.filter((p) => p.account.id !== accountId && p.reblog?.account.id !== accountId),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+      } else if (ev.type === 'deleted') {
+        handleStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handleStatusDelete, handleAccountHidden]);
 
   useEffect(() => {
     if (!showCollectionsTab && tab === 'collections') {
@@ -501,6 +529,7 @@ export const ExploreView: React.FC = () => {
                   remoteOrigin={postOrigin}
                   onResolveRemote={postOrigin ? handleResolveRemoteStatus : undefined}
                   onStatusDelete={handleStatusDelete}
+                  onAccountHidden={handleAccountHidden}
                 />
               );
             })

@@ -58,7 +58,7 @@ function dedupeTags(existing: Tag[], incoming: Tag[]): Tag[] {
 
 export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' }) => {
   const { client, activeSession } = useAppCore();
-  const { navigate, announce } = useAppActions();
+  const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const sessionKey = activeSession?.id ?? null;
   const trimmedQuery = query.trim();
 
@@ -85,6 +85,34 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
   const tabRefs = useRef<Partial<Record<SearchTab, HTMLButtonElement | null>>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRequestRef = useRef(0);
+
+  const handleAccountHidden = useCallback((accountId: string) => {
+    setPosts((prev) =>
+      prev.filter((p) => p.account.id !== accountId && p.reblog?.account.id !== accountId),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+      } else if (ev.type === 'deleted') {
+        setPosts((prev) => prev.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId));
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handleAccountHidden]);
 
   useEffect(() => {
     setInputValue(query);
@@ -621,8 +649,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
                           setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
                         }
                         onStatusDelete={(id) =>
-                          setPosts((prev) => prev.filter((p) => p.id !== id))
+                          setPosts((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id))
                         }
+                        onAccountHidden={handleAccountHidden}
                       />
                     ))}
                   </div>
@@ -640,7 +669,10 @@ export const SearchView: React.FC<SearchViewProps> = ({ query = '', tab = 'all' 
                   onStatusChange={(updated) =>
                     setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
                   }
-                  onStatusDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+                  onStatusDelete={(id) =>
+                    setPosts((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id))
+                  }
+                  onAccountHidden={handleAccountHidden}
                 />
               ))}
             </div>

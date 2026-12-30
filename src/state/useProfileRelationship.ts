@@ -31,7 +31,7 @@ export function useProfileRelationship({
   resetKey,
 }: UseProfileRelationshipOptions): UseProfileRelationshipResult {
   const { client, prefs } = useAppCore();
-  const { bumpTimeline, announce, confirm } = useAppActions();
+  const { bumpTimeline, notifyStatusMutation, announce, confirm } = useAppActions();
   const [busy, setBusy] = useState(false);
   const pollTimersRef = useRef<number[]>([]);
   const mountedRef = useRef(true);
@@ -199,6 +199,9 @@ export function useProfileRelationship({
       if (mountedRef.current && activeAccountIdRef.current === targetId) {
         setRel(next);
       }
+      if (next.muting) {
+        notifyStatusMutation?.({ type: 'accountHidden', accountId: targetId });
+      }
       bumpTimeline();
       announce(next.muting ? `Muted @${targetAcct}` : `Unmuted @${targetAcct}`);
     } catch (err) {
@@ -215,6 +218,7 @@ export function useProfileRelationship({
     prefs.defaultMuteDuration,
     setRel,
     bumpTimeline,
+    notifyStatusMutation,
     announce,
   ]);
 
@@ -240,6 +244,9 @@ export function useProfileRelationship({
       if (mountedRef.current && activeAccountIdRef.current === targetId) {
         setRel(next);
       }
+      if (next.blocking) {
+        notifyStatusMutation?.({ type: 'accountHidden', accountId: targetId });
+      }
       bumpTimeline();
       announce(next.blocking ? `Blocked @${targetAcct}` : `Unblocked @${targetAcct}`);
     } catch (err) {
@@ -247,7 +254,7 @@ export function useProfileRelationship({
     } finally {
       if (mountedRef.current) setBusy(false);
     }
-  }, [client, account, rel, busy, confirm, setRel, bumpTimeline, announce]);
+  }, [client, account, rel, busy, confirm, setRel, bumpTimeline, notifyStatusMutation, announce]);
 
   return {
     busy,

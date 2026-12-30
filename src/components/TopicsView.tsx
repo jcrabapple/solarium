@@ -57,7 +57,7 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
 
 export const TopicsView: React.FC = () => {
   const { client, activeSession, prefs, timelineVersion } = useAppCore();
-  const { updatePrefs, announce, navigate } = useAppActions();
+  const { updatePrefs, subscribeStatusMutation, announce, navigate } = useAppActions();
   const sessionId = activeSession?.id ?? null;
   const authed = activeSession?.mode !== 'public';
 
@@ -122,6 +122,19 @@ export const TopicsView: React.FC = () => {
         .filter((page) => page.length > 0),
     );
   }, []);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        handleStatusChange(ev.status);
+      } else if (ev.type === 'deleted') {
+        handleStatusDelete(ev.statusId);
+      } else if (ev.type === 'accountHidden') {
+        handleAccountHidden(ev.accountId);
+      }
+    });
+  }, [subscribeStatusMutation, handleStatusChange, handleStatusDelete, handleAccountHidden]);
 
   useDialogFocusTrap(filtersOpen, filterModalRef);
 
