@@ -10,9 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
-import { isAbortError } from '../api/client';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
+import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
@@ -20,6 +20,8 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar, getActiveLensFilters } from './ActiveFilterBar';
+
+const TOPICS_PAGE_LIMIT = 30;
 
 function topicsDefaultKey(sessionId: string): string {
   return `solarium:topics-default:${sessionId}`;
@@ -78,50 +80,91 @@ export const TopicsView: React.FC = () => {
   const [addingTag, setAddingTag] = useState(false);
   const [trendingSuggestions, setTrendingSuggestions] = useState<Tag[]>([]);
 
-  const [pages, setPages] = useState<Status[][]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [timelineError, setTimelineError] = useState<string | null>(null);
-  const statuses = useMemo(() => pages.flat(), [pages]);
-  const loadSeqRef = useRef(0);
-  const loadAbortRef = useRef<AbortController | null>(null);
   const hasLoadedOnceRef = useRef(false);
   const filterModalRef = useRef<HTMLElement>(null);
 
-  const handleStatusChange = useCallback((updated: Status) => {
-    const actual = updated.reblog ?? updated;
-    setPages((prev) =>
-      prev.map((page) =>
-        page.map((s) =>
-          s.id === updated.id
-            ? updated
-            : s.id === actual.id
-              ? actual
-              : s.reblog?.id === actual.id
-                ? { ...s, reblog: actual }
-                : s,
+  const enabledKey = useMemo(() => getTagKey(enabledTags), [enabledTags]);
+  const canLoadTimeline = tagsLoaded || (savedDefault !== null && savedDefault.length > 0);
+  const timelineEnabled = Boolean(client && canLoadTimeline && !tagsError && enabledTags.length > 0);
+
+  const topicsFeed = usePaginatedFeed<Status, string | undefined>({
+    scopeKey: `${sessionId ?? ''}|${enabledKey}|${prefs.onlyMedia ? 'media' : 'all'}`,
+    deps: [client],
+    enabled: timelineEnabled,
+    getItemKey: (s) => s.id,
+    fallbackError: 'Unable to load topics timeline',
+    loadMoreFallbackError: 'Unable to load older posts',
+    resetOnScopeChange: false,
+    getRefreshDelayMs: () => (filtersOpenRef.current && hasLoadedOnceRef.current ? 300 : 0),
+    onRefreshSuccess: () => {
+      hasLoadedOnceRef.current = true;
+    },
+    fetchPage: async ({ mode, cursor, signal }) => {
+      if (!client) throw new Error('Not connected');
+      const res = await client.getTopicsTimeline(enabledTags, {
+        max_id: mode === 'nextPage' ? cursor : undefined,
+        limit: TOPICS_PAGE_LIMIT,
+        only_media: prefs.onlyMedia ? true : undefined,
+        signal,
+      });
+      return {
+        items: res,
+        hasMore: res.length >= TOPICS_PAGE_LIMIT,
+        nextCursor: res.length > 0 ? res[res.length - 1].id : cursor,
+      };
+    },
+  });
+
+  const { setPages, refresh: refreshTopics, reset: resetTopics } = topicsFeed;
+  const pages = topicsFeed.pages;
+  const statuses = topicsFeed.items;
+  const loading = topicsFeed.loading || (!tagsLoaded && !tagsError && !canLoadTimeline);
+  const loadingMore = topicsFeed.loadingMore;
+  const timelineError = topicsFeed.error;
+
+  const handleStatusChange = useCallback(
+    (updated: Status) => {
+      const actual = updated.reblog ?? updated;
+      setPages((prev) =>
+        prev.map((page) =>
+          page.map((s) =>
+            s.id === updated.id
+              ? updated
+              : s.id === actual.id
+                ? actual
+                : s.reblog?.id === actual.id
+                  ? { ...s, reblog: actual }
+                  : s,
+          ),
         ),
-      ),
-    );
-  }, []);
+      );
+    },
+    [setPages],
+  );
 
-  const handleStatusDelete = useCallback((id: string) => {
-    setPages((prev) =>
-      prev
-        .map((page) => page.filter((s) => s.id !== id && s.reblog?.id !== id))
-        .filter((page) => page.length > 0),
-    );
-  }, []);
+  const handleStatusDelete = useCallback(
+    (id: string) => {
+      setPages((prev) =>
+        prev
+          .map((page) => page.filter((s) => s.id !== id && s.reblog?.id !== id))
+          .filter((page) => page.length > 0),
+      );
+    },
+    [setPages],
+  );
 
-  const handleAccountHidden = useCallback((accountId: string) => {
-    setPages((prev) =>
-      prev
-        .map((page) =>
-          page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
-        )
-        .filter((page) => page.length > 0),
-    );
-  }, []);
+  const handleAccountHidden = useCallback(
+    (accountId: string) => {
+      setPages((prev) =>
+        prev
+          .map((page) =>
+            page.filter((s) => s.account.id !== accountId && s.reblog?.account.id !== accountId),
+          )
+          .filter((page) => page.length > 0),
+      );
+    },
+    [setPages],
+  );
 
   useDialogFocusTrap(filtersOpen, filterModalRef);
 
@@ -137,8 +180,6 @@ export const TopicsView: React.FC = () => {
     const preloadedTags = storedDefault && storedDefault.length > 0 ? storedDefault : [];
     setTagsLoaded(false);
     setTagsError(null);
-    setTimelineError(null);
-    setLoading(true);
     setSavedDefault(storedDefault);
     setEnabledTags((prev) => (getTagKey(prev) === getTagKey(preloadedTags) ? prev : preloadedTags));
 
@@ -161,17 +202,12 @@ export const TopicsView: React.FC = () => {
         setTagsLoaded(true);
       } catch (err) {
         if (!cancelled) {
-          loadAbortRef.current?.abort();
-          loadAbortRef.current = null;
-          loadSeqRef.current += 1;
           setTagsError(
             extractErrorMessage(
               err,
               'We couldn’t reach your followed hashtags right now. Your drafts and other views are unaffected.',
             ),
           );
-          setLoading(false);
-          setLoadingMore(false);
         }
       }
     })();
@@ -181,79 +217,20 @@ export const TopicsView: React.FC = () => {
     };
   }, [client, sessionId, tagsRetryTick]);
 
-  const enabledKey = useMemo(() => getTagKey(enabledTags), [enabledTags]);
-  const canLoadTimeline = tagsLoaded || (savedDefault !== null && savedDefault.length > 0);
-
-  const loadStatuses = useCallback(
-    async (maxId?: string) => {
-      if (!client || !canLoadTimeline || tagsError) return;
-      if (enabledTags.length === 0) {
-        loadAbortRef.current?.abort();
-        loadAbortRef.current = null;
-        setPages([]);
-        setTimelineError(null);
-        setLoading(false);
-        setLoadingMore(false);
-        return;
-      }
-      loadAbortRef.current?.abort();
-      const controller = new AbortController();
-      loadAbortRef.current = controller;
-      const seq = ++loadSeqRef.current;
-      if (maxId) setLoadingMore(true);
-      else setLoading(true);
-      setTimelineError(null);
-      try {
-        const res = await client.getTopicsTimeline(enabledTags, {
-          max_id: maxId,
-          limit: 30,
-          only_media: prefs.onlyMedia ? true : undefined,
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || loadSeqRef.current !== seq) return;
-        hasLoadedOnceRef.current = true;
-        setPages((prev) => {
-          if (!maxId) return res.length > 0 ? [res] : [];
-          const seen = new Set(prev.flat().map((s) => s.id));
-          const fresh = res.filter((s) => !seen.has(s.id));
-          return fresh.length > 0 ? [...prev, fresh] : prev;
-        });
-      } catch (err) {
-        if (controller.signal.aborted || isAbortError(err) || loadSeqRef.current !== seq) return;
-        setTimelineError(extractErrorMessage(err, 'Unable to load topics timeline'));
-      } finally {
-        if (loadAbortRef.current === controller) {
-          loadAbortRef.current = null;
-        }
-        if (loadSeqRef.current === seq) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [client, canLoadTimeline, tagsError, enabledKey, prefs.onlyMedia],
-  );
-
   useEffect(() => {
-    if (!canLoadTimeline || tagsError) return;
-    const delay = filtersOpenRef.current && hasLoadedOnceRef.current ? 300 : 0;
-    if (delay === 0) {
-      void loadStatuses();
-      return () => {
-        loadAbortRef.current?.abort();
-        loadAbortRef.current = null;
-      };
+    if (canLoadTimeline && !tagsError && enabledTags.length === 0) {
+      resetTopics();
     }
-    const timer = window.setTimeout(() => {
-      void loadStatuses();
-    }, delay);
-    return () => {
-      window.clearTimeout(timer);
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = null;
-    };
-  }, [loadStatuses, timelineVersion, canLoadTimeline, tagsError]);
+  }, [canLoadTimeline, tagsError, enabledTags.length, resetTopics]);
+
+  const prevTimelineVersionRef = useRef(timelineVersion);
+  useEffect(() => {
+    if (prevTimelineVersionRef.current === timelineVersion) return;
+    prevTimelineVersionRef.current = timelineVersion;
+    if (timelineEnabled) {
+      void refreshTopics();
+    }
+  }, [timelineVersion, timelineEnabled, refreshTopics]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -427,7 +404,7 @@ export const TopicsView: React.FC = () => {
               if (tagsError) {
                 retryLoadTags();
               } else {
-                void loadStatuses();
+                void refreshTopics();
               }
             }}
             disabled={loading}
@@ -615,7 +592,7 @@ export const TopicsView: React.FC = () => {
         <ViewErrorState
           variant="banner"
           message={timelineError}
-          onRetry={() => void loadStatuses(statuses[statuses.length - 1]?.id)}
+          onRetry={() => void topicsFeed.retry()}
         />
       )}
 
@@ -697,7 +674,7 @@ export const TopicsView: React.FC = () => {
         <ViewErrorState
           title="Could not load topics timeline"
           message={timelineError}
-          onRetry={() => void loadStatuses()}
+          onRetry={() => void topicsFeed.retry()}
         />
       ) : entries.length === 0 ? (
         <div className="empty-state">
@@ -751,13 +728,13 @@ export const TopicsView: React.FC = () => {
         </section>
       )}
 
-      {!loading && statuses.length >= 15 && (
+      {!loading && topicsFeed.hasMore && (
         <div style={{ padding: 20, textAlign: 'center' }}>
           <button
             type="button"
             className="btn"
             disabled={loadingMore}
-            onClick={() => void loadStatuses(statuses[statuses.length - 1]?.id)}
+            onClick={() => void topicsFeed.loadMore()}
           >
             {loadingMore ? 'Loading older posts…' : 'Load older posts'}
           </button>

@@ -1604,7 +1604,7 @@ export class DemoMastodonClient implements IMastodonClient {
       .map((mid) => this.uploadedMedia.get(mid))
       .filter((m): m is MediaAttachment => Boolean(m));
     const item: ScheduledStatus = {
-      id: `sched-${Date.now()}`,
+      id: `sched-${Date.now()}-${this.scheduledStatuses.length + 1}-${Math.random().toString(36).slice(2, 6)}`,
       scheduled_at: params.scheduled_at,
       params: {
         text: params.status,
@@ -1623,8 +1623,24 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(item);
   }
 
-  async getScheduledStatuses(): Promise<PaginatedResult<ScheduledStatus>> {
-    return { items: structuredClone(this.scheduledStatuses), nextMaxId: null };
+  async getScheduledStatuses(
+    opts?: { max_id?: string; limit?: number } & RequestOptions,
+  ): Promise<PaginatedResult<ScheduledStatus>> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
+    const limit = opts?.limit ?? 20;
+    let startIdx = 0;
+    if (opts?.max_id) {
+      const idx = this.scheduledStatuses.findIndex((s) => s.id === opts.max_id);
+      startIdx = idx >= 0 ? idx + 1 : this.scheduledStatuses.length;
+    }
+    const slice = this.scheduledStatuses.slice(startIdx, startIdx + limit);
+    const hasMore = startIdx + limit < this.scheduledStatuses.length;
+    return {
+      items: structuredClone(slice),
+      nextMaxId: hasMore && slice.length > 0 ? slice[slice.length - 1].id : null,
+    };
   }
 
   async updateScheduledStatus(id: string, scheduledAt: string): Promise<ScheduledStatus> {
@@ -1839,14 +1855,26 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async getAccountStatuses(
     id: string,
-    opts?: { exclude_replies?: boolean; only_media?: boolean; pinned?: boolean },
+    opts?: {
+      exclude_replies?: boolean;
+      only_media?: boolean;
+      pinned?: boolean;
+      max_id?: string;
+    } & RequestOptions,
   ): Promise<Status[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     let items = Array.from(this.data.allById.values()).filter(
       (s) => !s.reblog && s.account.id === id,
     );
     if (opts?.exclude_replies) items = items.filter((s) => !s.in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => s.media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    if (opts?.max_id) {
+      const idx = items.findIndex((s) => s.id === opts.max_id);
+      items = idx >= 0 ? items.slice(idx + 1) : [];
+    }
+    return items.slice(0, 25).map((s) => structuredClone(s));
   }
 
   async getRelationships(ids: string[]): Promise<Relationship[]> {
