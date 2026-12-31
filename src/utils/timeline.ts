@@ -513,6 +513,10 @@ function transformPageWithCache(
   for (const entry of pageEntries) {
     if (entry.type === 'boosts-carousel') {
       hasCarousel = true;
+      for (const item of entry.items) {
+        statusIds.add(item.id);
+        actualStatusIds.add((item.reblog ?? item).id);
+      }
     } else {
       statusIds.add(entry.status.id);
       actualStatusIds.add((entry.status.reblog ?? entry.status).id);

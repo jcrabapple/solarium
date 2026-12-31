@@ -64,6 +64,21 @@ export interface Account {
   emojis: CustomEmoji[];
   roles?: Array<{ id: string; name: string; color: string }>;
   fields: AccountField[];
+  moved?: Account | null;
+  suspended?: boolean;
+}
+
+export interface FamiliarFollowers {
+  id: string;
+  accounts: Account[];
+}
+
+export interface FeaturedTag {
+  id: string;
+  name: string;
+  url: string;
+  statuses_count: string | number;
+  last_status_at: string | null;
 }
 
 export interface CredentialAccount extends Account {

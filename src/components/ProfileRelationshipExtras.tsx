@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Award,
   Bell,
   BellRing,
   Check,
@@ -273,6 +274,24 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
     }
   };
 
+  const handleToggleEndorse = async () => {
+    if (busy || typeof client.endorseAccount !== 'function') return;
+    setBusy('endorse');
+    try {
+      const next = await client.endorseAccount(account.id, !rel.endorsed);
+      onRelChange(next);
+      announce(
+        next.endorsed
+          ? `Endorsed @${account.acct} on your profile`
+          : `Removed endorsement for @${account.acct}`,
+      );
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Could not update endorsement');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleOpenLists = async () => {
     const nextOpen = !listsOpen;
     setListsOpen(nextOpen);
@@ -369,6 +388,32 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
           style={!rel.showing_reblogs ? { opacity: 0.7 } : undefined}
         />
         {showLabels && <span>{rel.showing_reblogs ? 'Boosts' : 'No boosts'}</span>}
+      </button>
+
+      <button
+        type="button"
+        className={btnClass}
+        disabled={busy === 'endorse'}
+        aria-pressed={rel.endorsed}
+        style={
+          rel.endorsed
+            ? { color: 'var(--accent-text)', borderColor: 'var(--accent)', background: 'var(--accent-soft)' }
+            : undefined
+        }
+        title={
+          rel.endorsed
+            ? `Remove endorsement for @${account.acct}`
+            : `Endorse @${account.acct} on your profile`
+        }
+        aria-label={
+          rel.endorsed
+            ? `Remove endorsement for @${account.username}`
+            : `Endorse @${account.username}`
+        }
+        onClick={() => void handleToggleEndorse()}
+      >
+        <Award size={iconSize} aria-hidden="true" />
+        {showLabels && <span>{rel.endorsed ? 'Endorsed' : 'Endorse'}</span>}
       </button>
 
       <div className={`list-picker-wrap ${showLabels ? 'align-left' : ''}`} ref={wrapRef}>
