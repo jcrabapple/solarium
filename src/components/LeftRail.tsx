@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Clock,
   Compass,
   FolderHeart,
   Globe,
@@ -116,7 +117,12 @@ export const LeftRail: React.FC = () => {
     route.view === 'topics' || route.view === 'bookmarks' || route.view === 'favourites';
 
   const navItems = [
-    ...(authed ? [{ id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const }] : []),
+    ...(authed
+      ? [
+          { id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const },
+          { id: 'catchup', label: 'Catch-up', icon: Clock, route: { view: 'catchup' } as const },
+        ]
+      : []),
     ...(authed
       ? [
           {

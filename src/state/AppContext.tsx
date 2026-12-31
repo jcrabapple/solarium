@@ -33,6 +33,7 @@ import {
   type DraftMediaItem,
   type DraftRecord,
 } from '../utils/drafts';
+import { deleteCatchupSnapshotsForSession } from '../utils/catchupStorage';
 import {
   buildHashtagDirectory,
   type HashtagCandidate,
@@ -103,6 +104,7 @@ export type SearchTab = 'all' | 'posts' | 'accounts' | 'hashtags';
 
 export type RouteState =
   | { view: 'home' }
+  | { view: 'catchup' }
   | { view: 'notifications' }
   | { view: 'messages' }
   | { view: 'local' }
@@ -129,6 +131,7 @@ export type RouteState =
 const SERVER_ID_SCOPED_VIEWS = new Set<RouteState['view']>(['list', 'profile', 'thread']);
 const AUTH_ONLY_VIEWS = new Set<RouteState['view']>([
   'home',
+  'catchup',
   'notifications',
   'messages',
   'bookmarks',
@@ -1868,6 +1871,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
       void deleteDraftsForSession(sessionId);
+      void deleteCatchupSnapshotsForSession(sessionId);
       mentionDirectoryCacheRef.current.delete(sessionId);
       mentionDirectoryInFlightRef.current.delete(sessionId);
       if (prefetchedConversationsRef.current?.sessionKey === sessionId) {
