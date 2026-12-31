@@ -19,6 +19,8 @@ export interface TabBarProps<T extends string = string> {
 
 const EDGE_EPSILON = 2;
 
+type PendingScrollButtonFocus = 'left' | 'right' | 'active-tab' | null;
+
 function prefersReducedMotion(): boolean {
   if (typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true') {
     return true;
@@ -39,6 +41,9 @@ export function TabBar<T extends string>({
 }: TabBarProps<T>) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const leftBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rightBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusRef = useRef<PendingScrollButtonFocus>(null);
   const hasMountedRef = useRef(false);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -49,6 +54,14 @@ export function TabBar<T extends string>({
     const maxScroll = el.scrollWidth - el.clientWidth;
     const nextLeft = el.scrollLeft > EDGE_EPSILON;
     const nextRight = maxScroll - el.scrollLeft > EDGE_EPSILON;
+
+    const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+    if (activeElement && activeElement === rightBtnRef.current && !nextRight) {
+      pendingFocusRef.current = nextLeft ? 'left' : 'active-tab';
+    } else if (activeElement && activeElement === leftBtnRef.current && !nextLeft) {
+      pendingFocusRef.current = nextRight ? 'right' : 'active-tab';
+    }
+
     setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
     setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
@@ -63,6 +76,33 @@ export function TabBar<T extends string>({
   useLayoutEffect(() => {
     updateOverflow();
   }, [updateOverflow, items, activeId]);
+
+  useLayoutEffect(() => {
+    const pendingFocus = pendingFocusRef.current;
+    if (!pendingFocus) return;
+
+    if (pendingFocus === 'left') {
+      if (!canScrollLeft) return;
+      pendingFocusRef.current = null;
+      if (leftBtnRef.current) {
+        leftBtnRef.current.focus();
+        return;
+      }
+    } else if (pendingFocus === 'right') {
+      if (!canScrollRight) return;
+      pendingFocusRef.current = null;
+      if (rightBtnRef.current) {
+        rightBtnRef.current.focus();
+        return;
+      }
+    } else {
+      pendingFocusRef.current = null;
+    }
+
+    const fallbackTab =
+      tabRefs.current[activeId] ?? (items.length > 0 ? tabRefs.current[items[0].id] : null);
+    fallbackTab?.focus();
+  }, [canScrollLeft, canScrollRight, activeId, items]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -155,6 +195,7 @@ export function TabBar<T extends string>({
         <>
           <div className="tabs-bar-fade tabs-bar-fade-left" aria-hidden="true" />
           <button
+            ref={leftBtnRef}
             type="button"
             className="tabs-bar-scroll-btn tabs-bar-scroll-btn-left"
             aria-label="Scroll tabs left"
@@ -200,6 +241,7 @@ export function TabBar<T extends string>({
         <>
           <div className="tabs-bar-fade tabs-bar-fade-right" aria-hidden="true" />
           <button
+            ref={rightBtnRef}
             type="button"
             className="tabs-bar-scroll-btn tabs-bar-scroll-btn-right"
             aria-label="Scroll tabs right"
