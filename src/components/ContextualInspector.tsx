@@ -17,12 +17,19 @@ import type {
   Status,
   StatusEdit,
 } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays, type ReactionsTab } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppInspector,
+  useAppNavigation,
+  useAppSession,
+  type ReactionsTab,
+} from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { formatFullDate } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { Avatar } from './Avatar';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { ProfileTrustHeader } from './ProfileTrustHeader';
 import { TabBar } from './TabBar';
@@ -48,7 +55,8 @@ const EMPTY_REACTION_TAB: ReactionTabState = {
 };
 
 export const ContextualInspector: React.FC = () => {
-  const { client, capabilities, currentAccount, timelineVersion } = useAppCore();
+  const { client, capabilities, currentAccount } = useAppSession();
+  const { timelineVersion } = useAppNavigation();
   const {
     backInspector,
     closeInspector,
@@ -60,7 +68,7 @@ export const ContextualInspector: React.FC = () => {
     announce,
     confirm,
   } = useAppActions();
-  const { inspector, inspectorHistory } = useAppOverlays();
+  const { inspector, inspectorHistory } = useAppInspector();
 
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
@@ -668,7 +676,7 @@ export const ContextualInspector: React.FC = () => {
                               className="reaction-account-trigger"
                               onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                             >
-                              <img
+                              <Avatar
                                 src={acc.avatar_static || acc.avatar || undefined}
                                 alt=""
                                 className="avatar avatar-sm"
@@ -884,7 +892,7 @@ export const ContextualInspector: React.FC = () => {
                         textAlign: 'left',
                       }}
                     >
-                      <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
+                      <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
                           <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '../api/client';
 import type { Account, Tag } from '../api/types';
-import { useAppActions, useAppCore, type MentionCandidate } from '../state/AppContext';
+import { useAppActions, useAppDirectory, useAppSession, type MentionCandidate } from '../state/AppContext';
 import {
   findActiveEmoji,
   getCachedStandardEmojis,
@@ -111,7 +111,8 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   ariaLabel,
   ariaDescribedBy,
 }) => {
-  const { client, mentionDirectory, customEmojis = [], tagDirectory = [] } = useAppCore();
+  const { client } = useAppSession();
+  const { mentionDirectory, customEmojis = [], tagDirectory = [] } = useAppDirectory();
   const actions = useAppActions();
   const ensureCustomEmojis = actions?.ensureCustomEmojis;
   const ensureMentionDirectory = actions?.ensureMentionDirectory;

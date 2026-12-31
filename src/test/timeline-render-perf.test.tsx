@@ -21,6 +21,193 @@ let statusCardRenderCount = 0;
 let renderedStatusIds: string[] = [];
 let boostsCarouselRenderCount = 0;
 let renderedCarouselKeys: string[] = [];
+const shellRenderCounts = {
+  leftRail: 0,
+  rightRail: 0,
+  timelineView: 0,
+  compactComposer: 0,
+  activeFilterBar: 0,
+};
+let mountedAppActions: ReturnType<typeof useAppActions> | null = null;
+
+function resetShellRenderCounts() {
+  shellRenderCounts.leftRail = 0;
+  shellRenderCounts.rightRail = 0;
+  shellRenderCounts.timelineView = 0;
+  shellRenderCounts.compactComposer = 0;
+  shellRenderCounts.activeFilterBar = 0;
+}
+
+vi.mock('../components/LeftRail', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/LeftRail')>();
+  const Original = actual.LeftRail as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC;
+    compare?: ((prev: Record<string, never>, next: Record<string, never>) => boolean) | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC = (props) => {
+      mountedAppActions = useAppActions();
+      shellRenderCounts.leftRail += 1;
+      return Inner(props);
+    };
+    return { ...actual, LeftRail: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.LeftRail as unknown as React.FC;
+  const TrackedFn: React.FC = (props) => {
+    mountedAppActions = useAppActions();
+    shellRenderCounts.leftRail += 1;
+    return OriginalFn(props);
+  };
+  return { ...actual, LeftRail: TrackedFn };
+});
+
+vi.mock('../components/RightRail', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/RightRail')>();
+  const Original = actual.RightRail as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC;
+    compare?: ((prev: Record<string, never>, next: Record<string, never>) => boolean) | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC = (props) => {
+      shellRenderCounts.rightRail += 1;
+      return Inner(props);
+    };
+    return { ...actual, RightRail: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.RightRail as unknown as React.FC;
+  const TrackedFn: React.FC = (props) => {
+    shellRenderCounts.rightRail += 1;
+    return OriginalFn(props);
+  };
+  return { ...actual, RightRail: TrackedFn };
+});
+
+vi.mock('../components/TimelineView', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/TimelineView')>();
+  const Original = actual.TimelineView as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC<React.ComponentProps<typeof actual.TimelineView>>;
+    compare?:
+      | ((
+          prev: React.ComponentProps<typeof actual.TimelineView>,
+          next: React.ComponentProps<typeof actual.TimelineView>,
+        ) => boolean)
+      | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC<React.ComponentProps<typeof actual.TimelineView>> = (props) => {
+      shellRenderCounts.timelineView += 1;
+      return Inner(props);
+    };
+    return { ...actual, TimelineView: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.TimelineView as unknown as React.FC<
+    React.ComponentProps<typeof actual.TimelineView>
+  >;
+  const TrackedFn: React.FC<React.ComponentProps<typeof actual.TimelineView>> = (props) => {
+    shellRenderCounts.timelineView += 1;
+    return OriginalFn(props);
+  };
+  return { ...actual, TimelineView: TrackedFn };
+});
+
+vi.mock('../components/CompactComposer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/CompactComposer')>();
+  type Props = React.ComponentPropsWithoutRef<typeof actual.CompactComposer>;
+  type Handle = React.ElementRef<typeof actual.CompactComposer>;
+  const Original = actual.CompactComposer as unknown as {
+    $$typeof?: symbol;
+    type?: {
+      $$typeof?: symbol;
+      render?: (props: Props, ref: React.ForwardedRef<Handle>) => React.ReactNode;
+    };
+    compare?: ((prev: Readonly<Props>, next: Readonly<Props>) => boolean) | null;
+  };
+
+  if (
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    Original.type &&
+    Original.type.$$typeof === Symbol.for('react.forward_ref') &&
+    typeof Original.type.render === 'function'
+  ) {
+    const renderFn = Original.type.render;
+    const TrackedForwardRef = React.forwardRef<Handle, Props>((props, ref) => {
+      shellRenderCounts.compactComposer += 1;
+      return renderFn(props, ref);
+    });
+    return {
+      ...actual,
+      CompactComposer: React.memo(TrackedForwardRef, Original.compare ?? undefined),
+    };
+  }
+
+  return actual;
+});
+
+vi.mock('../components/ActiveFilterBar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/ActiveFilterBar')>();
+  const Original = actual.ActiveFilterBar as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC<React.ComponentProps<typeof actual.ActiveFilterBar>>;
+    compare?:
+      | ((
+          prev: React.ComponentProps<typeof actual.ActiveFilterBar>,
+          next: React.ComponentProps<typeof actual.ActiveFilterBar>,
+        ) => boolean)
+      | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC<React.ComponentProps<typeof actual.ActiveFilterBar>> = (props) => {
+      shellRenderCounts.activeFilterBar += 1;
+      return Inner(props);
+    };
+    return { ...actual, ActiveFilterBar: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.ActiveFilterBar as unknown as React.FC<
+    React.ComponentProps<typeof actual.ActiveFilterBar>
+  >;
+  const TrackedFn: React.FC<React.ComponentProps<typeof actual.ActiveFilterBar>> = (props) => {
+    shellRenderCounts.activeFilterBar += 1;
+    return OriginalFn(props);
+  };
+  return { ...actual, ActiveFilterBar: TrackedFn };
+});
 
 vi.mock('../components/BoostsCarousel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/BoostsCarousel')>();
@@ -1750,5 +1937,146 @@ describe('Incremental page caching, memoized rows, and bounded DOM windowing ben
     expect(container.textContent).toContain('Second notification preview');
     expect(container.textContent).not.toContain('Original preview text');
   }, 30000);
+});
+
+describe('Mounted App shell render isolation (narrow hooks and split overlay context)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    resetShellRenderCounts();
+    mountedAppActions = null;
+    document.title = 'Solarium';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function mountDemoApp() {
+    localStorage.setItem(
+      'solarium:sessions:v1',
+      JSON.stringify([
+        {
+          id: 'demo-session',
+          mode: 'demo',
+          instance: 'solarium.demo',
+          accessToken: 'demo-token',
+          account: null,
+        },
+      ]),
+    );
+    localStorage.setItem('solarium:active-session:v1', 'demo-session');
+
+    const result = render(<App />);
+
+    await waitFor(
+      () => {
+        expect(mountedAppActions).not.toBeNull();
+        expect(result.container.querySelector('.status-card')).not.toBeNull();
+        expect(result.container.querySelector('#quick-compose-input')).not.toBeNull();
+      },
+      { timeout: 10000 },
+    );
+
+    // Allow initial hydration effects to settle before capturing baseline counts.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    return result;
+  }
+
+  it('causes zero extra renders of RightRail, TimelineView, CompactComposer, and ActiveFilterBar on ensureMentionDirectory, ensureCustomEmojis, and refreshLists', async () => {
+    await mountDemoApp();
+    expect(mountedAppActions).not.toBeNull();
+
+    // 1. ensureMentionDirectory()
+    resetShellRenderCounts();
+    await act(async () => {
+      await mountedAppActions!.ensureMentionDirectory();
+    });
+    expect(shellRenderCounts.leftRail).toBe(0);
+    expect(shellRenderCounts.rightRail).toBe(0);
+    expect(shellRenderCounts.timelineView).toBe(0);
+    expect(shellRenderCounts.compactComposer).toBe(0);
+    expect(shellRenderCounts.activeFilterBar).toBe(0);
+
+    // 2. ensureCustomEmojis()
+    resetShellRenderCounts();
+    await act(async () => {
+      await mountedAppActions!.ensureCustomEmojis();
+    });
+    expect(shellRenderCounts.leftRail).toBe(0);
+    expect(shellRenderCounts.rightRail).toBe(0);
+    expect(shellRenderCounts.timelineView).toBe(0);
+    expect(shellRenderCounts.compactComposer).toBe(0);
+    expect(shellRenderCounts.activeFilterBar).toBe(0);
+
+    // 3. refreshLists()
+    resetShellRenderCounts();
+    await act(async () => {
+      await mountedAppActions!.refreshLists();
+    });
+    expect(shellRenderCounts.leftRail).toBe(0);
+    expect(shellRenderCounts.rightRail).toBe(0);
+    expect(shellRenderCounts.timelineView).toBe(0);
+    expect(shellRenderCounts.compactComposer).toBe(0);
+    expect(shellRenderCounts.activeFilterBar).toBe(0);
+  }, 20000);
+
+  it('causes zero extra renders of LeftRail, RightRail, TimelineView, CompactComposer, and ActiveFilterBar on setShortcutsOpen(true)', async () => {
+    await mountDemoApp();
+    expect(mountedAppActions).not.toBeNull();
+
+    resetShellRenderCounts();
+    await act(async () => {
+      mountedAppActions!.setShortcutsOpen(true);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /Keyboard shortcuts/i })).toBeInTheDocument();
+    });
+
+    expect(shellRenderCounts.leftRail).toBe(0);
+    expect(shellRenderCounts.rightRail).toBe(0);
+    expect(shellRenderCounts.timelineView).toBe(0);
+    expect(shellRenderCounts.compactComposer).toBe(0);
+    expect(shellRenderCounts.activeFilterBar).toBe(0);
+  }, 20000);
+
+  it('causes zero extra renders of CompactComposer on updatePrefs and bumpTimeline, and updates document.title accurately for list routes', async () => {
+    await mountDemoApp();
+    expect(mountedAppActions).not.toBeNull();
+
+    // 1. updatePrefs()
+    resetShellRenderCounts();
+    await act(async () => {
+      mountedAppActions!.updatePrefs({ hideBoosts: true });
+    });
+    expect(shellRenderCounts.compactComposer).toBe(0);
+
+    // 2. bumpTimeline()
+    resetShellRenderCounts();
+    await act(async () => {
+      mountedAppActions!.bumpTimeline();
+    });
+    expect(shellRenderCounts.rightRail).toBe(0);
+    expect(shellRenderCounts.compactComposer).toBe(0);
+
+    // 3. document.title updates accurately for list routes (via DocumentTitleSync)
+    await act(async () => {
+      await mountedAppActions!.refreshLists();
+    });
+    const demoClient = new DemoMastodonClient();
+    const demoLists = await demoClient.getLists();
+    expect(demoLists.length).toBeGreaterThan(0);
+    const firstList = demoLists[0];
+
+    await act(async () => {
+      mountedAppActions!.navigate({ view: 'list', listId: firstList.id });
+    });
+    await waitFor(() => {
+      expect(document.title).toContain(firstList.title);
+    });
+  }, 20000);
 });
 

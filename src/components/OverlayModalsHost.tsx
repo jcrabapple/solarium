@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { useAppActions, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals } from '../state/AppContext';
 import { ErrorBoundary } from './ErrorBoundary';
 import { CardSkeleton } from './Skeleton';
 
@@ -77,7 +77,7 @@ export const OverlayModalsHost: React.FC = () => {
     shortcutsOpen,
     authModalOpen,
     guestInteraction,
-  } = useAppOverlays();
+  } = useAppModals();
   const {
     closeComposer,
     setEditProfileOpen,

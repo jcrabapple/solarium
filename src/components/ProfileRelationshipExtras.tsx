@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppDirectory, useAppSession } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
 import { ViewErrorState } from './ViewErrorState';
@@ -188,7 +188,8 @@ export const ProfileFollowingActions: React.FC<ProfileFollowingActionsProps> = (
   compact = false,
   showLabels = false,
 }) => {
-  const { client, lists } = useAppCore();
+  const { client } = useAppSession();
+  const { lists } = useAppDirectory();
   const { navigate, closeInspector, bumpTimeline, announce } = useAppActions();
   const [busy, setBusy] = useState<string | null>(null);
   const [listsOpen, setListsOpen] = useState(false);
@@ -520,7 +521,7 @@ export const ProfilePrivateNote: React.FC<ProfilePrivateNoteProps> = ({
   rel,
   onRelChange,
 }) => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { announce } = useAppActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rel.note ?? '');

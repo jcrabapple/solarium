@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Link2, X } from 'lucide-react';
 import {
   useAppActions,
-  useAppCore,
-  useAppOverlays,
+  useAppModals,
+  useAppSession,
   type GuestInteractionAction,
 } from '../state/AppContext';
 import { htmlToPlainText, safeExternalUrl } from '../utils/html';
+import { formatContentWarning } from '../utils/labels';
 import { buildRemoteInteractionUrl } from '../utils/remoteInteraction';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -35,9 +36,9 @@ function getActionHeading(action: GuestInteractionAction, authorName: string | n
 }
 
 export const GuestInteractionModal: React.FC = () => {
-  const { activeSession, authError } = useAppCore();
+  const { activeSession, authError } = useAppSession();
   const { closeGuestInteraction, startOAuthFlow, announce, clearAuthError } = useAppActions();
-  const { guestInteraction, confirmDialog } = useAppOverlays();
+  const { guestInteraction, confirmDialog } = useAppModals();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const serverInputRef = useRef<HTMLInputElement>(null);
@@ -101,8 +102,8 @@ export const GuestInteractionModal: React.FC = () => {
   const canonicalPostUrl = safeExternalUrl(postUrl);
   const hasCanonicalPostUrl = Boolean(canonicalPostUrl);
   const previewText = status
-    ? status.spoiler_text
-      ? `CW: ${status.spoiler_text}`
+    ? status.spoiler_text.trim()
+      ? formatContentWarning(status.spoiler_text)
       : htmlToPlainText(status.content) ||
         (status.media_attachments.length > 0 ? '[Media attachment]' : '')
     : '';

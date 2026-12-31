@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
-import { useAppOverlays } from '../state/AppContext';
+import { useAppModals } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 export interface ModalShellProps {
@@ -41,8 +41,8 @@ const ModalShellContent: React.FC<Omit<ModalShellProps, 'open'>> = ({
   cardId,
   children,
 }) => {
-  const overlays = useAppOverlays();
-  const hasConfirmDialog = Boolean(overlays?.confirmDialog);
+  const modals = useAppModals();
+  const hasConfirmDialog = Boolean(modals?.confirmDialog);
   const cardRef = useRef<HTMLDivElement>(null);
   const generatedTitleId = useId();
   const resolvedTitleId = titleId ?? generatedTitleId;

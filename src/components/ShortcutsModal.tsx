@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { ModalShell } from './ModalShell';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
@@ -10,15 +10,15 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
   { key: 'r', desc: 'Reply to the focused post' },
   { key: 'b', desc: 'Boost / unboost the focused post' },
   { key: 'f', desc: 'Favorite / unfavorite the focused post' },
-  { key: 'q', desc: 'Quote the focused post (Mastodon 4.5+/5.0)' },
+  { key: 'q', desc: 'Quote the focused post' },
   { key: 'Esc', desc: 'Close modal, lightbox, or right-rail inspector' },
   { key: '?', desc: 'Toggle this keyboard shortcuts sheet' },
 ];
 
 export const ShortcutsModal: React.FC = () => {
-  const { prefs } = useAppCore();
+  const { prefs } = useAppPrefs();
   const { setShortcutsOpen, updatePrefs } = useAppActions();
-  const { shortcutsOpen } = useAppOverlays();
+  const { shortcutsOpen } = useAppModals();
 
   if (!shortcutsOpen) return null;
 

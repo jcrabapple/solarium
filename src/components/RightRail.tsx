@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -24,7 +24,14 @@ import {
 } from '../api/client';
 import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { THEME_OPTIONS, getThemeOption } from '../constants/themes';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppDraftCount,
+  useAppDrawers,
+  useAppInspector,
+  useAppPrefs,
+  useAppSession,
+} from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
 import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
@@ -88,7 +95,7 @@ const InspectorLoadingFallback: React.FC = () => (
 );
 
 const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
-  const { draftCount } = useAppOverlays();
+  const { draftCount } = useAppDraftCount();
 
   return (
     <button
@@ -109,8 +116,9 @@ const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
   );
 };
 
-export const RightRail: React.FC = () => {
-  const { activeSession, client, currentAccount, serverPreferences, prefs } = useAppCore();
+export const RightRail: React.FC = React.memo(() => {
+  const { activeSession, client, currentAccount, serverPreferences } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     updatePrefs,
     openInspector,
@@ -124,7 +132,13 @@ export const RightRail: React.FC = () => {
     setDraftsModalOpen,
     setScheduledModalOpen,
   } = useAppActions();
-  const { inspector, mobileSearchOpen } = useAppOverlays();
+  const { inspector } = useAppInspector();
+  const { mobileSearchOpen } = useAppDrawers();
+
+  const handleQuickPublished = useCallback(() => {
+    bumpTimeline();
+    announce('Post published');
+  }, [bumpTimeline, announce]);
 
   const activeSessionId = activeSession?.id ?? null;
   const railRef = useRef<HTMLElement>(null);
@@ -320,6 +334,13 @@ export const RightRail: React.FC = () => {
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
+  const isMobileSearchDrawer = mobileSearchOpen && !inspector && isCompactViewport;
+
+  useEffect(() => {
+    if (isMobileSearchDrawer) {
+      setTrendingOpen(true);
+    }
+  }, [isMobileSearchDrawer]);
 
   // Track mobile/tablet visualViewport so the right-rail drawer stays cleanly above the on-screen keyboard
   useEffect(() => {
@@ -426,7 +447,7 @@ export const RightRail: React.FC = () => {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {mobileSearchOpen && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
+              <div className="mobile-search-drawer-header">
                 <strong style={{ fontSize: '0.96rem' }}>Search &amp; Discover</strong>
                 <button
                   type="button"
@@ -466,7 +487,11 @@ export const RightRail: React.FC = () => {
                 id="solarium-search"
                 type="search"
                 className="input"
-                placeholder="Search people, #tags, posts (/)"
+                placeholder={
+                  isMobileSearchDrawer
+                    ? 'Search people, #tags, posts'
+                    : 'Search people, #tags, posts (/)'
+                }
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -623,7 +648,7 @@ export const RightRail: React.FC = () => {
           </div>
 
           {/* Right-Rail Quick Composer */}
-          {client?.isAuthenticated && (
+          {client?.isAuthenticated && !isCompactViewport && (
             <section className="rail-section" style={{ marginTop: 0 }} aria-label="Quick post composer">
               <div className="rail-section-title">
                 <span>Quick Compose</span>
@@ -686,29 +711,24 @@ export const RightRail: React.FC = () => {
                   </button>
                 </div>
               </div>
-              {(!isCompactViewport || mobileSearchOpen) && (
-                <Suspense fallback={<QuickComposerLoadingFallback />}>
-                  <CompactComposer
-                    ref={quickComposerRef}
-                    inputId="quick-compose-input"
-                    ariaLabel="Write a quick post"
-                    placeholder="Share something thoughtful… (@ to mention, # for tags, : for emoji)"
-                    submitLabel="Publish"
-                    submittingLabel="Posting…"
-                    surface="quick"
-                    draftId={QUICK_COMPOSE_DRAFT_ID}
-                    origin="right-rail"
-                    defaultVisibility={defaultVisibility}
-                    minHeight={74}
-                    clearTextOnContextChange
-                    compactVisibilityIcon={false}
-                    onPublished={() => {
-                      bumpTimeline();
-                      announce('Post published');
-                    }}
-                  />
-                </Suspense>
-              )}
+              <Suspense fallback={<QuickComposerLoadingFallback />}>
+                <CompactComposer
+                  ref={quickComposerRef}
+                  inputId="quick-compose-input"
+                  ariaLabel="Write a quick post"
+                  placeholder="Share something thoughtful… (@ to mention, # for tags, : for emoji)"
+                  submitLabel="Publish"
+                  submittingLabel="Posting…"
+                  surface="quick"
+                  draftId={QUICK_COMPOSE_DRAFT_ID}
+                  origin="right-rail"
+                  defaultVisibility={defaultVisibility}
+                  minHeight={74}
+                  clearTextOnContextChange
+                  compactVisibilityIcon={false}
+                  onPublished={handleQuickPublished}
+                />
+              </Suspense>
             </section>
           )}
 
@@ -926,18 +946,21 @@ export const RightRail: React.FC = () => {
                 )}
               </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShortcutsOpen(true)}
-            >
-              <Keyboard size={14} aria-hidden="true" />
-              Shortcuts (?)
-            </button>
+            {!isMobileSearchDrawer && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShortcutsOpen(true)}
+              >
+                <Keyboard size={14} aria-hidden="true" />
+                Shortcuts (?)
+              </button>
+            )}
           </div>
           </div>
         )}
       </aside>
     </>
   );
-};
+});
+RightRail.displayName = 'RightRail';

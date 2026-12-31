@@ -26,6 +26,10 @@ vi.mock('../state/AppContext', async (importOriginal) => {
     useAppNavigation: () => useResolved(actual.useAppNavigation),
     useAppActions: () => useResolved(actual.useAppActions),
     useAppOverlays: () => useResolved(actual.useAppOverlays),
+    useAppInspector: () => useResolved(actual.useAppInspector),
+    useAppDrawers: () => useResolved(actual.useAppDrawers),
+    useAppDraftCount: () => useResolved(actual.useAppDraftCount),
+    useAppModals: () => useResolved(actual.useAppModals),
   };
 });
 
