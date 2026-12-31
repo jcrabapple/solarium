@@ -1257,7 +1257,7 @@ button {
 
 .form-grid-tag-lang {
   display: grid;
-  grid-template-columns: 1fr 120px;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 190px);
   gap: 10px;
 }
 .form-grid-tag-lang > * {

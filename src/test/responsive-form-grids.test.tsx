@@ -52,7 +52,7 @@ describe('Responsive form layout utility classes', () => {
   it('defines desktop and @media (max-width: 600px) rules in app.css without altering .profile-field-row', () => {
     expect(appCss).toMatch(/\.form-grid-2col\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr;/);
     expect(appCss).toMatch(/\.form-grid-field-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1\.4fr auto;/);
-    expect(appCss).toMatch(/\.form-grid-tag-lang\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 120px;/);
+    expect(appCss).toMatch(/\.form-grid-tag-lang\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(150px, 190px\);/);
     expect(appCss).toMatch(/\.inline-action-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
     expect(appCss).toMatch(/\.inline-action-row\s*>\s*\.input\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0;/);
     expect(appCss).toMatch(/\.inline-action-row\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);

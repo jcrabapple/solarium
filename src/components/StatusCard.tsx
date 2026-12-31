@@ -1178,7 +1178,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                     !quoteAllowed
                       ? 'Author disabled quotes on this post'
                       : canInteract
-                        ? 'Quote this post (Mastodon 4.5+/5.0)'
+                        ? 'Quote this post'
                         : 'Sign in or interact to quote this post'
                   }
                   icon={<Quote size={18} aria-hidden="true" />}

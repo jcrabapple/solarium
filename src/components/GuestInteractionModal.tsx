@@ -7,6 +7,7 @@ import {
   type GuestInteractionAction,
 } from '../state/AppContext';
 import { htmlToPlainText, safeExternalUrl } from '../utils/html';
+import { formatContentWarning } from '../utils/labels';
 import { buildRemoteInteractionUrl } from '../utils/remoteInteraction';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -101,8 +102,8 @@ export const GuestInteractionModal: React.FC = () => {
   const canonicalPostUrl = safeExternalUrl(postUrl);
   const hasCanonicalPostUrl = Boolean(canonicalPostUrl);
   const previewText = status
-    ? status.spoiler_text
-      ? `CW: ${status.spoiler_text}`
+    ? status.spoiler_text.trim()
+      ? formatContentWarning(status.spoiler_text)
       : htmlToPlainText(status.content) ||
         (status.media_attachments.length > 0 ? '[Media attachment]' : '')
     : '';
