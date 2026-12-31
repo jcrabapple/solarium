@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getFocusableElements } from '../utils/useDialogFocusTrap';
 
 type IntersectionCallback = (isIntersecting: boolean) => void;
 
@@ -89,13 +90,33 @@ export const WindowedChunk: React.FC<WindowedChunkProps> = React.memo(
   }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const measuredHeightRef = useRef<number | null>(null);
+    const pendingFocusTransferRef = useRef(false);
     const [isInWindow, setIsInWindow] = useState(true);
     const [isManuallyExpanded, setIsManuallyExpanded] = useState(false);
+    const [hasFocusWithin, setHasFocusWithin] = useState(false);
     const [placeholderHeight, setPlaceholderHeight] = useState<number>(
       () => Math.max(1, itemCount) * estimatedItemHeight,
     );
 
-    const isMounted = isInWindow || forceMounted || isManuallyExpanded;
+    const isMounted = isInWindow || forceMounted || isManuallyExpanded || hasFocusWithin;
+    const isMountedRef = useRef(isMounted);
+    isMountedRef.current = isMounted;
+
+    const measurePlaceholderHeight = useCallback(
+      (el: HTMLDivElement) => {
+        const rectHeight = el.getBoundingClientRect?.().height ?? 0;
+        const height = rectHeight > 0 ? Math.round(rectHeight) : el.offsetHeight;
+        if (height > 0) {
+          measuredHeightRef.current = height;
+          setPlaceholderHeight(height);
+        } else if (measuredHeightRef.current !== null) {
+          setPlaceholderHeight(measuredHeightRef.current);
+        } else {
+          setPlaceholderHeight(Math.max(1, itemCount) * estimatedItemHeight);
+        }
+      },
+      [itemCount, estimatedItemHeight],
+    );
 
     useEffect(() => {
       const el = containerRef.current;
@@ -105,27 +126,73 @@ export const WindowedChunk: React.FC<WindowedChunkProps> = React.memo(
 
       return observeElement(el, rootMargin, (intersecting) => {
         if (!intersecting) {
-          const rectHeight = el.getBoundingClientRect?.().height ?? 0;
-          const height = rectHeight > 0 ? Math.round(rectHeight) : el.offsetHeight;
-          if (height > 0) {
-            measuredHeightRef.current = height;
-            setPlaceholderHeight(height);
-          } else if (measuredHeightRef.current !== null) {
-            setPlaceholderHeight(measuredHeightRef.current);
-          } else {
-            setPlaceholderHeight(Math.max(1, itemCount) * estimatedItemHeight);
+          measurePlaceholderHeight(el);
+          if (
+            isMountedRef.current &&
+            document.activeElement &&
+            el.contains(document.activeElement)
+          ) {
+            setHasFocusWithin(true);
           }
         }
         setIsInWindow(intersecting);
       });
-    }, [rootMargin, itemCount, estimatedItemHeight]);
+    }, [rootMargin, measurePlaceholderHeight]);
+
+    useLayoutEffect(() => {
+      if (!isMounted || !pendingFocusTransferRef.current) {
+        return;
+      }
+      pendingFocusTransferRef.current = false;
+      const container = containerRef.current;
+      if (!container) {
+        return;
+      }
+      const focusables = getFocusableElements(container);
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        container.focus();
+      }
+    }, [isMounted]);
+
+    const handleFocusCapture = () => {
+      if (isMounted) {
+        setHasFocusWithin(true);
+      }
+    };
+
+    const handleBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
+      const container = containerRef.current;
+      const nextFocused = event.relatedTarget as Node | null;
+      if (nextFocused && container?.contains(nextFocused)) {
+        return;
+      }
+      if (
+        !nextFocused &&
+        document.activeElement &&
+        document.activeElement !== event.target &&
+        container?.contains(document.activeElement)
+      ) {
+        return;
+      }
+      if (hasFocusWithin) {
+        if (!isInWindow && container) {
+          measurePlaceholderHeight(container);
+        }
+        setHasFocusWithin(false);
+      }
+    };
 
     return (
       <div
         ref={containerRef}
+        tabIndex={-1}
         data-windowed-chunk={isMounted ? 'mounted' : 'collapsed'}
         data-chunk-id={chunkId}
         style={isMounted ? undefined : { height: placeholderHeight }}
+        onFocusCapture={handleFocusCapture}
+        onBlurCapture={handleBlurCapture}
       >
         {isMounted ? (
           children
@@ -145,7 +212,10 @@ export const WindowedChunk: React.FC<WindowedChunkProps> = React.memo(
               aria-label={`Show ${Math.max(1, itemCount)} collapsed ${
                 itemCount === 1 ? 'post' : 'posts'
               } in this section`}
-              onClick={() => setIsManuallyExpanded(true)}
+              onClick={() => {
+                pendingFocusTransferRef.current = true;
+                setIsManuallyExpanded(true);
+              }}
             >
               Show {Math.max(1, itemCount)} collapsed {itemCount === 1 ? 'post' : 'posts'}
             </button>

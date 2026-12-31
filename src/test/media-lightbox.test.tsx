@@ -509,4 +509,230 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
     expect(mobileBlock![1]).toMatch(/max-width:/);
     expect(mobileBlock![1]).toContain('safe-area-inset-bottom');
   });
+
+  it('coalesces pointermove panning via requestAnimationFrame with zero per-move renders and commits pan on pointerup', async () => {
+    const user = userEvent.setup();
+    const onRender = vi.fn();
+    let nextRafId = 1;
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+
+    const dispatchPointer = (
+      target: Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number },
+    ) => {
+      const evt = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      });
+      Object.defineProperty(evt, 'pointerId', { value: 1 });
+      fireEvent(target, evt);
+    };
+
+    try {
+      render(
+        <AppProvider>
+          <React.Profiler id="media-lightbox-pan" onRender={onRender}>
+            <LightboxHarness media={twoImages} />
+          </React.Profiler>
+        </AppProvider>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+      const img = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+      fireEvent.load(img);
+      fireEvent.doubleClick(img);
+      expect(screen.getByRole('button', { name: 'Reset zoom' })).toHaveTextContent('200%');
+
+      onRender.mockClear();
+
+      // Start drag -> 1 render for isPanning=true
+      dispatchPointer(img, 'pointerdown', { clientX: 100, clientY: 100 });
+      expect(onRender).toHaveBeenCalledTimes(1);
+
+      onRender.mockClear();
+      rafSpy.mockClear();
+
+      // 20-event pointermove burst -> 0 React renders, single coalesced rAF scheduled
+      for (let i = 1; i <= 20; i++) {
+        dispatchPointer(img, 'pointermove', { clientX: 100 + i * 5, clientY: 100 + i * 3 });
+      }
+      expect(onRender).toHaveBeenCalledTimes(0);
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+      expect(rafCallbacks.size).toBe(1);
+
+      // Flush the rAF -> DOM transform updates directly with 0 React renders
+      const [[rafId, cb]] = Array.from(rafCallbacks.entries());
+      rafCallbacks.delete(rafId);
+      cb(16);
+      expect(img.style.transform).toBe('translate3d(100px, 60px, 0) scale(2)');
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Queue another move and release before rAF fires -> cancels pending rAF, commits pan once
+      dispatchPointer(img, 'pointermove', { clientX: 215, clientY: 175 });
+      expect(rafCallbacks.size).toBe(1);
+      const pendingId = Array.from(rafCallbacks.keys())[0];
+
+      dispatchPointer(img, 'pointerup', { clientX: 215, clientY: 175 });
+      expect(cancelRafSpy).toHaveBeenCalledWith(pendingId);
+      expect(rafCallbacks.size).toBe(0);
+      expect(img.style.transform).toBe('translate3d(115px, 75px, 0) scale(2)');
+      expect(onRender).toHaveBeenCalledTimes(1);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
+  });
+
+  it('accumulates small trackpad wheel deltas, keeps discrete ticks immediate, and avoids renders at MIN_ZOOM', async () => {
+    const user = userEvent.setup();
+    const onRender = vi.fn();
+
+    render(
+      <AppProvider>
+        <React.Profiler id="media-lightbox-wheel" onRender={onRender}>
+          <LightboxHarness media={twoImages} />
+        </React.Profiler>
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+    const img = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    fireEvent.load(img);
+    const frame = img.closest('.lightbox-media-frame')!;
+    const resetBtn = screen.getByRole('button', { name: 'Reset zoom' });
+
+    onRender.mockClear();
+
+    // Wheeling down at 100% (both small burst and discrete ticks) triggers 0 extra renders
+    for (let i = 0; i < 20; i++) {
+      fireEvent.wheel(frame, { deltaY: 10 });
+    }
+    fireEvent.wheel(frame, { deltaY: 120 });
+    expect(resetBtn).toHaveTextContent('100%');
+    expect(onRender).toHaveBeenCalledTimes(0);
+
+    // 7 small ticks (-70px total < 80px threshold) do not step zoom or render
+    for (let i = 0; i < 7; i++) {
+      fireEvent.wheel(frame, { deltaY: -10 });
+    }
+    expect(resetBtn).toHaveTextContent('100%');
+    expect(onRender).toHaveBeenCalledTimes(0);
+
+    // 8th small tick reaches -80px -> steps once to 150%
+    fireEvent.wheel(frame, { deltaY: -10 });
+    expect(resetBtn).toHaveTextContent('150%');
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    // Remaining 12 ticks of a 20-tick small-delta burst -> 1 more step to 200% (total 2 renders vs 6+ before)
+    for (let i = 0; i < 12; i++) {
+      fireEvent.wheel(frame, { deltaY: -10 });
+    }
+    expect(resetBtn).toHaveTextContent('200%');
+    expect(onRender).toHaveBeenCalledTimes(2);
+
+    // Reversing scroll direction resets accumulated negative delta (-40px) before accumulating positive delta
+    for (let i = 0; i < 7; i++) {
+      fireEvent.wheel(frame, { deltaY: 10 });
+    }
+    expect(resetBtn).toHaveTextContent('200%');
+    fireEvent.wheel(frame, { deltaY: 10 });
+    expect(resetBtn).toHaveTextContent('150%');
+
+    // Discrete mouse wheel ticks (-120 / 120) still step immediately
+    fireEvent.wheel(frame, { deltaY: -120 });
+    expect(resetBtn).toHaveTextContent('200%');
+    fireEvent.wheel(frame, { deltaY: 120 });
+    expect(resetBtn).toHaveTextContent('150%');
+    fireEvent.wheel(frame, { deltaY: 120 });
+    expect(resetBtn).toHaveTextContent('100%');
+  });
+
+  it('cancels pending pan animation frames when switching slides or closing the lightbox mid-drag', async () => {
+    const user = userEvent.setup();
+    let nextRafId = 1;
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+
+    const dispatchPointer = (
+      target: Element,
+      type: 'pointerdown' | 'pointermove',
+      coords: { clientX: number; clientY: number },
+    ) => {
+      const evt = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      });
+      Object.defineProperty(evt, 'pointerId', { value: 1 });
+      fireEvent(target, evt);
+    };
+
+    try {
+      render(
+        <AppProvider>
+          <LightboxHarness media={twoImages} />
+        </AppProvider>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+      const firstImg = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+      fireEvent.load(firstImg);
+      fireEvent.doubleClick(firstImg);
+
+      // Start drag and schedule pending rAF, then switch slides mid-drag
+      dispatchPointer(firstImg, 'pointerdown', { clientX: 100, clientY: 100 });
+      dispatchPointer(firstImg, 'pointermove', { clientX: 160, clientY: 140 });
+      expect(rafCallbacks.size).toBe(1);
+      const slideRafId = Array.from(rafCallbacks.keys())[0];
+
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      await waitFor(() => {
+        expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      });
+
+      expect(cancelRafSpy).toHaveBeenCalledWith(slideRafId);
+      expect(rafCallbacks.size).toBe(0);
+      const secondImg = screen.getByAltText('Still water and slate hills') as HTMLImageElement;
+      expect(secondImg.style.transform).toBe('translate3d(0px, 0px, 0) scale(1)');
+
+      // Zoom second image, start drag with pending rAF, then close lightbox mid-drag
+      fireEvent.load(secondImg);
+      fireEvent.doubleClick(secondImg);
+      dispatchPointer(secondImg, 'pointerdown', { clientX: 100, clientY: 100 });
+      dispatchPointer(secondImg, 'pointermove', { clientX: 150, clientY: 130 });
+      expect(rafCallbacks.size).toBe(1);
+      const closeRafId = Array.from(rafCallbacks.keys())[0];
+
+      await user.click(screen.getByRole('button', { name: 'Close media viewer' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Media viewer' })).toBeNull();
+      });
+      expect(cancelRafSpy).toHaveBeenCalledWith(closeRafId);
+      expect(rafCallbacks.size).toBe(0);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
+  });
 });

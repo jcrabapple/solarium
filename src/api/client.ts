@@ -10,6 +10,8 @@ import type {
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FamiliarFollowers,
+  FeaturedTag,
   FilterKeyword,
   FilterStatus,
   FilterV2,
@@ -193,9 +195,14 @@ export interface IMastodonClient {
       exclude_replies?: boolean;
       only_media?: boolean;
       pinned?: boolean;
+      tagged?: string;
       max_id?: string;
     } & RequestOptions,
   ): Promise<Status[]>;
+  getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]>;
+  getFeaturedTags(id: string): Promise<FeaturedTag[]>;
+  getEndorsements(id?: string): Promise<Account[]>;
+  endorseAccount(id: string, endorse: boolean): Promise<Relationship>;
   getRelationships(ids: string[]): Promise<Relationship[]>;
   followAccount(
     id: string,
@@ -251,6 +258,8 @@ export interface IMastodonClient {
   clearNotifications(): Promise<void>;
   getNotificationMarker(): Promise<string | null>;
   setNotificationMarker(lastReadId: string): Promise<void>;
+  getHomeMarker(): Promise<string | null>;
+  setHomeMarker(lastReadId: string): Promise<void>;
 
   getPushSubscription(): Promise<WebPushSubscription | null>;
   createPushSubscription(params: CreatePushSubscriptionParams): Promise<WebPushSubscription>;
@@ -753,6 +762,25 @@ const STREAM_RECONNECT_MAX_MS = 30_000;
 const STREAM_USER_HIDDEN_GRACE_MS = 15_000;
 const STREAM_TERMINAL_AUTH_CLOSE_CODES = new Set([1008, 4001, 4003, 4401, 4403]);
 
+const UNSUPPORTED_ENDPOINT_STATUSES = new Set([404, 405, 410, 501]);
+const REJECTED_QUERY_PARAM_STATUSES = new Set([400, 422]);
+
+function getErrorHttpStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+function isUnsupportedEndpointError(err: unknown): boolean {
+  const status = getErrorHttpStatus(err);
+  return status !== undefined && UNSUPPORTED_ENDPOINT_STATUSES.has(status);
+}
+
+function isRejectedQueryParamError(err: unknown): boolean {
+  const status = getErrorHttpStatus(err);
+  return status !== undefined && REJECTED_QUERY_PARAM_STATUSES.has(status);
+}
+
 export class RestMastodonClient implements IMastodonClient {
   readonly instance: string;
   readonly mode: 'oauth' | 'public';
@@ -761,6 +789,9 @@ export class RestMastodonClient implements IMastodonClient {
   private streamingHostResolved = false;
   private instanceInFlight: Promise<InstanceV2> | null = null;
   private selfAccountId: string | null = null;
+  private supportsV2Instance = true;
+  private supportsV2GroupedNotifications = true;
+  private supportsFollowedTagsLimit = true;
 
   constructor(
     instance: string,
@@ -886,40 +917,53 @@ export class RestMastodonClient implements IMastodonClient {
     if (this.instanceInFlight) {
       return this.instanceInFlight;
     }
-    let req!: Promise<InstanceV2>;
-    req = (async () => {
+    const fetchV1Instance = async (): Promise<InstanceV2> => {
       try {
-        const v2 = await this.request<InstanceV2>('/api/v2/instance');
+        const v1 = await this.request<{
+          uri: string;
+          title: string;
+          version: string;
+          short_description?: string;
+          description?: string;
+          urls?: { streaming_api?: string };
+        }>('/api/v1/instance');
         this.streamingBaseUrl = validateStreamingBaseUrl(
-          v2.configuration?.urls?.streaming,
+          v1.urls?.streaming_api,
           this.instance,
         );
         this.streamingHostResolved = true;
-        return v2;
-      } catch {
+        return {
+          domain: v1.uri || this.instance,
+          title: v1.title || this.instance,
+          version: v1.version || '4.0.0',
+          description: v1.short_description || v1.description || '',
+        };
+      } catch (err) {
+        this.streamingHostResolved = true;
+        throw err;
+      }
+    };
+    let req!: Promise<InstanceV2>;
+    req = (async () => {
+      try {
+        if (!this.supportsV2Instance) {
+          return await fetchV1Instance();
+        }
         try {
-          const v1 = await this.request<{
-            uri: string;
-            title: string;
-            version: string;
-            short_description?: string;
-            description?: string;
-            urls?: { streaming_api?: string };
-          }>('/api/v1/instance');
+          const v2 = await this.request<InstanceV2>('/api/v2/instance');
           this.streamingBaseUrl = validateStreamingBaseUrl(
-            v1.urls?.streaming_api,
+            v2.configuration?.urls?.streaming,
             this.instance,
           );
           this.streamingHostResolved = true;
-          return {
-            domain: v1.uri || this.instance,
-            title: v1.title || this.instance,
-            version: v1.version || '4.0.0',
-            description: v1.short_description || v1.description || '',
-          };
+          return v2;
         } catch (err) {
-          this.streamingHostResolved = true;
-          throw err;
+          if (!isUnsupportedEndpointError(err)) {
+            this.streamingHostResolved = true;
+            throw err;
+          }
+          this.supportsV2Instance = false;
+          return await fetchV1Instance();
         }
       } finally {
         if (this.instanceInFlight === req) {
@@ -1382,6 +1426,7 @@ export class RestMastodonClient implements IMastodonClient {
       exclude_replies?: boolean;
       only_media?: boolean;
       pinned?: boolean;
+      tagged?: string;
       max_id?: string;
     } & RequestOptions,
   ): Promise<Status[]> {
@@ -1392,6 +1437,7 @@ export class RestMastodonClient implements IMastodonClient {
       exclude_replies: opts?.exclude_replies,
       only_media: opts?.only_media,
       pinned: opts?.pinned,
+      tagged: opts?.tagged,
       max_id: opts?.max_id,
       limit: 25,
     });
@@ -1399,6 +1445,45 @@ export class RestMastodonClient implements IMastodonClient {
       signal: opts?.signal,
       timeoutMs: opts?.timeoutMs,
     });
+  }
+
+  async getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]> {
+    if (!this.isAuthenticated || ids.length === 0) return [];
+    const query = buildQuery({ id: ids });
+    try {
+      return await this.request<FamiliarFollowers[]>(`/api/v1/accounts/familiar_followers${query}`);
+    } catch {
+      return [];
+    }
+  }
+
+  async getFeaturedTags(id: string): Promise<FeaturedTag[]> {
+    try {
+      return await this.request<FeaturedTag[]>(
+        `/api/v1/accounts/${encodeURIComponent(id)}/featured_tags`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async getEndorsements(id?: string): Promise<Account[]> {
+    if (!id && !this.isAuthenticated) return [];
+    const path = id
+      ? `/api/v1/accounts/${encodeURIComponent(id)}/endorsements`
+      : '/api/v1/endorsements';
+    try {
+      return await this.request<Account[]>(path);
+    } catch {
+      return [];
+    }
+  }
+
+  endorseAccount(id: string, endorse: boolean): Promise<Relationship> {
+    return this.request<Relationship>(
+      `/api/v1/accounts/${encodeURIComponent(id)}/${endorse ? 'pin' : 'unpin'}`,
+      { method: 'POST' },
+    );
   }
 
   getRelationships(ids: string[]): Promise<Relationship[]> {
@@ -1623,9 +1708,17 @@ export class RestMastodonClient implements IMastodonClient {
       exclude_types: opts?.exclude_types,
       limit: opts?.limit ?? 30,
     });
+    if (!this.supportsV2GroupedNotifications) {
+      const v1 = await this.request<Notification[]>(`/api/v1/notifications${query}`);
+      return convertV1NotificationsToGrouped(v1);
+    }
     try {
       return await this.request<GroupedNotificationsResults>(`/api/v2/notifications${query}`);
-    } catch {
+    } catch (err) {
+      if (!isUnsupportedEndpointError(err)) {
+        throw err;
+      }
+      this.supportsV2GroupedNotifications = false;
       const v1 = await this.request<Notification[]>(`/api/v1/notifications${query}`);
       return convertV1NotificationsToGrouped(v1);
     }
@@ -1684,6 +1777,30 @@ export class RestMastodonClient implements IMastodonClient {
       await this.request('/api/v1/markers', {
         method: 'POST',
         body: JSON.stringify({ notifications: { last_read_id: lastReadId } }),
+      });
+    } catch {
+      // marker endpoint optional on some forks
+    }
+  }
+
+  async getHomeMarker(): Promise<string | null> {
+    if (!this.isAuthenticated) return null;
+    try {
+      const res = await this.request<{ home?: { last_read_id?: string } }>(
+        '/api/v1/markers?timeline[]=home',
+      );
+      return res?.home?.last_read_id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setHomeMarker(lastReadId: string): Promise<void> {
+    if (!this.isAuthenticated || !lastReadId) return;
+    try {
+      await this.request('/api/v1/markers', {
+        method: 'POST',
+        body: JSON.stringify({ home: { last_read_id: lastReadId } }),
       });
     } catch {
       // marker endpoint optional on some forks
@@ -1821,9 +1938,20 @@ export class RestMastodonClient implements IMastodonClient {
 
   async getFollowedTags(): Promise<Tag[]> {
     if (!this.isAuthenticated) return [];
+    if (!this.supportsFollowedTagsLimit) {
+      try {
+        return await this.request<Tag[]>('/api/v1/followed_tags');
+      } catch {
+        return [];
+      }
+    }
     try {
       return await this.request<Tag[]>('/api/v1/followed_tags?limit=200');
-    } catch {
+    } catch (err) {
+      if (!isUnsupportedEndpointError(err) && !isRejectedQueryParamError(err)) {
+        return [];
+      }
+      this.supportsFollowedTagsLimit = false;
       try {
         return await this.request<Tag[]>('/api/v1/followed_tags');
       } catch {

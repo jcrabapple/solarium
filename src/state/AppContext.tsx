@@ -23,6 +23,7 @@ import {
 import { detectCapabilities, probeFullTextSearch } from '../api/capabilities';
 import { areRoutesEqual, pathToRoute, routeToKey, routeToPath } from '../utils/routing';
 import { createTimelineCache, type TimelineCache } from '../utils/timelineCache';
+import { homeReadStorageKey, mergeHomeMarkerIds } from '../utils/homeMarker';
 import { clearRecentSearches } from '../utils/recentSearches';
 import { saveExploreSource } from '../utils/exploreSource';
 import {
@@ -228,6 +229,11 @@ export interface ReportTarget {
   status?: Status;
 }
 
+export interface FilterPostTarget {
+  status: Status;
+  onApplied?: (updated: Status) => void;
+}
+
 export type GuestInteractionAction =
   | 'reply'
   | 'boost'
@@ -332,6 +338,7 @@ export interface AppSessionContextValue {
   capabilitiesReady: boolean;
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
+  homeLastReadId: string | null;
   authError: string | null;
 }
 
@@ -364,6 +371,7 @@ export interface AppCoreContextValue {
   capabilitiesReady: boolean;
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
+  homeLastReadId: string | null;
   lists: List[];
   collections: Collection[];
   customEmojis: CustomEmoji[];
@@ -381,6 +389,7 @@ export interface AppActionsContextValue {
   syncCurrentAccount: (acc: CredentialAccount) => void;
   setUnreadMessagesCount: React.Dispatch<React.SetStateAction<number>>;
   markNotificationsRead: (latestId?: string) => void;
+  saveHomeMarker: (lastReadId: string) => void;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
   setServerPrefOverrideEnabled: (enabled: boolean) => void;
   exportPrefsJson: () => string;
@@ -419,6 +428,8 @@ export interface AppActionsContextValue {
   setMobileSearchOpen: (open: boolean) => void;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
+  openFilterPostModal: (target: FilterPostTarget) => void;
+  closeFilterPostModal: () => void;
   openGuestInteraction: (prompt: GuestInteractionPrompt) => void;
   closeGuestInteraction: () => void;
   setEditProfileOpen: (open: boolean) => void;
@@ -456,6 +467,7 @@ export interface AppOverlaysContextValue {
   mobileMenuOpen: boolean;
   mobileSearchOpen: boolean;
   reportTarget: ReportTarget | null;
+  filterPostTarget: FilterPostTarget | null;
   guestInteraction: GuestInteractionPrompt | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
@@ -550,6 +562,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [filterPostTarget, setFilterPostTarget] = useState<FilterPostTarget | null>(null);
   const [guestInteraction, setGuestInteraction] = useState<GuestInteractionPrompt | null>(null);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
@@ -592,6 +605,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [tagDirectory, setTagDirectory] = useState<HashtagCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [homeMarkerState, setHomeMarkerState] = useState<{
+    sessionId: string | null;
+    lastReadId: string | null;
+  }>(() => ({ sessionId: null, lastReadId: null }));
   const [timelineVersion, setTimelineVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
@@ -1170,6 +1187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTagDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
+      setHomeMarkerState({ sessionId: null, lastReadId: null });
       recentNotifActorsRef.current = null;
       return;
     }
@@ -1201,6 +1219,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMentionDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
+      setHomeMarkerState({ sessionId: sessionKey, lastReadId: null });
       recentNotifActorsRef.current = null;
       const info = await instancePromise;
       if (!isStale() && info) {
@@ -1239,6 +1258,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const groupedNotifsPromise = client.getGroupedNotifications({ limit: 20 }).catch(() => null);
     const serverMarkerPromise = client.getNotificationMarker().catch(() => null);
+    const homeMarkerPromise =
+      typeof client.getHomeMarker === 'function'
+        ? client
+            .getHomeMarker()
+            .catch(() => null)
+            .then((serverHomeMarker) => {
+              if (isStale()) return;
+              let localHomeMarker: string | null = null;
+              try {
+                localHomeMarker = localStorage.getItem(homeReadStorageKey(sessionKey));
+              } catch {
+                localHomeMarker = null;
+              }
+              const merged = mergeHomeMarkerIds(serverHomeMarker, localHomeMarker);
+              if (merged && merged !== localHomeMarker) {
+                try {
+                  localStorage.setItem(homeReadStorageKey(sessionKey), merged);
+                } catch {
+                  // ignore storage errors
+                }
+              }
+              setHomeMarkerState((prev) => {
+                const prevId = prev.sessionId === sessionKey ? prev.lastReadId : null;
+                return {
+                  sessionId: sessionKey,
+                  lastReadId: mergeHomeMarkerIds(merged, prevId),
+                };
+              });
+            })
+        : Promise.resolve();
 
     const unreadNotifsPromise = Promise.all([groupedNotifsPromise, serverMarkerPromise]).then(
       ([groupedNotifs, serverMarker]) => {
@@ -1295,6 +1344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prefsPromise,
       listsPromise,
       unreadNotifsPromise,
+      homeMarkerPromise,
       collectionsPromise,
     ]);
   }, [client, sessionKey, announce]);
@@ -1809,6 +1859,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      try {
+        localStorage.removeItem(homeReadStorageKey(sessionId));
+      } catch {
+        // ignore storage errors
+      }
       tagDirectoryCacheRef.current.delete(sessionId);
       tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
@@ -1950,6 +2005,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [client, sessionKey],
   );
 
+  const saveHomeMarker = useCallback(
+    (lastReadId: string) => {
+      if (!sessionKey || !client?.isAuthenticated || !lastReadId) return;
+      try {
+        localStorage.setItem(homeReadStorageKey(sessionKey), lastReadId);
+      } catch {
+        // ignore storage errors
+      }
+      setHomeMarkerState({ sessionId: sessionKey, lastReadId });
+      if (typeof client.setHomeMarker === 'function') {
+        void client.setHomeMarker(lastReadId);
+      }
+    },
+    [client, sessionKey],
+  );
+
   const navigate = useCallback(
     (next: RouteState) => {
       const prevRoute = routeRef.current;
@@ -2041,55 +2112,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openInspector = useCallback((target: InspectorTarget) => {
     setMobileMenuOpen(false);
     setMobileSearchOpen(false);
-    setInspectorStack((prev) => {
-      const top = prev[prev.length - 1];
-      const sameTarget =
-        top &&
-        top.kind === target.kind &&
-        ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
-          (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
-          (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
-          (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
-          (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
-      if (sameTarget) {
-        if (target.kind === 'thread' && target.focusReply) {
-          return [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
-        }
-        if (top.kind === 'thread' && target.kind === 'thread') {
-          return [
-            ...prev.slice(0, -1),
-            { ...target, focusReply: false, focusNonce: ++replyFocusSeqRef.current },
-          ];
-        }
-        if (top.kind === 'reactions' && target.kind === 'reactions') {
-          const prevTab = top.tab ?? 'reblogs';
-          const nextTab = target.tab ?? 'reblogs';
-          if (prevTab !== nextTab) {
-            return [...prev.slice(0, -1), { ...top, tab: nextTab }];
-          }
-        }
-        return prev;
+    const prev = inspectorStackRef.current;
+    const top = prev[prev.length - 1];
+    const sameTarget =
+      top &&
+      top.kind === target.kind &&
+      ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
+        (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
+        (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
+        (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
+        (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
+    if (sameTarget) {
+      if (target.kind === 'thread' && target.focusReply) {
+        const next = [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
+        inspectorStackRef.current = next;
+        setInspectorStack(next);
+        return;
       }
-      const nextTarget: InspectorTarget =
-        target.kind === 'thread' && target.focusReply
-          ? { ...target, replyFocusNonce: target.replyFocusNonce ?? ++replyFocusSeqRef.current }
-          : target;
-      const next = [...prev, nextTarget];
-      window.history.pushState(
-        {
-          solarium: true,
-          solariumOverlay: 'inspector',
-          entryId: currentEntryIdRef.current,
-          scrollY: Math.max(0, Math.round(window.scrollY || 0)),
-          route: routeRef.current,
-          inspectorStack: next,
-          lightbox: false,
-        },
-        '',
-        window.location.pathname,
-      );
-      return next;
-    });
+      if (top.kind === 'thread' && target.kind === 'thread') {
+        const next = [
+          ...prev.slice(0, -1),
+          { ...target, focusReply: false, focusNonce: ++replyFocusSeqRef.current },
+        ];
+        inspectorStackRef.current = next;
+        setInspectorStack(next);
+        return;
+      }
+      if (top.kind === 'reactions' && target.kind === 'reactions') {
+        const prevTab = top.tab ?? 'reblogs';
+        const nextTab = target.tab ?? 'reblogs';
+        if (prevTab !== nextTab) {
+          const next = [...prev.slice(0, -1), { ...top, tab: nextTab }];
+          inspectorStackRef.current = next;
+          setInspectorStack(next);
+        }
+      }
+      return;
+    }
+    const nextTarget: InspectorTarget =
+      target.kind === 'thread' && target.focusReply
+        ? { ...target, replyFocusNonce: target.replyFocusNonce ?? ++replyFocusSeqRef.current }
+        : target;
+    const next = [...prev, nextTarget];
+    inspectorStackRef.current = next;
+    setInspectorStack(next);
+    window.history.pushState(
+      {
+        solarium: true,
+        solariumOverlay: 'inspector',
+        entryId: currentEntryIdRef.current,
+        scrollY: Math.max(0, Math.round(window.scrollY || 0)),
+        route: routeRef.current,
+        inspectorStack: next,
+        lightbox: false,
+      },
+      '',
+      window.location.pathname,
+    );
   }, []);
 
   const backInspector = useCallback(() => {
@@ -2142,6 +2221,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const notifyStatusMutation = useCallback((event: StatusMutationEvent) => {
     if (event.type === 'accountHidden' || event.type === 'deleted') {
       timelineCacheRef.current.clear();
+    } else if (event.type === 'updated') {
+      timelineCacheRef.current.patchStatus(event.status);
     }
     for (const listener of statusMutationListenersRef.current) {
       listener(event);
@@ -2187,6 +2268,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const closeReportModal = useCallback(() => {
     setReportTarget(null);
+  }, []);
+
+  const openFilterPostModal = useCallback((target: FilterPostTarget) => {
+    setFilterPostTarget(target);
+  }, []);
+
+  const closeFilterPostModal = useCallback(() => {
+    setFilterPostTarget(null);
   }, []);
 
   const openGuestInteraction = useCallback((prompt: GuestInteractionPrompt) => {
@@ -2238,6 +2327,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return ids;
   }, [mentionDirectory]);
 
+  const homeLastReadId = useMemo(() => {
+    if (!sessionKey || !client?.isAuthenticated) return null;
+    if (homeMarkerState.sessionId === sessionKey) {
+      return homeMarkerState.lastReadId;
+    }
+    try {
+      return localStorage.getItem(homeReadStorageKey(sessionKey));
+    } catch {
+      return null;
+    }
+  }, [sessionKey, client, homeMarkerState]);
+
   const sessionValue = useMemo<AppSessionContextValue>(
     () => ({
       sessions,
@@ -2248,6 +2349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+      homeLastReadId,
 
       authError,
     }),
@@ -2260,6 +2362,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+      homeLastReadId,
       authError,
     ],
   );
@@ -2298,6 +2401,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCurrentAccount,
       setUnreadMessagesCount,
       markNotificationsRead,
+      saveHomeMarker,
       updatePrefs,
       setServerPrefOverrideEnabled,
       exportPrefsJson,
@@ -2333,6 +2437,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openFilterPostModal,
+      closeFilterPostModal,
       openGuestInteraction,
       closeGuestInteraction,
       setEditProfileOpen,
@@ -2353,6 +2459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCurrentAccount,
       setUnreadMessagesCount,
       markNotificationsRead,
+      saveHomeMarker,
       updatePrefs,
       setServerPrefOverrideEnabled,
       exportPrefsJson,
@@ -2387,6 +2494,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMobileSearchOpen,
       openReportModal,
       closeReportModal,
+      openFilterPostModal,
+      closeFilterPostModal,
       openGuestInteraction,
       closeGuestInteraction,
       setEditProfileOpen,
@@ -2432,6 +2541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
@@ -2448,6 +2558,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobileMenuOpen,
       mobileSearchOpen,
       reportTarget,
+      filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,

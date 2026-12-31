@@ -7,14 +7,13 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
-import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { ModalShell } from './ModalShell';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
@@ -57,6 +56,75 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
   }
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildFollowedTagDisplayMap(
+  followedTags: ReadonlyArray<Pick<Tag, 'name'>>,
+): Map<string, string> {
+  const displayMap = new Map<string, string>();
+  for (const ft of followedTags) {
+    const lower = ft.name.toLowerCase();
+    if (!displayMap.has(lower)) {
+      displayMap.set(lower, ft.name);
+    }
+  }
+  return displayMap;
+}
+
+export function buildEnabledTagsMatcher(enabledTags: ReadonlyArray<string>): RegExp | null {
+  const uniqueLower = Array.from(
+    new Set(enabledTags.map((tag) => tag.toLowerCase()).filter(Boolean)),
+  );
+  if (uniqueLower.length === 0) return null;
+  const alternation = uniqueLower
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
+  return new RegExp(`#(${alternation})\\b`, 'gi');
+}
+
+export function computeTopicTagsById(
+  statuses: ReadonlyArray<Status>,
+  enabledTagSet: ReadonlySet<string>,
+  combinedTagRe: RegExp | null,
+  followedTagDisplayMap: ReadonlyMap<string, string>,
+): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  if (enabledTagSet.size === 0) return map;
+
+  for (const st of statuses) {
+    const actual = st.reblog ?? st;
+    const matched: string[] = [];
+    const seen = new Set<string>();
+    for (const t of actual.tags) {
+      const lower = t.name.toLowerCase();
+      if (enabledTagSet.has(lower) && !seen.has(lower)) {
+        seen.add(lower);
+        matched.push(t.name);
+      }
+    }
+    if (matched.length === 0 && combinedTagRe && actual.content.includes('#')) {
+      // Fallback: scan content for enabled #hashtags if server omitted tags array
+      const text = actual.content.replace(/<[^>]+>/g, ' ');
+      combinedTagRe.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = combinedTagRe.exec(text)) !== null) {
+        const lower = match[1].toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          matched.push(followedTagDisplayMap.get(lower) ?? lower);
+        }
+      }
+    }
+    if (matched.length > 0) {
+      map.set(actual.id, matched);
+    }
+  }
+  return map;
+}
+
 export const TopicsView: React.FC = () => {
   const { client, activeSession, prefs, timelineVersion } = useAppCore();
   const { updatePrefs, subscribeStatusMutation, announce, navigate } = useAppActions();
@@ -81,7 +149,6 @@ export const TopicsView: React.FC = () => {
   const [trendingSuggestions, setTrendingSuggestions] = useState<Tag[]>([]);
 
   const hasLoadedOnceRef = useRef(false);
-  const filterModalRef = useRef<HTMLElement>(null);
 
   const enabledKey = useMemo(() => getTagKey(enabledTags), [enabledTags]);
   const canLoadTimeline = tagsLoaded || (savedDefault !== null && savedDefault.length > 0);
@@ -179,8 +246,6 @@ export const TopicsView: React.FC = () => {
     });
   }, [subscribeStatusMutation, handleStatusChange, handleStatusDelete, handleAccountHidden]);
 
-  useDialogFocusTrap(filtersOpen, filterModalRef);
-
   const retryLoadTags = useCallback(() => {
     setTagsRetryTick((t) => t + 1);
   }, []);
@@ -245,51 +310,17 @@ export const TopicsView: React.FC = () => {
     }
   }, [timelineVersion, timelineEnabled, refreshTopics]);
 
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setFiltersOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [filtersOpen]);
-
   const enabledTagSet = useMemo(() => new Set(enabledTags), [enabledTags]);
+  const followedTagDisplayMap = useMemo(
+    () => buildFollowedTagDisplayMap(followedTags),
+    [followedTags],
+  );
+  const combinedTagRe = useMemo(() => buildEnabledTagsMatcher(enabledTags), [enabledTags]);
 
-  const topicTagsById = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const st of statuses) {
-      const actual = st.reblog ?? st;
-      const matched: string[] = [];
-      const seen = new Set<string>();
-      for (const t of actual.tags) {
-        const lower = t.name.toLowerCase();
-        if (enabledTagSet.has(lower) && !seen.has(lower)) {
-          seen.add(lower);
-          matched.push(t.name);
-        }
-      }
-      if (matched.length === 0) {
-        // Fallback: scan content for enabled #hashtags if server omitted tags array
-        const text = actual.content.replace(/<[^>]+>/g, ' ');
-        for (const tag of enabledTags) {
-          const re = new RegExp(`#${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-          if (re.test(text) && !seen.has(tag)) {
-            seen.add(tag);
-            const display = followedTags.find((ft) => ft.name.toLowerCase() === tag)?.name ?? tag;
-            matched.push(display);
-          }
-        }
-      }
-      if (matched.length > 0) {
-        map.set(actual.id, matched);
-      }
-    }
-    return map;
-  }, [statuses, enabledTagSet, enabledTags, followedTags]);
+  const topicTagsById = useMemo(
+    () => computeTopicTagsById(statuses, enabledTagSet, combinedTagRe, followedTagDisplayMap),
+    [statuses, enabledTagSet, combinedTagRe, followedTagDisplayMap],
+  );
 
   const entries = useMemo(
     () =>
@@ -429,146 +460,121 @@ export const TopicsView: React.FC = () => {
       </header>
 
       {/* Accessible Modal / Sheet for Hashtag Filters (always visible regardless of scroll position) */}
-      {filtersOpen && (
-        <div
-          className="modal-backdrop composer-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="topics-filters-title"
-          onClick={() => setFiltersOpen(false)}
-        >
-          <section
-            ref={filterModalRef}
-            id="topics-filter-panel"
-            className="modal-card composer-card"
-            tabIndex={-1}
-            onClick={(e) => e.stopPropagation()}
-            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+      <ModalShell
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        titleId="topics-filters-title"
+        cardId="topics-filter-panel"
+        title="Topics Filters"
+        subtitle={
+          followedTags.length === 0
+            ? 'Follow hashtags below to build your Topics feed.'
+            : `${enabledTags.length} of ${followedTags.length} followed hashtags enabled`
+        }
+        closeLabel="Close topics filters"
+        footer={
+          <div className="modal-footer-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
+              Done
+            </button>
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-sm" onClick={selectAll} disabled={followedTags.length === 0}>
+            All
+          </button>
+          <button type="button" className="btn btn-sm" onClick={clearAll} disabled={enabledTags.length === 0}>
+            None
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={saveAsDefault}
+            disabled={followedTags.length === 0 || matchesSavedDefault}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <div>
-                <h2 id="topics-filters-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem' }}>
-                  Topics Filters
-                </h2>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {followedTags.length === 0
-                    ? 'Follow hashtags below to build your Topics feed.'
-                    : `${enabledTags.length} of ${followedTags.length} followed hashtags enabled`}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                aria-label="Close topics filters"
-                onClick={() => setFiltersOpen(false)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-sm" onClick={selectAll} disabled={followedTags.length === 0}>
-                All
-              </button>
-              <button type="button" className="btn btn-sm" onClick={clearAll} disabled={enabledTags.length === 0}>
-                None
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={saveAsDefault}
-                disabled={followedTags.length === 0 || matchesSavedDefault}
-              >
-                <BookmarkCheck size={14} aria-hidden="true" />
-                {matchesSavedDefault ? 'Default Saved' : 'Save as Default'}
-              </button>
-              {savedDefault !== null && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  title="Reset default back to all followed hashtags"
-                  onClick={resetDefault}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  Reset
-                </button>
-              )}
-            </div>
-
-            {followedTags.length > 0 ? (
-              <div
-                className="topics-chip-grid"
-                role="group"
-                aria-label="Toggle followed hashtags"
-                style={{ maxHeight: '42vh', overflowY: 'auto', padding: '2px 0' }}
-              >
-                {followedTags.map((tag) => {
-                  const lower = tag.name.toLowerCase();
-                  const checked = enabledTags.includes(lower);
-                  return (
-                    <button
-                      key={tag.name}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={checked}
-                      className={`topic-chip ${checked ? 'is-active' : ''}`}
-                      onClick={() => toggleTag(lower)}
-                    >
-                      {checked ? (
-                        <Check size={13} aria-hidden="true" />
-                      ) : (
-                        <Hash size={13} aria-hidden="true" />
-                      )}
-                      <span>#{tag.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', padding: '6px 0' }}>
-                You aren’t following any hashtags on this account yet. Add one below to start!
-              </div>
-            )}
-
-            {client?.isAuthenticated && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleFollowNewTag(newTagInput);
-                }}
-                style={{ display: 'flex', gap: 8 }}
-              >
-                <label htmlFor="follow-topic-input" className="sr-only">
-                  Follow a new hashtag
-                </label>
-                <input
-                  id="follow-topic-input"
-                  type="text"
-                  className="input"
-                  placeholder="Follow a #hashtag to add it to Topics…"
-                  value={newTagInput}
-                  onChange={(e) => setNewTagInput(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  className="btn btn-sm"
-                  style={{ flexShrink: 0 }}
-                  disabled={!newTagInput.trim() || addingTag}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  Follow
-                </button>
-              </form>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
-                Done
-              </button>
-            </div>
-          </section>
+            <BookmarkCheck size={14} aria-hidden="true" />
+            {matchesSavedDefault ? 'Default Saved' : 'Save as Default'}
+          </button>
+          {savedDefault !== null && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="Reset default back to all followed hashtags"
+              onClick={resetDefault}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Reset
+            </button>
+          )}
         </div>
-      )}
+
+        {followedTags.length > 0 ? (
+          <div
+            className="topics-chip-grid"
+            role="group"
+            aria-label="Toggle followed hashtags"
+            style={{ padding: '2px 0' }}
+          >
+            {followedTags.map((tag) => {
+              const lower = tag.name.toLowerCase();
+              const checked = enabledTags.includes(lower);
+              return (
+                <button
+                  key={tag.name}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  className={`topic-chip ${checked ? 'is-active' : ''}`}
+                  onClick={() => toggleTag(lower)}
+                >
+                  {checked ? (
+                    <Check size={13} aria-hidden="true" />
+                  ) : (
+                    <Hash size={13} aria-hidden="true" />
+                  )}
+                  <span>#{tag.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', padding: '6px 0' }}>
+            You aren’t following any hashtags on this account yet. Add one below to start!
+          </div>
+        )}
+
+        {client?.isAuthenticated && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleFollowNewTag(newTagInput);
+            }}
+            style={{ display: 'flex', gap: 8 }}
+          >
+            <label htmlFor="follow-topic-input" className="sr-only">
+              Follow a new hashtag
+            </label>
+            <input
+              id="follow-topic-input"
+              type="text"
+              className="input"
+              placeholder="Follow a #hashtag to add it to Topics…"
+              value={newTagInput}
+              onChange={(e) => setNewTagInput(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-sm"
+              style={{ flexShrink: 0 }}
+              disabled={!newTagInput.trim() || addingTag}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Follow
+            </button>
+          </form>
+        )}
+      </ModalShell>
 
       {/* Shared inline active filter strip for hashtag subset & Timeline Lens filters */}
       <ActiveFilterBar

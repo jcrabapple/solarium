@@ -16,7 +16,11 @@ import type {
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FamiliarFollowers,
+  FeaturedTag,
+  FilterContext,
   FilterKeyword,
+  FilterResult,
   FilterStatus,
   FilterV2,
   GroupedNotificationsResults,
@@ -157,6 +161,32 @@ const ME: CredentialAccount = {
   },
 };
 
+const ELENA_NEW_ACCOUNT: Account = {
+  id: 'elena-new',
+  username: 'elena',
+  acct: 'elena@typefoundry.social',
+  display_name: 'Elena Rostova',
+  locked: false,
+  bot: false,
+  discoverable: true,
+  created_at: '2026-02-10T09:00:00Z',
+  note: '<p>New home for my type design, editorial grid notes, and WCAG research. Same calm software energy, new server.</p>',
+  url: 'https://typefoundry.social/@elena',
+  avatar: makeAvatar('ER', '#3D5A80', '#293241'),
+  avatar_static: makeAvatar('ER', '#3D5A80', '#293241'),
+  header: makeSceneImage('Type Foundry', 'Variable fonts & readable grids', '#1D2D44', '#3E5C76', '#748CAB'),
+  header_static: makeSceneImage('Type Foundry', 'Variable fonts & readable grids', '#1D2D44', '#3E5C76', '#748CAB'),
+  followers_count: 2140,
+  following_count: 295,
+  statuses_count: 148,
+  emojis: [],
+  roles: [{ id: 'role-founder', name: 'Foundry Admin', color: '#4fd1a5' }],
+  fields: [
+    { name: 'Foundry', value: '<a href="https://typefoundry.social" rel="me">typefoundry.social</a>', verified_at: '2026-02-12T00:00:00Z' },
+    { name: 'Pronouns', value: 'she/her', verified_at: null },
+  ],
+};
+
 const ACCOUNTS: Record<string, Account> = {
   me: ME,
   elena: {
@@ -164,8 +194,8 @@ const ACCOUNTS: Record<string, Account> = {
     username: 'elena',
     acct: 'elena@typo.social',
     display_name: 'Elena Rostova',
-    locked: false,
-    bot: false,
+    locked: true,
+    bot: true,
     discoverable: true,
     created_at: '2022-11-04T08:30:00Z',
     note: '<p>Type designer &amp; WCAG specialist. Obsessed with readable line lengths, tabular numerals, and calm software.</p>',
@@ -178,11 +208,14 @@ const ACCOUNTS: Record<string, Account> = {
     following_count: 312,
     statuses_count: 2910,
     emojis: [],
+    roles: [{ id: 'role-mod', name: 'Moderator', color: '' }],
+    moved: ELENA_NEW_ACCOUNT,
     fields: [
       { name: 'Foundry', value: '<a href="https://typo.social" rel="me">typo.social</a>', verified_at: '2025-05-12T00:00:00Z' },
       { name: 'Pronouns', value: 'she/her', verified_at: null },
     ],
   },
+  'elena-new': ELENA_NEW_ACCOUNT,
   kai: {
     id: 'kai',
     username: 'kai',
@@ -259,6 +292,7 @@ const ACCOUNTS: Record<string, Account> = {
     display_name: 'Devon Park',
     locked: false,
     bot: false,
+    group: true,
     discoverable: true,
     created_at: '2023-07-02T14:40:00Z',
     note: '<p>RSS advocate, cozy web builder, and occasional synth musician.</p>',
@@ -328,8 +362,9 @@ function createInitialData() {
     favourited: false,
     reblogged: false,
     bookmarked: true,
+    pinned: true,
     content:
-      '<p>Single-column timelines read <em>dramatically</em> better when you keep the center measure around 620–660px and let the flanking rails do calm, useful work: navigation + view controls on the left, contextual thread &amp; profile inspection on the right.</p><p>Never lose your scroll position just to peek at replies. <a href="#tag-design" class="mention hashtag">#<span>Design</span></a> <a href="#tag-fediverse" class="mention hashtag">#<span>Fediverse</span></a></p>',
+      '<p>Single-column timelines read <em>dramatically</em> better when you keep the center measure around 620–660px and let the flanking rails do calm, useful work: navigation + view controls on the left, contextual thread &amp; profile inspection on the right.</p><p>Never lose your scroll position just to peek at replies. <a href="#tag-design" class="mention hashtag">#<span>Design</span></a> <a href="#tag-fediverse" class="mention hashtag">#<span>Fediverse</span></a> <a href="#tag-typography" class="mention hashtag">#<span>typography</span></a></p>',
     reblog: null,
     account: ACCOUNTS.elena,
     media_attachments: [],
@@ -337,6 +372,7 @@ function createInitialData() {
     tags: [
       { name: 'Design', url: '#tag-design' },
       { name: 'Fediverse', url: '#tag-fediverse' },
+      { name: 'typography', url: '#tag-typography' },
     ],
     emojis: [],
     card: null,
@@ -808,8 +844,82 @@ function createInitialData() {
     stFiltered,
   ];
 
+  const stElenaA11y: Status = {
+    id: 'st-elena-a11y',
+    created_at: minutesAgo(190),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://typo.social/users/elena/statuses/102',
+    url: 'https://typo.social/@elena/102',
+    replies_count: 5,
+    reblogs_count: 24,
+    favourites_count: 89,
+    edited_at: null,
+    favourited: false,
+    reblogged: false,
+    bookmarked: false,
+    content:
+      '<p>Testing custom server role badges against both sunlit light and dusk dark surfaces: always enforce a 4.5:1 WCAG AA contrast floor and fall back to theme tokens when a color is too faint. <a href="#tag-accessibility" class="mention hashtag">#<span>accessibility</span></a> <a href="#tag-wcag" class="mention hashtag">#<span>wcag</span></a></p>',
+    reblog: null,
+    account: ACCOUNTS.elena,
+    media_attachments: [],
+    mentions: [],
+    tags: [
+      { name: 'accessibility', url: '#tag-accessibility' },
+      { name: 'wcag', url: '#tag-wcag' },
+    ],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
+  const stElenaNewWelcome: Status = {
+    id: 'st-elena-new-1',
+    created_at: minutesAgo(45),
+    in_reply_to_id: null,
+    in_reply_to_account_id: null,
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+    language: 'en',
+    uri: 'https://typefoundry.social/users/elena/statuses/1',
+    url: 'https://typefoundry.social/@elena/1',
+    replies_count: 2,
+    reblogs_count: 8,
+    favourites_count: 37,
+    edited_at: null,
+    favourited: false,
+    reblogged: false,
+    bookmarked: false,
+    content:
+      '<p>Settled in on <strong>typefoundry.social</strong>! All new posts on variable fonts, optical sizing, and WCAG contrast audits will land here. <a href="#tag-typography" class="mention hashtag">#<span>typography</span></a></p>',
+    reblog: null,
+    account: ELENA_NEW_ACCOUNT,
+    media_attachments: [],
+    mentions: [],
+    tags: [{ name: 'typography', url: '#tag-typography' }],
+    emojis: [],
+    card: null,
+    poll: null,
+  };
+
   const allById = new Map<string, Status>();
-  for (const s of [...statuses, stReply1, stReply2, boostOrigin1, boostOrigin2, boostOrigin3, stDm1, stDm2]) {
+  for (const s of [
+    ...statuses,
+    stReply1,
+    stReply2,
+    boostOrigin1,
+    boostOrigin2,
+    boostOrigin3,
+    stDm1,
+    stDm2,
+    stElenaA11y,
+    stElenaNewWelcome,
+  ]) {
     allById.set(s.id, s);
   }
 
@@ -939,6 +1049,7 @@ export class DemoMastodonClient implements IMastodonClient {
   ]);
   private notificationsCleared = false;
   private notifMarkerId: string | null = null;
+  private homeMarkerId: string | null = null;
   private followRequests: Account[] = [structuredClone(ACCOUNTS.devon)];
   private scheduledStatuses: ScheduledStatus[] = [];
   private domainBlocks: string[] = ['spam.example'];
@@ -953,6 +1064,7 @@ export class DemoMastodonClient implements IMastodonClient {
       statuses: [],
     },
   ];
+  private filterStatusSeq = 0;
   private muteExpirations = new Map<string, string | null>();
   private pushSubscription: WebPushSubscription | null = null;
   private followedTags: Tag[] = [
@@ -1203,7 +1315,9 @@ export class DemoMastodonClient implements IMastodonClient {
     if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
     if (opts?.exclude_replies) items = items.filter((s) => !(s.reblog ?? s).in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => (s.reblog ?? s).media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    const filterContext: FilterContext =
+      kind === 'local' || kind === 'federated' || kind === 'tag' ? 'public' : 'home';
+    return items.map((s) => this.applyFiltersToStatus(structuredClone(s), filterContext));
   }
 
   async getTimelinePage(
@@ -1220,7 +1334,7 @@ export class DemoMastodonClient implements IMastodonClient {
   async getStatus(id: string): Promise<Status> {
     const found = this.data.allById.get(id);
     if (!found) throw new Error('Status not found');
-    return structuredClone(found);
+    return this.applyFiltersToStatus(structuredClone(found), 'thread');
   }
 
   async getStatusSource(id: string): Promise<StatusSource> {
@@ -1293,7 +1407,11 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async getStatusContext(id: string): Promise<StatusContext> {
-    return structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    const raw = structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    return {
+      ancestors: raw.ancestors.map((s) => this.applyFiltersToStatus(s, 'thread')),
+      descendants: raw.descendants.map((s) => this.applyFiltersToStatus(s, 'thread')),
+    };
   }
 
   private demoRemoteStatuses(): Map<string, Status> {
@@ -1874,6 +1992,7 @@ export class DemoMastodonClient implements IMastodonClient {
       exclude_replies?: boolean;
       only_media?: boolean;
       pinned?: boolean;
+      tagged?: string;
       max_id?: string;
     } & RequestOptions,
   ): Promise<Status[]> {
@@ -1883,13 +2002,82 @@ export class DemoMastodonClient implements IMastodonClient {
     let items = Array.from(this.data.allById.values()).filter(
       (s) => !s.reblog && s.account.id === id,
     );
+    if (opts?.pinned) {
+      items = items.filter((s) => Boolean(s.pinned));
+    }
     if (opts?.exclude_replies) items = items.filter((s) => !s.in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => s.media_attachments.length > 0);
+    if (opts?.tagged) {
+      const targetTag = opts.tagged.trim().replace(/^#/, '').toLowerCase();
+      if (targetTag) {
+        items = items.filter(
+          (s) =>
+            s.tags.some((t) => t.name.toLowerCase() === targetTag) ||
+            s.content.toLowerCase().includes(`#${targetTag}`),
+        );
+      }
+    }
     if (opts?.max_id) {
       const idx = items.findIndex((s) => s.id === opts.max_id);
       items = idx >= 0 ? items.slice(idx + 1) : [];
     }
-    return items.slice(0, 25).map((s) => structuredClone(s));
+    return items.slice(0, 25).map((s) => this.applyFiltersToStatus(structuredClone(s), 'account'));
+  }
+
+  async getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]> {
+    const mapById: Record<string, Account[]> = {
+      elena: [ACCOUNTS.kai, ACCOUNTS.mira, ACCOUNTS.sam, ACCOUNTS.devon],
+      'elena-new': [ACCOUNTS.kai, ACCOUNTS.sam],
+      kai: [ACCOUNTS.elena, ACCOUNTS.sam],
+      mira: [ACCOUNTS.elena, ACCOUNTS.kai],
+      sam: [ACCOUNTS.elena, ACCOUNTS.kai, ACCOUNTS.mira],
+      devon: [ACCOUNTS.kai],
+    };
+    return ids.map((id) => ({
+      id,
+      accounts: (mapById[id] ?? []).map((a) => structuredClone(a)),
+    }));
+  }
+
+  async getFeaturedTags(id: string): Promise<FeaturedTag[]> {
+    const tagsById: Record<string, FeaturedTag[]> = {
+      elena: [
+        { id: 'ft-1', name: 'typography', url: '#tag-typography', statuses_count: '42', last_status_at: minutesAgo(9) },
+        { id: 'ft-2', name: 'accessibility', url: '#tag-accessibility', statuses_count: '28', last_status_at: minutesAgo(190) },
+        { id: 'ft-3', name: 'wcag', url: '#tag-wcag', statuses_count: '19', last_status_at: minutesAgo(190) },
+      ],
+      'elena-new': [
+        { id: 'ft-4', name: 'typography', url: '#tag-typography', statuses_count: '12', last_status_at: minutesAgo(45) },
+      ],
+      kai: [
+        { id: 'ft-5', name: 'Mastodon5', url: '#tag-mastodon5', statuses_count: '34', last_status_at: minutesAgo(140) },
+      ],
+      sam: [
+        { id: 'ft-6', name: 'Accessibility', url: '#tag-accessibility', statuses_count: '51', last_status_at: minutesAgo(52) },
+      ],
+    };
+    return structuredClone(tagsById[id] ?? []);
+  }
+
+  async getEndorsements(id?: string): Promise<Account[]> {
+    if (!id || id === 'me') {
+      return Object.values(ACCOUNTS)
+        .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.endorsed)
+        .map((a) => structuredClone(a));
+    }
+    const endorsementsById: Record<string, Account[]> = {
+      elena: [ACCOUNTS.kai, ACCOUNTS.sam],
+      'elena-new': [ACCOUNTS.kai, ACCOUNTS.sam],
+      kai: [ACCOUNTS.elena, ACCOUNTS.mira],
+    };
+    return (endorsementsById[id] ?? []).map((a) => structuredClone(a));
+  }
+
+  async endorseAccount(id: string, endorse: boolean): Promise<Relationship> {
+    const rel = (await this.getRelationships([id]))[0];
+    const next: Relationship = { ...rel, endorsed: endorse };
+    this.relationships.set(id, next);
+    return next;
   }
 
   async getRelationships(ids: string[]): Promise<Relationship[]> {
@@ -2128,10 +2316,53 @@ export class DemoMastodonClient implements IMastodonClient {
     }
   }
 
+  private applyFiltersToSingleStatus(status: Status, context: FilterContext): Status {
+    const now = Date.now();
+    const dynamicResults: FilterResult[] = [];
+    for (const f of this.filters) {
+      if (f.expires_at && Date.parse(f.expires_at) <= now) continue;
+      if (!f.context.includes(context)) continue;
+      if (f.statuses.some((entry) => entry.status_id === status.id)) {
+        dynamicResults.push({
+          filter: {
+            id: f.id,
+            title: f.title,
+            context: [...f.context],
+            expires_at: f.expires_at,
+            filter_action: f.filter_action,
+          },
+          status_matches: [status.id],
+        });
+      }
+    }
+    const baseFiltered = (status.filtered ?? []).filter(
+      (entry) => !dynamicResults.some((dyn) => dyn.filter.id === entry.filter.id),
+    );
+    const merged = [...baseFiltered, ...dynamicResults];
+    return merged.length > 0 ? { ...status, filtered: merged } : { ...status, filtered: undefined };
+  }
+
+  private applyFiltersToStatus(status: Status, context: FilterContext): Status {
+    const withOwn = this.applyFiltersToSingleStatus(status, context);
+    if (withOwn.reblog) {
+      return {
+        ...withOwn,
+        reblog: this.applyFiltersToSingleStatus(withOwn.reblog, context),
+      };
+    }
+    return withOwn;
+  }
+
   async addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus> {
     const found = this.filters.find((f) => f.id === filterId);
     if (!found) throw new Error('Filter not found');
-    const st: FilterStatus = { id: `fs-${Date.now()}`, status_id: statusId };
+    const existing = found.statuses.find((s) => s.status_id === statusId);
+    if (existing) return structuredClone(existing);
+    this.filterStatusSeq += 1;
+    const st: FilterStatus = {
+      id: `fs-${Date.now()}-${this.filterStatusSeq}`,
+      status_id: statusId,
+    };
     found.statuses.push(st);
     return structuredClone(st);
   }
@@ -2268,6 +2499,14 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async setNotificationMarker(lastReadId: string): Promise<void> {
     this.notifMarkerId = lastReadId;
+  }
+
+  async getHomeMarker(): Promise<string | null> {
+    return this.homeMarkerId;
+  }
+
+  async setHomeMarker(lastReadId: string): Promise<void> {
+    this.homeMarkerId = lastReadId;
   }
 
   async getPushSubscription(): Promise<WebPushSubscription | null> {
