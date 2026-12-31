@@ -10,6 +10,8 @@ import type {
   CredentialAccount,
   CustomEmoji,
   EditStatusParams,
+  FamiliarFollowers,
+  FeaturedTag,
   FilterKeyword,
   FilterStatus,
   FilterV2,
@@ -193,9 +195,14 @@ export interface IMastodonClient {
       exclude_replies?: boolean;
       only_media?: boolean;
       pinned?: boolean;
+      tagged?: string;
       max_id?: string;
     } & RequestOptions,
   ): Promise<Status[]>;
+  getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]>;
+  getFeaturedTags(id: string): Promise<FeaturedTag[]>;
+  getEndorsements(id?: string): Promise<Account[]>;
+  endorseAccount(id: string, endorse: boolean): Promise<Relationship>;
   getRelationships(ids: string[]): Promise<Relationship[]>;
   followAccount(
     id: string,
@@ -1376,6 +1383,7 @@ export class RestMastodonClient implements IMastodonClient {
       exclude_replies?: boolean;
       only_media?: boolean;
       pinned?: boolean;
+      tagged?: string;
       max_id?: string;
     } & RequestOptions,
   ): Promise<Status[]> {
@@ -1386,6 +1394,7 @@ export class RestMastodonClient implements IMastodonClient {
       exclude_replies: opts?.exclude_replies,
       only_media: opts?.only_media,
       pinned: opts?.pinned,
+      tagged: opts?.tagged,
       max_id: opts?.max_id,
       limit: 25,
     });
@@ -1393,6 +1402,45 @@ export class RestMastodonClient implements IMastodonClient {
       signal: opts?.signal,
       timeoutMs: opts?.timeoutMs,
     });
+  }
+
+  async getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]> {
+    if (!this.isAuthenticated || ids.length === 0) return [];
+    const query = buildQuery({ id: ids });
+    try {
+      return await this.request<FamiliarFollowers[]>(`/api/v1/accounts/familiar_followers${query}`);
+    } catch {
+      return [];
+    }
+  }
+
+  async getFeaturedTags(id: string): Promise<FeaturedTag[]> {
+    try {
+      return await this.request<FeaturedTag[]>(
+        `/api/v1/accounts/${encodeURIComponent(id)}/featured_tags`,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async getEndorsements(id?: string): Promise<Account[]> {
+    if (!id && !this.isAuthenticated) return [];
+    const path = id
+      ? `/api/v1/accounts/${encodeURIComponent(id)}/endorsements`
+      : '/api/v1/endorsements';
+    try {
+      return await this.request<Account[]>(path);
+    } catch {
+      return [];
+    }
+  }
+
+  endorseAccount(id: string, endorse: boolean): Promise<Relationship> {
+    return this.request<Relationship>(
+      `/api/v1/accounts/${encodeURIComponent(id)}/${endorse ? 'pin' : 'unpin'}`,
+      { method: 'POST' },
+    );
   }
 
   getRelationships(ids: string[]): Promise<Relationship[]> {

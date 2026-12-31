@@ -1961,55 +1961,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openInspector = useCallback((target: InspectorTarget) => {
     setMobileMenuOpen(false);
     setMobileSearchOpen(false);
-    setInspectorStack((prev) => {
-      const top = prev[prev.length - 1];
-      const sameTarget =
-        top &&
-        top.kind === target.kind &&
-        ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
-          (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
-          (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
-          (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
-          (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
-      if (sameTarget) {
-        if (target.kind === 'thread' && target.focusReply) {
-          return [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
-        }
-        if (top.kind === 'thread' && target.kind === 'thread') {
-          return [
-            ...prev.slice(0, -1),
-            { ...target, focusReply: false, focusNonce: ++replyFocusSeqRef.current },
-          ];
-        }
-        if (top.kind === 'reactions' && target.kind === 'reactions') {
-          const prevTab = top.tab ?? 'reblogs';
-          const nextTab = target.tab ?? 'reblogs';
-          if (prevTab !== nextTab) {
-            return [...prev.slice(0, -1), { ...top, tab: nextTab }];
-          }
-        }
-        return prev;
+    const prev = inspectorStackRef.current;
+    const top = prev[prev.length - 1];
+    const sameTarget =
+      top &&
+      top.kind === target.kind &&
+      ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
+        (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
+        (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
+        (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
+        (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
+    if (sameTarget) {
+      if (target.kind === 'thread' && target.focusReply) {
+        const next = [...prev.slice(0, -1), { ...target, replyFocusNonce: ++replyFocusSeqRef.current }];
+        inspectorStackRef.current = next;
+        setInspectorStack(next);
+        return;
       }
-      const nextTarget: InspectorTarget =
-        target.kind === 'thread' && target.focusReply
-          ? { ...target, replyFocusNonce: target.replyFocusNonce ?? ++replyFocusSeqRef.current }
-          : target;
-      const next = [...prev, nextTarget];
-      window.history.pushState(
-        {
-          solarium: true,
-          solariumOverlay: 'inspector',
-          entryId: currentEntryIdRef.current,
-          scrollY: Math.max(0, Math.round(window.scrollY || 0)),
-          route: routeRef.current,
-          inspectorStack: next,
-          lightbox: false,
-        },
-        '',
-        window.location.pathname,
-      );
-      return next;
-    });
+      if (top.kind === 'thread' && target.kind === 'thread') {
+        const next = [
+          ...prev.slice(0, -1),
+          { ...target, focusReply: false, focusNonce: ++replyFocusSeqRef.current },
+        ];
+        inspectorStackRef.current = next;
+        setInspectorStack(next);
+        return;
+      }
+      if (top.kind === 'reactions' && target.kind === 'reactions') {
+        const prevTab = top.tab ?? 'reblogs';
+        const nextTab = target.tab ?? 'reblogs';
+        if (prevTab !== nextTab) {
+          const next = [...prev.slice(0, -1), { ...top, tab: nextTab }];
+          inspectorStackRef.current = next;
+          setInspectorStack(next);
+        }
+      }
+      return;
+    }
+    const nextTarget: InspectorTarget =
+      target.kind === 'thread' && target.focusReply
+        ? { ...target, replyFocusNonce: target.replyFocusNonce ?? ++replyFocusSeqRef.current }
+        : target;
+    const next = [...prev, nextTarget];
+    inspectorStackRef.current = next;
+    setInspectorStack(next);
+    window.history.pushState(
+      {
+        solarium: true,
+        solariumOverlay: 'inspector',
+        entryId: currentEntryIdRef.current,
+        scrollY: Math.max(0, Math.round(window.scrollY || 0)),
+        route: routeRef.current,
+        inspectorStack: next,
+        lightbox: false,
+      },
+      '',
+      window.location.pathname,
+    );
   }, []);
 
   const backInspector = useCallback(() => {
