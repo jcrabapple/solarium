@@ -62,6 +62,7 @@ const BASE_PREFS: UserPreferences = {
   defaultMuteNotifications: true,
   pinTrending: false,
   catchupEnabled: true,
+  homeMarkerEnabled: false,
   fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: false,
   fediscrobbleOriginalPostsOnly: true,

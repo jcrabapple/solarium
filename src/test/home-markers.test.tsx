@@ -260,7 +260,10 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
     vi.restoreAllMocks();
   });
 
-  function setupOAuthSession(sessionId = 'oauth:example.social:42') {
+  function setupOAuthSession(
+    sessionId = 'oauth:example.social:42',
+    opts: { homeMarkerEnabled?: boolean } = {},
+  ) {
     localStorage.setItem(
       'solarium:sessions:v1',
       JSON.stringify([
@@ -273,6 +276,14 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
       ]),
     );
     localStorage.setItem('solarium:active-session:v1', sessionId);
+    if (opts.homeMarkerEnabled !== undefined) {
+      localStorage.setItem(
+        'solarium:prefs:v1',
+        JSON.stringify({ homeMarkerEnabled: opts.homeMarkerEnabled }),
+      );
+    } else {
+      localStorage.setItem('solarium:prefs:v1', JSON.stringify({ homeMarkerEnabled: true }));
+    }
   }
 
   function createOAuthFetchMock(opts: {
@@ -552,6 +563,7 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
       JSON.stringify([{ id: 'demo', mode: 'demo', instance: 'solarium.demo' }]),
     );
     localStorage.setItem('solarium:active-session:v1', 'demo');
+    localStorage.setItem('solarium:prefs:v1', JSON.stringify({ homeMarkerEnabled: true }));
     localStorage.setItem(homeReadStorageKey('demo'), 'st-media');
 
     render(<App />);
@@ -632,5 +644,117 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
     expect(chunks[0].statusIds.has('303')).toBe(true);
     expect(chunks[0].actualStatusIds.has('201')).toBe(true);
     expect(chunks[0].actualStatusIds.has('202')).toBe(true);
+  });
+
+  it('disables the unread Home banner, divider, and home marker API calls by default', async () => {
+    const sessionId = 'oauth:example.social:42';
+    localStorage.setItem(
+      'solarium:sessions:v1',
+      JSON.stringify([
+        {
+          id: sessionId,
+          mode: 'oauth',
+          instance: 'example.social',
+          accessToken: 'token-123',
+        },
+      ]),
+    );
+    localStorage.setItem('solarium:active-session:v1', sessionId);
+    // Even with a pre-existing saved local marker and server marker, default is disabled
+    localStorage.setItem(homeReadStorageKey(sessionId), '101');
+
+    const statuses = [
+      makeStatus('104', 'Fresh post 104'),
+      makeStatus('103', 'Fresh post 103'),
+      makeStatus('102', 'Older post 102'),
+      makeStatus('101', 'Saved post 101'),
+    ];
+    const { mockFetch, markerPosts } = createOAuthFetchMock({
+      pages: [{ items: statuses, nextMaxId: null }],
+      serverHomeMarker: '102',
+    });
+    globalThis.fetch = mockFetch as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('Fresh post 104')).toBeInTheDocument();
+    expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('separator', { name: /New posts above, last read/i }),
+    ).not.toBeInTheDocument();
+
+    const homeMarkerGetCalls = mockFetch.mock.calls.filter(([input]) =>
+      String(input).includes('/api/v1/markers?timeline[]=home'),
+    );
+    expect(homeMarkerGetCalls).toHaveLength(0);
+
+    // Scrolling and refreshing should not post Home markers while disabled
+    fireEvent.scroll(window);
+    fireEvent.click(screen.getByRole('button', { name: /Refresh timeline/i }));
+    await waitFor(() => {
+      expect(markerPosts).toHaveLength(0);
+    });
+    expect(localStorage.getItem(homeReadStorageKey(sessionId))).toBe('101');
+  });
+
+  it('allows enabling and disabling the unread Home posts banner in Settings', async () => {
+    const sessionId = 'oauth:example.social:42';
+    localStorage.setItem(
+      'solarium:sessions:v1',
+      JSON.stringify([
+        {
+          id: sessionId,
+          mode: 'oauth',
+          instance: 'example.social',
+          accessToken: 'token-123',
+        },
+      ]),
+    );
+    localStorage.setItem('solarium:active-session:v1', sessionId);
+
+    const statuses = [
+      makeStatus('105', 'Newest post 105'),
+      makeStatus('104', 'Second post 104'),
+      makeStatus('103', 'Last read post 103'),
+    ];
+    const { mockFetch } = createOAuthFetchMock({
+      pages: [{ items: statuses, nextMaxId: null }],
+      serverHomeMarker: '103',
+    });
+    globalThis.fetch = mockFetch as typeof fetch;
+
+    render(<App />);
+    expect(await screen.findByText('Newest post 105')).toBeInTheDocument();
+    expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+
+    // Open Settings -> General -> toggle Track unread Home posts since last visit ON
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings$/i })[0]);
+    const markerSwitch = await screen.findByRole('switch', {
+      name: /Track unread Home posts since last visit/i,
+    });
+    expect(markerSwitch).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(markerSwitch);
+    expect(markerSwitch).toHaveAttribute('aria-checked', 'true');
+
+    // Return to Home -> banner and divider now appear using hydrated server marker
+    fireEvent.click(screen.getAllByRole('button', { name: /^Home$/i })[0]);
+    expect(await screen.findByText(/2 unread posts since your last visit/i)).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: /New posts above, last read/i })).toBeInTheDocument();
+
+    // Turn it back OFF in Settings -> banner and divider disappear
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings$/i })[0]);
+    const toggleAgain = await screen.findByRole('switch', {
+      name: /Track unread Home posts since last visit/i,
+    });
+    expect(toggleAgain).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggleAgain);
+    expect(toggleAgain).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Home$/i })[0]);
+    expect(await screen.findByText('Newest post 105')).toBeInTheDocument();
+    expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('separator', { name: /New posts above, last read/i }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -164,7 +164,8 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
   } = useAppActions();
   const { inspector } = useAppInspector();
 
-  const isHomeMarkerEnabled = kind === 'home' && Boolean(client?.isAuthenticated);
+  const isHomeMarkerEnabled =
+    kind === 'home' && Boolean(client?.isAuthenticated) && prefs.homeMarkerEnabled;
 
   const isSavedCollection = kind === 'bookmarks' || kind === 'favourites';
   const effectiveHideBoosts = !isSavedCollection && prefs.hideBoosts;

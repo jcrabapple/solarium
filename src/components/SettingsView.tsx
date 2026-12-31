@@ -624,6 +624,23 @@ export const SettingsView: React.FC = () => {
                   onClick={() => updatePrefs({ catchupEnabled: !prefs.catchupEnabled })}
                 />
               </div>
+              <div className="toggle-row">
+                <div className="toggle-row-label">
+                  <label htmlFor="pref-home-marker-enabled">Track unread Home posts since last visit</label>
+                  <span id="pref-home-marker-enabled-note" className="toggle-row-note">
+                    Show the “unread posts since your last visit” banner, unread divider, and synced Home reading position.
+                  </span>
+                </div>
+                <button
+                  id="pref-home-marker-enabled"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.homeMarkerEnabled}
+                  aria-describedby="pref-home-marker-enabled-note"
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ homeMarkerEnabled: !prefs.homeMarkerEnabled })}
+                />
+              </div>
 
               <div className="form-grid-2col" style={{ marginTop: 12 }}>
                 <div>

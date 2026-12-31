@@ -83,6 +83,7 @@ export interface UserPreferences {
   defaultMuteNotifications: boolean;
   pinTrending: boolean;
   catchupEnabled: boolean;
+  homeMarkerEnabled: boolean;
   fediscrobbleEnabled: boolean;
   fediscrobbleShowOnPosts: boolean;
   fediscrobbleOriginalPostsOnly: boolean;
@@ -300,6 +301,7 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteNotifications: true,
   pinTrending: false,
   catchupEnabled: true,
+  homeMarkerEnabled: false,
   fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: true,
   fediscrobbleOriginalPostsOnly: false,
@@ -1411,7 +1413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const groupedNotifsPromise = client.getGroupedNotifications({ limit: 20 }).catch(() => null);
     const serverMarkerPromise = client.getNotificationMarker().catch(() => null);
     const homeMarkerPromise =
-      typeof client.getHomeMarker === 'function'
+      prefsRef.current.homeMarkerEnabled && typeof client.getHomeMarker === 'function'
         ? client
             .getHomeMarker()
             .catch(() => null)
@@ -1500,6 +1502,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       collectionsPromise,
     ]);
   }, [client, sessionKey, announce]);
+
+  // Hydrate Home reading marker if user enables it mid-session
+  useEffect(() => {
+    if (!prefs.homeMarkerEnabled || !sessionKey || !client?.isAuthenticated) return;
+    if (typeof client.getHomeMarker !== 'function') return;
+    const sessionGen = sessionGenRef.current;
+    let cancelled = false;
+    void client
+      .getHomeMarker()
+      .catch(() => null)
+      .then((serverHomeMarker) => {
+        if (cancelled || sessionGenRef.current !== sessionGen) return;
+        let localHomeMarker: string | null = null;
+        try {
+          localHomeMarker = localStorage.getItem(homeReadStorageKey(sessionKey));
+        } catch {
+          localHomeMarker = null;
+        }
+        const merged = mergeHomeMarkerIds(serverHomeMarker, localHomeMarker);
+        if (merged && merged !== localHomeMarker) {
+          try {
+            localStorage.setItem(homeReadStorageKey(sessionKey), merged);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        setHomeMarkerState((prev) => {
+          const prevId = prev.sessionId === sessionKey ? prev.lastReadId : null;
+          return {
+            sessionId: sessionKey,
+            lastReadId: mergeHomeMarkerIds(merged, prevId),
+          };
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [prefs.homeMarkerEnabled, client, sessionKey]);
 
   const refreshLists = useCallback(async () => {
     if (!client || !sessionKey || !client.isAuthenticated) {
@@ -2168,7 +2208,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveHomeMarker = useCallback(
     (lastReadId: string) => {
-      if (!sessionKey || !client?.isAuthenticated || !lastReadId) return;
+      if (!prefsRef.current.homeMarkerEnabled || !sessionKey || !client?.isAuthenticated || !lastReadId) return;
       try {
         localStorage.setItem(homeReadStorageKey(sessionKey), lastReadId);
       } catch {
