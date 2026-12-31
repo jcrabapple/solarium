@@ -408,6 +408,10 @@ button {
   display: none;
 }
 
+.mobile-search-drawer-header {
+  display: none;
+}
+
 .nav-list {
   list-style: none;
   margin: 0;
@@ -6171,6 +6175,12 @@ button {
   }
   .btn.tablet-search-btn {
     display: inline-flex;
+  }
+  .mobile-search-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 4px;
   }
   .drawer-backdrop-tablet {
     display: block;
