@@ -50,6 +50,11 @@ vi.mock('../state/AppContext', () => ({
     capabilities: mockState.capabilities,
     currentAccount: mockState.currentAccount,
   }),
+  useAppSession: () => ({
+    client: mockState.client,
+    capabilities: mockState.capabilities,
+    currentAccount: mockState.currentAccount,
+  }),
   useAppActions: () => ({
     syncCurrentAccount: mockState.syncCurrentAccount,
     setEditProfileOpen: mockState.setEditProfileOpen,
@@ -58,6 +63,10 @@ vi.mock('../state/AppContext', () => ({
     confirm: mockState.confirm,
   }),
   useAppOverlays: () => ({
+    editProfileOpen: mockState.editProfileOpen,
+    confirmDialog: mockState.confirmDialog,
+  }),
+  useAppModals: () => ({
     editProfileOpen: mockState.editProfileOpen,
     confirmDialog: mockState.confirmDialog,
   }),

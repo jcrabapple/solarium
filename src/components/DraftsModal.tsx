@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   deleteDraft,
@@ -68,9 +68,9 @@ function describeDraftContext(draft: DraftRecord): {
 }
 
 export const DraftsModal: React.FC = () => {
-  const { activeSession, client } = useAppCore();
+  const { activeSession, client } = useAppSession();
   const { setDraftsModalOpen, openComposer, announce, confirm } = useAppActions();
-  const { draftsModalOpen } = useAppOverlays();
+  const { draftsModalOpen } = useAppModals();
 
   const [busyId, setBusyId] = useState<string | null>(null);
 

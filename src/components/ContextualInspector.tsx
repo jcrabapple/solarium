@@ -17,7 +17,13 @@ import type {
   Status,
   StatusEdit,
 } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays, type ReactionsTab } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppInspector,
+  useAppNavigation,
+  useAppSession,
+  type ReactionsTab,
+} from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { formatFullDate } from '../utils/html';
@@ -49,7 +55,8 @@ const EMPTY_REACTION_TAB: ReactionTabState = {
 };
 
 export const ContextualInspector: React.FC = () => {
-  const { client, capabilities, currentAccount, timelineVersion } = useAppCore();
+  const { client, capabilities, currentAccount } = useAppSession();
+  const { timelineVersion } = useAppNavigation();
   const {
     backInspector,
     closeInspector,
@@ -61,7 +68,7 @@ export const ContextualInspector: React.FC = () => {
     announce,
     confirm,
   } = useAppActions();
-  const { inspector, inspectorHistory } = useAppOverlays();
+  const { inspector, inspectorHistory } = useAppInspector();
 
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);

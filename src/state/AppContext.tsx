@@ -463,24 +463,38 @@ export interface AppUnreadContextValue {
   unreadMessagesCount: number;
 }
 
-export interface AppOverlaysContextValue {
+export interface AppInspectorContextValue {
   inspector: InspectorTarget | null;
   inspectorHistory: InspectorTarget[];
+}
+
+export interface AppDrawersContextValue {
+  mobileMenuOpen: boolean;
+  mobileSearchOpen: boolean;
+}
+
+export interface AppDraftCountContextValue {
+  draftCount: number;
+}
+
+export interface AppModalsContextValue {
   composer: ComposerState;
   lightbox: LightboxState | null;
   shortcutsOpen: boolean;
   authModalOpen: boolean;
-  mobileMenuOpen: boolean;
-  mobileSearchOpen: boolean;
   reportTarget: ReportTarget | null;
   filterPostTarget: FilterPostTarget | null;
   guestInteraction: GuestInteractionPrompt | null;
   editProfileOpen: boolean;
   scheduledModalOpen: boolean;
   draftsModalOpen: boolean;
-  draftCount: number;
   confirmDialog: ConfirmDialogState | null;
 }
+
+export type AppOverlaysContextValue = AppInspectorContextValue &
+  AppDrawersContextValue &
+  AppDraftCountContextValue &
+  AppModalsContextValue;
 
 export type AppContextValue = AppCoreContextValue &
   AppActionsContextValue &
@@ -495,7 +509,10 @@ const AppNavigationContext = createContext<AppNavigationContextValue | null>(nul
 const AppActionsContext = createContext<AppActionsContextValue | null>(null);
 const AppFeedbackContext = createContext<AppFeedbackContextValue | null>(null);
 const AppUnreadContext = createContext<AppUnreadContextValue | null>(null);
-const AppOverlaysContext = createContext<AppOverlaysContextValue | null>(null);
+const AppInspectorContext = createContext<AppInspectorContextValue | null>(null);
+const AppDrawersContext = createContext<AppDrawersContextValue | null>(null);
+const AppDraftCountContext = createContext<AppDraftCountContextValue | null>(null);
+const AppModalsContext = createContext<AppModalsContextValue | null>(null);
 
 function loadStoredJson<T>(key: string, fallback: T, legacyKey?: string): T {
   try {
@@ -2581,40 +2598,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [unreadNotifCount, unreadMessagesCount],
   );
 
-  const overlaysValue = useMemo<AppOverlaysContextValue>(
+  const inspectorValue = useMemo<AppInspectorContextValue>(
     () => ({
       inspector: inspectorStack[inspectorStack.length - 1] ?? null,
       inspectorHistory: inspectorStack,
+    }),
+    [inspectorStack],
+  );
+
+  const drawersValue = useMemo<AppDrawersContextValue>(
+    () => ({
+      mobileMenuOpen,
+      mobileSearchOpen,
+    }),
+    [mobileMenuOpen, mobileSearchOpen],
+  );
+
+  const draftCountValue = useMemo<AppDraftCountContextValue>(
+    () => ({
+      draftCount,
+    }),
+    [draftCount],
+  );
+
+  const modalsValue = useMemo<AppModalsContextValue>(
+    () => ({
       composer,
       lightbox,
       shortcutsOpen,
       authModalOpen,
-      mobileMenuOpen,
-      mobileSearchOpen,
       reportTarget,
       filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
       draftsModalOpen,
-      draftCount,
       confirmDialog,
     }),
     [
-      inspectorStack,
       composer,
       lightbox,
       shortcutsOpen,
       authModalOpen,
-      mobileMenuOpen,
-      mobileSearchOpen,
       reportTarget,
       filterPostTarget,
       guestInteraction,
       editProfileOpen,
       scheduledModalOpen,
       draftsModalOpen,
-      draftCount,
       confirmDialog,
     ],
   );
@@ -2625,11 +2656,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         <AppDirectoryContext.Provider value={directoryValue}>
           <AppPrefsContext.Provider value={prefsValue}>
             <AppNavigationContext.Provider value={navigationValue}>
-              <AppOverlaysContext.Provider value={overlaysValue}>
-                <AppUnreadContext.Provider value={unreadValue}>
-                  <AppFeedbackContext.Provider value={feedbackValue}>{children}</AppFeedbackContext.Provider>
-                </AppUnreadContext.Provider>
-              </AppOverlaysContext.Provider>
+              <AppInspectorContext.Provider value={inspectorValue}>
+                <AppDrawersContext.Provider value={drawersValue}>
+                  <AppDraftCountContext.Provider value={draftCountValue}>
+                    <AppModalsContext.Provider value={modalsValue}>
+                      <AppUnreadContext.Provider value={unreadValue}>
+                        <AppFeedbackContext.Provider value={feedbackValue}>{children}</AppFeedbackContext.Provider>
+                      </AppUnreadContext.Provider>
+                    </AppModalsContext.Provider>
+                  </AppDraftCountContext.Provider>
+                </AppDrawersContext.Provider>
+              </AppInspectorContext.Provider>
             </AppNavigationContext.Provider>
           </AppPrefsContext.Provider>
         </AppDirectoryContext.Provider>
@@ -2662,6 +2699,11 @@ export function useAppNavigation(): AppNavigationContextValue {
   return ctx;
 }
 
+/**
+ * @deprecated Subscribe to the narrowest domain hook instead
+ * (`useAppSession`, `useAppDirectory`, `useAppPrefs`, or `useAppNavigation`)
+ * so unrelated domain updates do not trigger component re-renders.
+ */
 export function useAppCore(): AppCoreContextValue {
   const session = useContext(AppSessionContext);
   const directory = useContext(AppDirectoryContext);
@@ -2703,16 +2745,59 @@ export function useAppUnread(): AppUnreadContextValue {
   return ctx;
 }
 
-export function useAppOverlays(): AppOverlaysContextValue {
-  const ctx = useContext(AppOverlaysContext);
-  if (!ctx) throw new Error('useAppOverlays must be used inside AppProvider');
+export function useAppInspector(): AppInspectorContextValue {
+  const ctx = useContext(AppInspectorContext);
+  if (!ctx) throw new Error('useAppInspector must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppDrawers(): AppDrawersContextValue {
+  const ctx = useContext(AppDrawersContext);
+  if (!ctx) throw new Error('useAppDrawers must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppDraftCount(): AppDraftCountContextValue {
+  const ctx = useContext(AppDraftCountContext);
+  if (!ctx) throw new Error('useAppDraftCount must be used inside AppProvider');
+  return ctx;
+}
+
+export function useAppModals(): AppModalsContextValue {
+  const ctx = useContext(AppModalsContext);
+  if (!ctx) throw new Error('useAppModals must be used inside AppProvider');
   return ctx;
 }
 
 /**
+ * @deprecated Subscribe to the narrowest overlay hook instead
+ * (`useAppInspector`, `useAppDrawers`, `useAppDraftCount`, or `useAppModals`)
+ * so unrelated overlay updates do not trigger component re-renders.
+ */
+export function useAppOverlays(): AppOverlaysContextValue {
+  const inspectorCtx = useContext(AppInspectorContext);
+  const drawers = useContext(AppDrawersContext);
+  const draftCountCtx = useContext(AppDraftCountContext);
+  const modals = useContext(AppModalsContext);
+  if (!inspectorCtx || !drawers || !draftCountCtx || !modals) {
+    throw new Error('useAppOverlays must be used inside AppProvider');
+  }
+  return useMemo(
+    () => ({
+      ...inspectorCtx,
+      ...drawers,
+      ...draftCountCtx,
+      ...modals,
+    }),
+    [inspectorCtx, drawers, draftCountCtx, modals],
+  );
+}
+
+/**
  * @deprecated For production components, subscribe to the narrowest split hook instead
- * (`useAppSession`, `useAppDirectory`, `useAppPrefs`, `useAppNavigation`, `useAppCore`,
- * `useAppActions`, `useAppFeedback`, `useAppUnread`, or `useAppOverlays`)
+ * (`useAppSession`, `useAppDirectory`, `useAppPrefs`, `useAppNavigation`,
+ * `useAppActions`, `useAppFeedback`, `useAppUnread`, `useAppInspector`,
+ * `useAppDrawers`, `useAppDraftCount`, or `useAppModals`)
  * so unrelated updates do not trigger subtree re-renders.
  */
 export function useApp(): AppContextValue {
@@ -2723,8 +2808,23 @@ export function useApp(): AppContextValue {
   const actions = useContext(AppActionsContext);
   const feedback = useContext(AppFeedbackContext);
   const unread = useContext(AppUnreadContext);
-  const overlays = useContext(AppOverlaysContext);
-  if (!session || !directory || !prefsCtx || !navigation || !actions || !feedback || !unread || !overlays) {
+  const inspectorCtx = useContext(AppInspectorContext);
+  const drawers = useContext(AppDrawersContext);
+  const draftCountCtx = useContext(AppDraftCountContext);
+  const modals = useContext(AppModalsContext);
+  if (
+    !session ||
+    !directory ||
+    !prefsCtx ||
+    !navigation ||
+    !actions ||
+    !feedback ||
+    !unread ||
+    !inspectorCtx ||
+    !drawers ||
+    !draftCountCtx ||
+    !modals
+  ) {
     throw new Error('useApp must be used inside AppProvider');
   }
   return useMemo(
@@ -2740,8 +2840,23 @@ export function useApp(): AppContextValue {
       ...actions,
       ...feedback,
       ...unread,
-      ...overlays,
+      ...inspectorCtx,
+      ...drawers,
+      ...draftCountCtx,
+      ...modals,
     }),
-    [session, directory, prefsCtx, navigation, actions, feedback, unread, overlays],
+    [
+      session,
+      directory,
+      prefsCtx,
+      navigation,
+      actions,
+      feedback,
+      unread,
+      inspectorCtx,
+      drawers,
+      draftCountCtx,
+      modals,
+    ],
   );
 }

@@ -34,10 +34,26 @@ vi.mock('../state/AppContext', async (importOriginal) => {
     ...actual,
     useAppCore: (...args: unknown[]) =>
       mockUseAppCore.getMockImplementation() ? mockUseAppCore(...args) : actual.useAppCore(),
+    useAppSession: (...args: unknown[]) =>
+      mockUseAppCore.getMockImplementation() ? mockUseAppCore(...args) : actual.useAppSession(),
+    useAppDirectory: (...args: unknown[]) =>
+      mockUseAppCore.getMockImplementation() ? mockUseAppCore(...args) : actual.useAppDirectory(),
+    useAppPrefs: (...args: unknown[]) =>
+      mockUseAppCore.getMockImplementation() ? mockUseAppCore(...args) : actual.useAppPrefs(),
+    useAppNavigation: (...args: unknown[]) =>
+      mockUseAppCore.getMockImplementation() ? mockUseAppCore(...args) : actual.useAppNavigation(),
     useAppActions: (...args: unknown[]) =>
       mockUseAppActions.getMockImplementation() ? mockUseAppActions(...args) : actual.useAppActions(),
     useAppOverlays: (...args: unknown[]) =>
       mockUseAppOverlays.getMockImplementation() ? mockUseAppOverlays(...args) : actual.useAppOverlays(),
+    useAppInspector: (...args: unknown[]) =>
+      mockUseAppOverlays.getMockImplementation() ? mockUseAppOverlays(...args) : actual.useAppInspector(),
+    useAppDrawers: (...args: unknown[]) =>
+      mockUseAppOverlays.getMockImplementation() ? mockUseAppOverlays(...args) : actual.useAppDrawers(),
+    useAppDraftCount: (...args: unknown[]) =>
+      mockUseAppOverlays.getMockImplementation() ? mockUseAppOverlays(...args) : actual.useAppDraftCount(),
+    useAppModals: (...args: unknown[]) =>
+      mockUseAppOverlays.getMockImplementation() ? mockUseAppOverlays(...args) : actual.useAppModals(),
   };
 });
 

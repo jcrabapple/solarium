@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, HelpCircle } from 'lucide-react';
-import { useAppActions, useAppOverlays, type ConfirmDialogState } from '../state/AppContext';
+import { useAppActions, useAppModals, type ConfirmDialogState } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 interface ConfirmDialogContentProps {
@@ -90,7 +90,7 @@ const ConfirmDialogContent: React.FC<ConfirmDialogContentProps> = ({ dialog, onR
 };
 
 export const ConfirmDialog: React.FC = () => {
-  const { confirmDialog } = useAppOverlays();
+  const { confirmDialog } = useAppModals();
   const { resolveConfirm } = useAppActions();
 
   if (!confirmDialog) return null;

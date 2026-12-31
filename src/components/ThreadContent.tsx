@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { isAbortError } from '../api/client';
 import type { CredentialAccount, Status, StatusContext, Visibility } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppPrefs, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { inlineReplyDraftId } from '../utils/drafts';
 import {
@@ -84,7 +84,8 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
   onBack,
   backLabel = 'Home',
 }) => {
-  const { client, currentAccount, prefs } = useAppCore();
+  const { client, currentAccount } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     openInspector,
     closeInspector,

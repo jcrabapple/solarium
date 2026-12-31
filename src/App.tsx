@@ -3,9 +3,14 @@ import { Bell, Compass, Home, Mail, Menu, PenSquare, Search, Settings, Sun } fro
 import {
   AppProvider,
   useAppActions,
-  useAppCore,
+  useAppDirectory,
+  useAppDrawers,
   useAppFeedback,
-  useAppOverlays,
+  useAppInspector,
+  useAppModals,
+  useAppNavigation,
+  useAppPrefs,
+  useAppSession,
   useAppUnread,
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -84,15 +89,14 @@ const ModalLoadingFallback: React.FC = () => (
 );
 
 const GlobalKeyboardShortcuts: React.FC = () => {
-  const { activeSession } = useAppCore();
+  const { activeSession } = useAppSession();
+  const { inspector } = useAppInspector();
+  const { mobileMenuOpen, mobileSearchOpen } = useAppDrawers();
   const {
-    inspector,
     composer,
     lightbox,
     shortcutsOpen,
     authModalOpen,
-    mobileMenuOpen,
-    mobileSearchOpen,
     reportTarget,
     filterPostTarget,
     guestInteraction,
@@ -100,7 +104,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     scheduledModalOpen,
     confirmDialog,
     draftsModalOpen,
-  } = useAppOverlays();
+  } = useAppModals();
   const {
     closeInspector,
     openComposer,
@@ -193,8 +197,8 @@ const GlobalKeyboardShortcuts: React.FC = () => {
 };
 
 const MobileMenuButton: React.FC = () => {
-  const { currentAccount } = useAppCore();
-  const { mobileMenuOpen } = useAppOverlays();
+  const { currentAccount } = useAppSession();
+  const { mobileMenuOpen } = useAppDrawers();
   const { setMobileMenuOpen } = useAppActions();
 
   return (
@@ -227,7 +231,7 @@ const MobileMenuButton: React.FC = () => {
 };
 
 const MobileSearchButton: React.FC = () => {
-  const { mobileSearchOpen } = useAppOverlays();
+  const { mobileSearchOpen } = useAppDrawers();
   const { setMobileSearchOpen } = useAppActions();
 
   return (
@@ -272,7 +276,7 @@ const OverlayModalsHost: React.FC = () => {
     lightbox,
     shortcutsOpen,
     authModalOpen,
-  } = useAppOverlays();
+  } = useAppModals();
 
   const hasOverlayModal =
     composer.open ||
@@ -299,7 +303,7 @@ const OverlayModalsHost: React.FC = () => {
 
 const FeedbackAnnouncer: React.FC = () => {
   const { toast, liveMessage } = useAppFeedback();
-  const { lightbox } = useAppOverlays();
+  const { lightbox } = useAppModals();
 
   return (
     <>
@@ -341,14 +345,13 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
   mobileNavRef,
   overlayModalsRef,
 }) => {
+  const { inspector } = useAppInspector();
+  const { mobileMenuOpen, mobileSearchOpen } = useAppDrawers();
   const {
-    inspector,
     composer,
     lightbox,
     shortcutsOpen,
     authModalOpen,
-    mobileMenuOpen,
-    mobileSearchOpen,
     reportTarget,
     filterPostTarget,
     guestInteraction,
@@ -356,7 +359,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     scheduledModalOpen,
     confirmDialog,
     draftsModalOpen,
-  } = useAppOverlays();
+  } = useAppModals();
   const isCompactViewport = useCompactViewport();
 
   const hasConfirmDialog = Boolean(confirmDialog);
@@ -416,20 +419,10 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
   return null;
 };
 
-const SolariumWorkspace: React.FC = () => {
-  const { activeSession, client, lists, route, prefs } = useAppCore();
-  const { navigate, openComposer } = useAppActions();
-  const skipLinkRef = useRef<HTMLAnchorElement>(null);
-  const appShellRef = useRef<HTMLDivElement>(null);
-  const mainRef = useRef<HTMLElement>(null);
-  const mobileNavRef = useRef<HTMLElement>(null);
-  const overlayModalsRef = useRef<HTMLDivElement>(null);
-
-  useChromeScrollOffsets({
-    active: Boolean(activeSession && client),
-    route,
-    fontScale: prefs.fontScale,
-  });
+const DocumentTitleSync: React.FC = () => {
+  const { activeSession } = useAppSession();
+  const { route } = useAppNavigation();
+  const { lists } = useAppDirectory();
 
   const documentTitle = activeSession
     ? routeToTitle(route, { lists })
@@ -438,6 +431,51 @@ const SolariumWorkspace: React.FC = () => {
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle, route]);
+
+  return null;
+};
+
+const ChromeScrollOffsetsSync: React.FC = () => {
+  const { activeSession, client } = useAppSession();
+  const { route } = useAppNavigation();
+  const { prefs } = useAppPrefs();
+
+  useChromeScrollOffsets({
+    active: Boolean(activeSession && client),
+    route,
+    fontScale: prefs.fontScale,
+  });
+
+  return null;
+};
+
+const ListTimelineRoute: React.FC<{ sessionId: string; listId: string; title?: string }> = ({
+  sessionId,
+  listId,
+  title,
+}) => {
+  const { lists } = useAppDirectory();
+  const resolvedTitle = title || lists.find((l) => l.id === listId)?.title || 'List';
+  return (
+    <TimelineView
+      key={`${sessionId}:list:${listId}`}
+      kind="list"
+      listId={listId}
+      title={resolvedTitle}
+      subtitle="Curated list timeline"
+    />
+  );
+};
+
+const SolariumWorkspace: React.FC = () => {
+  const { activeSession, client } = useAppSession();
+  const { route } = useAppNavigation();
+  const { navigate, openComposer } = useAppActions();
+  const skipLinkRef = useRef<HTMLAnchorElement>(null);
+  const appShellRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const overlayModalsRef = useRef<HTMLDivElement>(null);
 
   if (!activeSession) {
     return (
@@ -491,10 +529,15 @@ const SolariumWorkspace: React.FC = () => {
         return <TimelineView key={`${activeSession.id}:favourites`} kind="favourites" title="Favorites" subtitle="Posts you’ve starred" />;
       case 'lists':
         return <ListsView />;
-      case 'list': {
-        const resolvedTitle = route.title || lists.find((l) => l.id === route.listId)?.title || 'List';
-        return <TimelineView key={`${activeSession.id}:list:${route.listId}`} kind="list" listId={route.listId} title={resolvedTitle} subtitle="Curated list timeline" />;
-      }
+      case 'list':
+        return (
+          <ListTimelineRoute
+            key={`${activeSession.id}:list:${route.listId}`}
+            sessionId={activeSession.id}
+            listId={route.listId}
+            title={route.title}
+          />
+        );
       case 'tag':
         return <TimelineView key={`${activeSession.id}:tag:${route.tag}`} kind="tag" tag={route.tag} title={`#${route.tag}`} subtitle="Hashtag timeline" />;
       case 'notifications':
@@ -661,7 +704,7 @@ const SolariumWorkspace: React.FC = () => {
 };
 
 const ConfirmDialogHost: React.FC = () => {
-  const { confirmDialog } = useAppOverlays();
+  const { confirmDialog } = useAppModals();
   if (!confirmDialog) return null;
   return (
     <Suspense fallback={null}>
@@ -673,6 +716,8 @@ const ConfirmDialogHost: React.FC = () => {
 export const App: React.FC = () => (
   <ErrorBoundary>
     <AppProvider>
+      <DocumentTitleSync />
+      <ChromeScrollOffsetsSync />
       <GlobalKeyboardShortcuts />
       <SolariumWorkspace />
       <ConfirmDialogHost />

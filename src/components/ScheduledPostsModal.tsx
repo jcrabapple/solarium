@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarClock, Clock, Trash2 } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import {
   formatContentWarning,
@@ -20,9 +20,9 @@ function toLocalDateTimeValue(iso: string): string {
 }
 
 export const ScheduledPostsModal: React.FC = () => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { setScheduledModalOpen, announce, confirm } = useAppActions();
-  const { scheduledModalOpen } = useAppOverlays();
+  const { scheduledModalOpen } = useAppModals();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAt, setEditAt] = useState('');

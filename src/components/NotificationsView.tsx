@@ -28,7 +28,7 @@ import type {
   Status,
 } from '../api/types';
 import { CardSkeleton } from './Skeleton';
-import { useAppActions, useAppCore, type StatusMutationEvent } from '../state/AppContext';
+import { useAppActions, useAppPrefs, useAppSession, type StatusMutationEvent } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
@@ -651,7 +651,8 @@ const NotificationPageSection: React.FC<NotificationPageSectionProps> = React.me
 NotificationPageSection.displayName = 'NotificationPageSection';
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs } = useAppCore();
+  const { client, capabilities } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     navigate,
     openInspector,

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Link2, X } from 'lucide-react';
 import {
   useAppActions,
-  useAppCore,
-  useAppOverlays,
+  useAppModals,
+  useAppSession,
   type GuestInteractionAction,
 } from '../state/AppContext';
 import { htmlToPlainText, safeExternalUrl } from '../utils/html';
@@ -36,9 +36,9 @@ function getActionHeading(action: GuestInteractionAction, authorName: string | n
 }
 
 export const GuestInteractionModal: React.FC = () => {
-  const { activeSession, authError } = useAppCore();
+  const { activeSession, authError } = useAppSession();
   const { closeGuestInteraction, startOAuthFlow, announce, clearAuthError } = useAppActions();
-  const { guestInteraction, confirmDialog } = useAppOverlays();
+  const { guestInteraction, confirmDialog } = useAppModals();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const serverInputRef = useRef<HTMLInputElement>(null);

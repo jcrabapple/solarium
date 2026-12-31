@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Account, Status, Tag } from '../api/types';
-import { useAppActions, useAppCore, type SearchTab } from '../state/AppContext';
+import { useAppActions, useAppSession, type SearchTab } from '../state/AppContext';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { formatCompactNumber, htmlToPlainText } from '../utils/html';
 import {
@@ -93,7 +93,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   accountLabel,
   following = false,
 }) => {
-  const { client, capabilities, activeSession } = useAppCore();
+  const { client, capabilities, activeSession } = useAppSession();
   const { navigate, subscribeStatusMutation, announce, ensureFullTextSearchCapability } =
     useAppActions();
   const sessionKey = activeSession?.id ?? null;
