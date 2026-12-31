@@ -2,7 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ArrowDown, Bookmark, Check, Clock, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppInspector,
+  useAppNavigation,
+  useAppPrefs,
+  useAppSession,
+} from '../state/AppContext';
 import {
   MAX_SINGLE_CHUNK,
   addStatusesToLoadedIndex,
@@ -131,7 +137,7 @@ interface TimelineViewProps {
   tag?: string;
 }
 
-export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
+export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, title, subtitle, listId, tag }) => {
   const {
     activeSession,
     client,
@@ -139,10 +145,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     capabilitiesReady,
     currentAccount,
     homeLastReadId,
-    prefs,
-    timelineVersion,
     isOnline,
-  } = useAppCore();
+  } = useAppSession();
+  const { prefs } = useAppPrefs();
+  const { timelineVersion } = useAppNavigation();
   const {
     updatePrefs,
     navigate,
@@ -156,7 +162,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     confirm,
     timelineCache,
   } = useAppActions();
-  const { inspector } = useAppOverlays();
+  const { inspector } = useAppInspector();
 
   const isHomeMarkerEnabled = kind === 'home' && Boolean(client?.isAuthenticated);
 
@@ -1517,4 +1523,5 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
       )}
     </div>
   );
-};
+});
+TimelineView.displayName = 'TimelineView';

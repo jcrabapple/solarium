@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Plus, Save, Trash2, Undo2, Upload, User, UserCog, X } from 'lucide-react';
 import type { CredentialAccount } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { FileUploadButton } from './FileUploadButton';
@@ -72,9 +72,9 @@ function fieldsEqual(a: ProfileFieldDraft[], b: ProfileFieldDraft[]): boolean {
 }
 
 export const EditProfileModal: React.FC = () => {
-  const { client, capabilities, currentAccount } = useAppCore();
+  const { client, capabilities, currentAccount } = useAppSession();
   const { syncCurrentAccount, setEditProfileOpen, bumpTimeline, announce, confirm } = useAppActions();
-  const { editProfileOpen, confirmDialog } = useAppOverlays();
+  const { editProfileOpen, confirmDialog } = useAppModals();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -610,7 +610,7 @@ export const EditProfileModal: React.FC = () => {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {fields.map((f, idx) => (
-                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr auto', gap: 6 }}>
+                  <div key={idx} className="form-grid-field-row">
                     <input
                       type="text"
                       className="input"
@@ -662,7 +662,7 @@ export const EditProfileModal: React.FC = () => {
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div className="form-grid-2col">
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.82rem' }}>
                 <input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} />
                 Require follow approvals

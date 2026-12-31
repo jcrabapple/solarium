@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { Status, Tag } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppNavigation, useAppPrefs, useAppSession } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { buildTimelineEntriesFromPages } from '../utils/timeline';
@@ -127,7 +127,9 @@ export function computeTopicTagsById(
 }
 
 export const TopicsView: React.FC = () => {
-  const { client, activeSession, prefs, timelineVersion } = useAppCore();
+  const { client, activeSession } = useAppSession();
+  const { prefs } = useAppPrefs();
+  const { timelineVersion } = useAppNavigation();
   const { updatePrefs, subscribeStatusMutation, announce, navigate } = useAppActions();
   const sessionId = activeSession?.id ?? null;
   const authed = activeSession?.mode !== 'public';

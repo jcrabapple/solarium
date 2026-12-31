@@ -1,8 +1,79 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Maximize2, Volume2 } from 'lucide-react';
 import type { MediaAttachment } from '../api/types';
 import { useAppActions, useAppPrefs } from '../state/AppContext';
+import { observeElement } from '../utils/intersectionObserver';
 import { ResilientImage } from './ResilientImage';
+
+const GIFV_VIEWPORT_MARGIN = '100px 0px';
+
+function safePlay(video: HTMLVideoElement): void {
+  try {
+    const result = video.play();
+    if (result && typeof result.catch === 'function') {
+      result.catch(() => {});
+    }
+  } catch {
+    // Ignore environments where HTMLMediaElement.play is blocked or unimplemented
+  }
+}
+
+function safePause(video: HTMLVideoElement): void {
+  try {
+    video.pause();
+  } catch {
+    // Ignore environments where HTMLMediaElement.pause is unimplemented
+  }
+}
+
+interface GifvVideoProps {
+  attachment: MediaAttachment;
+  autoplayGifs: boolean;
+}
+
+const GifvVideo: React.FC<GifvVideoProps> = ({ attachment, autoplayGifs }) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const wasAutoplayEnabledRef = useRef(false);
+  const hasIO = typeof IntersectionObserver !== 'undefined';
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !hasIO) {
+      return;
+    }
+
+    if (!autoplayGifs) {
+      if (wasAutoplayEnabledRef.current) {
+        safePause(video);
+        wasAutoplayEnabledRef.current = false;
+      }
+      return;
+    }
+
+    wasAutoplayEnabledRef.current = true;
+    return observeElement(video, GIFV_VIEWPORT_MARGIN, (isIntersecting) => {
+      if (isIntersecting) {
+        safePlay(video);
+      } else {
+        safePause(video);
+      }
+    });
+  }, [autoplayGifs, hasIO]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={attachment.url}
+      poster={attachment.preview_url ?? undefined}
+      preload="none"
+      controls
+      autoPlay={!hasIO && autoplayGifs}
+      loop
+      muted
+      aria-label={attachment.description || 'Video attachment'}
+    />
+  );
+};
 
 interface MediaGridProps {
   attachments: MediaAttachment[];
@@ -64,15 +135,17 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
             >
               {att.type === 'video' || att.type === 'gifv' ? (
                 <>
-                  <video
-                    src={att.url}
-                    poster={att.preview_url ?? undefined}
-                    controls
-                    autoPlay={att.type === 'gifv' && prefs.autoplayGifs}
-                    loop={att.type === 'gifv'}
-                    muted={att.type === 'gifv'}
-                    aria-label={att.description || 'Video attachment'}
-                  />
+                  {att.type === 'gifv' ? (
+                    <GifvVideo attachment={att} autoplayGifs={prefs.autoplayGifs} />
+                  ) : (
+                    <video
+                      src={att.url}
+                      poster={att.preview_url ?? undefined}
+                      preload="none"
+                      controls
+                      aria-label={att.description || 'Video attachment'}
+                    />
+                  )}
                   <button
                     type="button"
                     className="media-expand-btn"
@@ -103,7 +176,7 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
                   }}
                 >
                   <Volume2 size={28} aria-hidden="true" />
-                  <audio src={att.url} controls style={{ width: '100%' }} />
+                  <audio src={att.url} preload="none" controls style={{ width: '100%' }} />
                 </div>
               ) : (
                 <>

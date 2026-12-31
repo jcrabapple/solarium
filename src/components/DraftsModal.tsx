@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   deleteDraft,
@@ -21,6 +21,11 @@ import {
   type DraftRecord,
 } from '../utils/drafts';
 import { formatFullDate, formatRelativeTime } from '../utils/html';
+import {
+  formatContentWarning,
+  formatScheduledTimestamp,
+  formatVisibilityBadge,
+} from '../utils/labels';
 import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
@@ -63,9 +68,9 @@ function describeDraftContext(draft: DraftRecord): {
 }
 
 export const DraftsModal: React.FC = () => {
-  const { activeSession, client } = useAppCore();
+  const { activeSession, client } = useAppSession();
   const { setDraftsModalOpen, openComposer, announce, confirm } = useAppActions();
-  const { draftsModalOpen } = useAppOverlays();
+  const { draftsModalOpen } = useAppModals();
 
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -221,13 +226,13 @@ export const DraftsModal: React.FC = () => {
                         <Clock size={12} aria-hidden="true" />
                         {formatRelativeTime(updatedIso)}
                       </span>
-                      <span className="cap-chip">{item.visibility}</span>
+                      <span className="cap-chip">{formatVisibilityBadge(item.visibility)}</span>
                     </div>
                   </div>
 
                   {item.showCW && item.spoilerText.trim() && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--fav-color)', fontWeight: 600 }}>
-                      CW: {item.spoilerText}
+                      {formatContentWarning(item.spoilerText)}
                     </div>
                   )}
 
@@ -285,7 +290,7 @@ export const DraftsModal: React.FC = () => {
                       {item.scheduleOpen && item.scheduledAt && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <CalendarClock size={12} aria-hidden="true" />
-                          Scheduled: {item.scheduledAt}
+                          Scheduled: {formatScheduledTimestamp(item.scheduledAt)}
                         </span>
                       )}
                     </div>

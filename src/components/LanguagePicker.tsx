@@ -1,4 +1,4 @@
-import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Globe, Search } from 'lucide-react';
 import {
   filterLanguageOptions,
@@ -48,6 +48,8 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [keyboardNavCount, setKeyboardNavCount] = useState(0);
+  const [liveStatus, setLiveStatus] = useState('');
   const [recentCodes, setRecentCodes] = useState<string[]>(() => loadRecentLanguages());
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
 
@@ -55,8 +57,12 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const navigationSourceRef = useRef<'keyboard' | 'pointer' | null>(null);
 
+  const popoverId = useId();
   const listboxId = useId();
+  const recentHeadingId = useId();
+  const allHeadingId = useId();
 
   const normalizedValue = normalizeLanguageCode(value);
   const allOptions = useMemo<LanguageOption[]>(() => getAllLanguageOptions(), []);
@@ -65,6 +71,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
     setOpen(false);
     setQuery('');
     setActiveIndex(0);
+    navigationSourceRef.current = null;
   };
 
   const { closeAndRestoreFocus } = usePopoverDialog({
@@ -196,19 +203,31 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (flatItems.length > 0) {
+        navigationSourceRef.current = 'keyboard';
         setActiveIndex((prev) => (prev + 1) % flatItems.length);
+        setKeyboardNavCount((prev) => prev + 1);
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (flatItems.length > 0) {
+        navigationSourceRef.current = 'keyboard';
         setActiveIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
+        setKeyboardNavCount((prev) => prev + 1);
       }
     } else if (e.key === 'Home') {
       e.preventDefault();
-      if (flatItems.length > 0) setActiveIndex(0);
+      if (flatItems.length > 0) {
+        navigationSourceRef.current = 'keyboard';
+        setActiveIndex(0);
+        setKeyboardNavCount((prev) => prev + 1);
+      }
     } else if (e.key === 'End') {
       e.preventDefault();
-      if (flatItems.length > 0) setActiveIndex(flatItems.length - 1);
+      if (flatItems.length > 0) {
+        navigationSourceRef.current = 'keyboard';
+        setActiveIndex(flatItems.length - 1);
+        setKeyboardNavCount((prev) => prev + 1);
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (clampedActiveIndex >= 0 && flatItems[clampedActiveIndex]) {
@@ -226,6 +245,37 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   const activeItem = clampedActiveIndex >= 0 ? flatItems[clampedActiveIndex] : null;
   const activeOptionId = activeItem ? `${listboxId}-opt-${activeItem.code || 'auto'}` : undefined;
 
+  useEffect(() => {
+    if (!open || !activeOptionId || navigationSourceRef.current !== 'keyboard') return;
+    navigationSourceRef.current = null;
+    document.getElementById(activeOptionId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeOptionId, keyboardNavCount]);
+
+  useEffect(() => {
+    if (!open) {
+      setLiveStatus('');
+      return;
+    }
+    if (flatItems.length === 0) {
+      setLiveStatus('No matching languages.');
+      return;
+    }
+    if (!trimmedQuery) {
+      setLiveStatus('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLiveStatus(
+        flatItems.length === 1
+          ? '1 matching language.'
+          : `${flatItems.length} matching languages.`,
+      );
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open, flatItems.length, trimmedQuery]);
+
   let runningIndex = 0;
 
   const renderOption = (item: PickerItem) => {
@@ -240,9 +290,13 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
         id={optionId}
         type="button"
         role="option"
+        tabIndex={-1}
         aria-selected={isSelected}
         className={`language-picker-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}`}
-        onMouseEnter={() => setActiveIndex(idx)}
+        onMouseEnter={() => {
+          navigationSourceRef.current = 'pointer';
+          setActiveIndex(idx);
+        }}
         onClick={() => selectCode(item.code)}
       >
         <span className="language-picker-option-label">{item.label}</span>
@@ -261,6 +315,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
         aria-label={ariaLabel ? `${ariaLabel}: ${triggerDisplayLabel}` : undefined}
         title={ariaLabel ? `${ariaLabel}: ${triggerDisplayLabel}` : triggerDisplayLabel}
         onClick={handleToggleOpen}
@@ -273,6 +328,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
       {open && (
         <div
           ref={popoverRef}
+          id={popoverId}
           tabIndex={-1}
           className="language-picker-popover"
           style={popoverStyle}
@@ -287,7 +343,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
                 type="text"
                 className="input"
                 role="combobox"
-                aria-expanded="true"
+                aria-expanded={flatItems.length > 0}
                 aria-autocomplete="list"
                 aria-controls={listboxId}
                 aria-activedescendant={activeOptionId}
@@ -295,6 +351,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
                 placeholder={searchPlaceholder}
                 value={query}
                 onChange={(e) => {
+                  navigationSourceRef.current = null;
                   setQuery(e.target.value);
                   setActiveIndex(0);
                 }}
@@ -303,28 +360,64 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
             </div>
           </div>
 
-          <div id={listboxId} className="language-picker-list" role="listbox" aria-label={dialogLabel}>
-            {flatItems.length === 0 ? (
-              <div className="language-picker-empty">No matching languages.</div>
-            ) : (
-              <>
-                {autoItem && <div className="language-picker-group">{renderOption(autoItem)}</div>}
+          {flatItems.length === 0 && (
+            <div className="language-picker-empty">No matching languages.</div>
+          )}
 
-                {recentItems.length > 0 && (
-                  <div className="language-picker-group">
-                    <div className="language-picker-section">Recent</div>
-                    {recentItems.map(renderOption)}
-                  </div>
-                )}
-
-                {allItems.length > 0 && (
-                  <div className="language-picker-group">
-                    {!trimmedQuery && <div className="language-picker-section">All languages</div>}
-                    {allItems.map(renderOption)}
-                  </div>
-                )}
-              </>
+          <div
+            id={listboxId}
+            className="language-picker-list"
+            role="listbox"
+            tabIndex={-1}
+            aria-label={dialogLabel}
+            hidden={flatItems.length === 0}
+          >
+            {autoItem && (
+              <div className="language-picker-group" role="group" aria-label="Automatic language">
+                {renderOption(autoItem)}
+              </div>
             )}
+
+            {recentItems.length > 0 && (
+              <div
+                className="language-picker-group"
+                role="group"
+                aria-labelledby={recentHeadingId}
+              >
+                <div
+                  id={recentHeadingId}
+                  className="language-picker-section"
+                  role="presentation"
+                >
+                  Recent
+                </div>
+                {recentItems.map(renderOption)}
+              </div>
+            )}
+
+            {allItems.length > 0 && (
+              <div
+                className="language-picker-group"
+                role="group"
+                aria-labelledby={!trimmedQuery ? allHeadingId : undefined}
+                aria-label={trimmedQuery ? 'Matching languages' : undefined}
+              >
+                {!trimmedQuery && (
+                  <div
+                    id={allHeadingId}
+                    className="language-picker-section"
+                    role="presentation"
+                  >
+                    All languages
+                  </div>
+                )}
+                {allItems.map(renderOption)}
+              </div>
+            )}
+          </div>
+
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {liveStatus}
           </div>
         </div>
       )}

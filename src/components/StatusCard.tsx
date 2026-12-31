@@ -42,6 +42,7 @@ import {
 import { usePendingActions } from '../state/usePendingActions';
 import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
+import { Avatar } from './Avatar';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
@@ -706,7 +707,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               aria-label={`View profile of ${localStatus.account.display_name || localStatus.account.username}`}
               style={{ padding: 0, flexShrink: 0 }}
             >
-              <img
+              <Avatar
                 src={localStatus.account.avatar_static || localStatus.account.avatar}
                 alt=""
                 className={`avatar ${compact ? 'avatar-sm' : ''}`}
@@ -1177,7 +1178,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                     !quoteAllowed
                       ? 'Author disabled quotes on this post'
                       : canInteract
-                        ? 'Quote this post (Mastodon 4.5+/5.0)'
+                        ? 'Quote this post'
                         : 'Sign in or interact to quote this post'
                   }
                   icon={<Quote size={18} aria-hidden="true" />}

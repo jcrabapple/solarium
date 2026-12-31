@@ -20,7 +20,13 @@ import {
   X,
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, Status, Visibility } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppDraftCount,
+  useAppModals,
+  useAppPrefs,
+  useAppSession,
+} from '../state/AppContext';
 import {
   MEDIA_UPLOAD_CONCURRENCY,
   insertOrderedBatchMedia,
@@ -211,8 +217,8 @@ export const ComposerModal: React.FC = () => {
     capabilities,
     currentAccount,
     serverPreferences,
-    prefs,
-  } = useAppCore();
+  } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     closeComposer,
     setScheduledModalOpen,
@@ -223,7 +229,8 @@ export const ComposerModal: React.FC = () => {
     announce,
     confirm,
   } = useAppActions();
-  const { composer, draftCount, confirmDialog, draftsModalOpen, scheduledModalOpen } = useAppOverlays();
+  const { draftCount } = useAppDraftCount();
+  const { composer, confirmDialog, draftsModalOpen, scheduledModalOpen } = useAppModals();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
