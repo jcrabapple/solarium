@@ -53,6 +53,14 @@ describe('Production bundle code-splitting regression check', () => {
       'src/components/ExploreView.tsx',
       'src/components/ListsView.tsx',
       'src/components/SearchView.tsx',
+      'src/components/CompactComposer.tsx',
+      'src/components/MentionTextarea.tsx',
+      'src/components/FileUploadButton.tsx',
+      'src/state/useDraftAutosave.ts',
+      'src/utils/drafts.ts',
+      'src/utils/hashtagAutocomplete.ts',
+      'src/utils/emojiAutocomplete.ts',
+      'src/constants/visibility.ts',
     ];
 
     for (const relPath of forbiddenInEntry) {
@@ -73,6 +81,8 @@ describe('Production bundle code-splitting regression check', () => {
 
     expect(hasChunkWith('src/api/mockClient.ts')).toBe(true);
     expect(hasChunkWith('src/components/ContextualInspector.tsx')).toBe(true);
+    expect(hasChunkWith('src/components/CompactComposer.tsx')).toBe(true);
+    expect(hasChunkWith('src/utils/drafts.ts')).toBe(true);
     expect(hasChunkWith('src/components/ComposerModal.tsx')).toBe(true);
     expect(hasChunkWith('src/components/SettingsView.tsx')).toBe(true);
   }, 30_000);

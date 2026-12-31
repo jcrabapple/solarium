@@ -119,4 +119,78 @@ describe('Lazy loading, demo session restore, and keyboard shortcuts', () => {
 
     consoleErrorSpy.mockRestore();
   });
+
+  it('defers mounting Quick Compose on compact viewports (<= 1180px) until the right-rail drawer opens', async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 1180px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      const user = userEvent.setup();
+      render(<App />);
+
+      await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+        expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
+      });
+
+      // Right-rail drawer is closed on compact viewport -> CompactComposer must not be mounted
+      expect(screen.queryByLabelText(/Write a quick post/i)).not.toBeInTheDocument();
+
+      // Opening the right-rail search/discover drawer mounts Quick Compose on demand
+      const openDrawerButtons = screen.getAllByRole('button', { name: /Open search and discover/i });
+      await user.click(openDrawerButtons[0]);
+
+      expect(await screen.findByLabelText(/Write a quick post/i)).toBeInTheDocument();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it('does not mount Quick Compose for guest (public) sessions', async () => {
+    const publicSession = {
+      id: 'public:mastodon.social',
+      instance: 'mastodon.social',
+      accessToken: null,
+      mode: 'public',
+      account: null,
+      instanceInfo: null,
+    };
+    localStorage.setItem('solarium:sessions:v1', JSON.stringify([publicSession]));
+    localStorage.setItem('solarium:active-session:v1', publicSession.id);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v2/instance') || url.includes('/api/v1/instance')) {
+        return new Response(
+          JSON.stringify({ domain: 'mastodon.social', title: 'Mastodon', version: '4.3.0', description: '' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    try {
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: /Local Timeline/i })).toBeInTheDocument();
+      });
+      expect(screen.queryByRole('region', { name: /Quick post composer/i })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/Write a quick post/i)).not.toBeInTheDocument();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

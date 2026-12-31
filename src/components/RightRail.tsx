@@ -26,7 +26,6 @@ import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { THEME_OPTIONS, getThemeOption } from '../constants/themes';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
-import { QUICK_DRAFT_ID } from '../utils/drafts';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
 import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import {
@@ -39,13 +38,45 @@ import {
 import { useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
-import { CompactComposer, type CompactComposerHandle } from './CompactComposer';
+import type { CompactComposerHandle } from './CompactComposer';
 import { AccountName } from './RichText';
-import { CardSkeleton, StatusSkeleton } from './Skeleton';
+import { CardSkeleton, SkeletonLine, StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 const ContextualInspector = lazy(() =>
   import('./ContextualInspector').then((m) => ({ default: m.ContextualInspector })),
+);
+
+const CompactComposer = lazy(() =>
+  import('./CompactComposer').then((m) => ({ default: m.CompactComposer })),
+);
+
+const QUICK_COMPOSE_DRAFT_ID = 'quick';
+
+const QuickComposerLoadingFallback: React.FC = () => (
+  <div
+    className="compact-composer"
+    role="status"
+    aria-busy="true"
+    aria-label="Loading quick composer"
+  >
+    <div
+      className="skeleton-block"
+      aria-hidden="true"
+      style={{ minHeight: 74, width: '100%', borderRadius: 'var(--radius-sm)' }}
+    />
+    <div
+      aria-hidden="true"
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+    >
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <SkeletonLine width={28} height={28} radius="var(--radius-sm)" />
+        <SkeletonLine width={28} height={28} radius="var(--radius-sm)" />
+        <SkeletonLine width={28} height={28} radius="var(--radius-sm)" />
+      </div>
+      <SkeletonLine width={72} height={30} radius="var(--radius-pill)" />
+    </div>
+  </div>
 );
 
 const InspectorLoadingFallback: React.FC = () => (
@@ -655,25 +686,29 @@ export const RightRail: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <CompactComposer
-                ref={quickComposerRef}
-                inputId="quick-compose-input"
-                ariaLabel="Write a quick post"
-                placeholder="Share something thoughtful… (@ to mention, # for tags, : for emoji)"
-                submitLabel="Publish"
-                submittingLabel="Posting…"
-                surface="quick"
-                draftId={QUICK_DRAFT_ID}
-                origin="right-rail"
-                defaultVisibility={defaultVisibility}
-                minHeight={74}
-                clearTextOnContextChange
-                compactVisibilityIcon={false}
-                onPublished={() => {
-                  bumpTimeline();
-                  announce('Post published');
-                }}
-              />
+              {(!isCompactViewport || mobileSearchOpen) && (
+                <Suspense fallback={<QuickComposerLoadingFallback />}>
+                  <CompactComposer
+                    ref={quickComposerRef}
+                    inputId="quick-compose-input"
+                    ariaLabel="Write a quick post"
+                    placeholder="Share something thoughtful… (@ to mention, # for tags, : for emoji)"
+                    submitLabel="Publish"
+                    submittingLabel="Posting…"
+                    surface="quick"
+                    draftId={QUICK_COMPOSE_DRAFT_ID}
+                    origin="right-rail"
+                    defaultVisibility={defaultVisibility}
+                    minHeight={74}
+                    clearTextOnContextChange
+                    compactVisibilityIcon={false}
+                    onPublished={() => {
+                      bumpTimeline();
+                      announce('Post published');
+                    }}
+                  />
+                </Suspense>
+              )}
             </section>
           )}
 

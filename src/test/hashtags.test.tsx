@@ -183,9 +183,9 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
     expect(followedSpy).not.toHaveBeenCalled();
     expect(trendingSpy).not.toHaveBeenCalled();
 
-    const quickInput = screen.getByPlaceholderText(
+    const quickInput = (await screen.findByPlaceholderText(
       /Share something thoughtful.*# for tags/i,
-    ) as HTMLTextAreaElement;
+    )) as HTMLTextAreaElement;
     const mentionField = quickInput.closest('.mention-field') as HTMLElement;
     const liveStatus = within(mentionField).getByRole('status');
 

@@ -91,7 +91,11 @@ describe('Quick Compose emoji autocomplete and picker', () => {
     const user = userEvent.setup();
     await launchDemo(user);
 
-    const quickInput = screen.getByLabelText(/Write a quick post/i) as HTMLTextAreaElement;
+    const quickInput = (await screen.findByLabelText(
+      /Write a quick post/i,
+      {},
+      { timeout: 4000 },
+    )) as HTMLTextAreaElement;
     const mentionField = quickInput.closest('.mention-field') as HTMLElement;
     const liveStatus = within(mentionField).getByRole('status');
 
@@ -132,7 +136,7 @@ describe('Quick Compose emoji autocomplete and picker', () => {
     await launchDemo(user);
 
     const quickSection = screen.getByRole('region', { name: /Quick post composer/i });
-    const quickInput = within(quickSection).getByLabelText(/Write a quick post/i) as HTMLTextAreaElement;
+    const quickInput = (await within(quickSection).findByLabelText(/Write a quick post/i)) as HTMLTextAreaElement;
     const emojiTrigger = within(quickSection).getByRole('button', { name: /^Insert emoji$/i });
 
     await user.type(quickInput, 'Hello ');
