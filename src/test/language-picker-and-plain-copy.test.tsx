@@ -207,6 +207,9 @@ describe('LanguagePicker component', () => {
       expect(searchInput).toHaveFocus();
     });
 
+    const listbox = within(dialog).getByRole('listbox', { name: /Select post language/i });
+    expect(listbox).toHaveAttribute('tabindex', '-1');
+
     const options = dialog.querySelectorAll<HTMLButtonElement>('[role="option"]');
     expect(options.length).toBeGreaterThan(10);
     for (const option of options) {

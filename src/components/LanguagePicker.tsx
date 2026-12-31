@@ -368,6 +368,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
             id={listboxId}
             className="language-picker-list"
             role="listbox"
+            tabIndex={-1}
             aria-label={dialogLabel}
             hidden={flatItems.length === 0}
           >
