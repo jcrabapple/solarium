@@ -179,6 +179,217 @@ describe('LanguagePicker component', () => {
     expect(onChange).toHaveBeenLastCalledWith('');
     expect(trigger).toHaveFocus();
   });
+
+  it('removes listbox options from Tab order and exits the popover cleanly on Tab', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <div>
+        <LanguagePicker
+          value="en"
+          onChange={vi.fn()}
+          allowAuto
+          ariaLabel="Post language"
+          dialogLabel="Select post language"
+        />
+        <button type="button">Next control</button>
+      </div>,
+    );
+
+    const trigger = screen.getByRole('button', { name: /Post language: English/i });
+    const nextControl = screen.getByRole('button', { name: 'Next control' });
+
+    await user.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: /Select post language/i });
+    const searchInput = within(dialog).getByRole('combobox', { name: /Search languages or codes/i });
+
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+
+    const options = dialog.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    expect(options.length).toBeGreaterThan(10);
+    for (const option of options) {
+      expect(option).toHaveAttribute('tabindex', '-1');
+    }
+
+    await user.tab();
+    expect(nextControl).toHaveFocus();
+    expect(screen.queryByRole('dialog', { name: /Select post language/i })).not.toBeInTheDocument();
+  });
+
+  it('exposes valid ARIA group roles, labelledby headings, conditional aria-controls, and clean empty state', async () => {
+    const user = userEvent.setup();
+    saveRecentLanguage('fr');
+
+    render(
+      <LanguagePicker
+        value="en"
+        onChange={vi.fn()}
+        allowAuto
+        ariaLabel="Post language"
+        dialogLabel="Select post language"
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: /Post language: English/i });
+    expect(trigger).not.toHaveAttribute('aria-controls');
+
+    await user.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: /Select post language/i });
+    expect(dialog.id).toBeTruthy();
+    expect(trigger).toHaveAttribute('aria-controls', dialog.id);
+
+    const listbox = within(dialog).getByRole('listbox', { name: /Select post language/i });
+    const groups = Array.from(listbox.children);
+    expect(groups.length).toBe(3);
+    for (const group of groups) {
+      expect(group).toHaveAttribute('role', 'group');
+    }
+
+    expect(groups[0]).toHaveAttribute('aria-label', 'Automatic language');
+
+    const recentHeadingId = groups[1].getAttribute('aria-labelledby');
+    expect(recentHeadingId).toBeTruthy();
+    const recentHeading = document.getElementById(recentHeadingId!);
+    expect(recentHeading).toHaveTextContent('Recent');
+    expect(recentHeading).toHaveAttribute('role', 'presentation');
+
+    const allHeadingId = groups[2].getAttribute('aria-labelledby');
+    expect(allHeadingId).toBeTruthy();
+    const allHeading = document.getElementById(allHeadingId!);
+    expect(allHeading).toHaveTextContent('All languages');
+    expect(allHeading).toHaveAttribute('role', 'presentation');
+
+    // Filtered list group uses explicit aria-label when section heading is hidden
+    const searchInput = within(dialog).getByRole('combobox', { name: /Search languages or codes/i });
+    await user.type(searchInput, 'fr');
+    const filteredGroups = Array.from(listbox.children);
+    expect(filteredGroups.length).toBe(1);
+    expect(filteredGroups[0]).toHaveAttribute('role', 'group');
+    expect(filteredGroups[0]).toHaveAttribute('aria-label', 'Matching languages');
+    expect(filteredGroups[0]).not.toHaveAttribute('aria-labelledby');
+
+    // Empty state is rendered outside role="listbox" so listbox has no invalid children
+    await user.clear(searchInput);
+    await user.type(searchInput, 'zzzzzz');
+    const emptyState = dialog.querySelector('.language-picker-empty');
+    expect(emptyState).toHaveTextContent('No matching languages.');
+    expect(listbox.contains(emptyState)).toBe(false);
+    expect(listbox).toHaveAttribute('hidden');
+
+    // Closing removes aria-controls
+    await user.keyboard('{Escape}');
+    expect(trigger).not.toHaveAttribute('aria-controls');
+  });
+
+  it('scrolls active option into view on Arrow/Home/End keys but not on pointer hover', async () => {
+    const user = userEvent.setup();
+    const scrollIntoViewMock = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
+
+    try {
+      render(
+        <LanguagePicker
+          value="en"
+          onChange={vi.fn()}
+          allowAuto
+          ariaLabel="Post language"
+          dialogLabel="Select post language"
+        />,
+      );
+
+      const trigger = screen.getByRole('button', { name: /Post language: English/i });
+      await user.click(trigger);
+      const dialog = await screen.findByRole('dialog', { name: /Select post language/i });
+      const searchInput = within(dialog).getByRole('combobox', { name: /Search languages or codes/i });
+      await waitFor(() => {
+        expect(searchInput).toHaveFocus();
+      });
+
+      scrollIntoViewMock.mockClear();
+
+      // Pointer hover should NOT trigger scrollIntoView
+      const options = dialog.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      await user.hover(options[3]);
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+      // ArrowDown triggers scrollIntoView({ block: 'nearest' })
+      await user.keyboard('{ArrowDown}');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: 'nearest' });
+
+      // ArrowUp triggers scrollIntoView({ block: 'nearest' })
+      await user.keyboard('{ArrowUp}');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: 'nearest' });
+
+      // End triggers scrollIntoView({ block: 'nearest' })
+      await user.keyboard('{End}');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(3);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: 'nearest' });
+
+      // Home triggers scrollIntoView({ block: 'nearest' })
+      await user.keyboard('{Home}');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(4);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({ block: 'nearest' });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it('announces filtered match counts (debounced) and empty states via a polite live status region', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <LanguagePicker
+        value="en"
+        onChange={vi.fn()}
+        allowAuto
+        ariaLabel="Post language"
+        dialogLabel="Select post language"
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: /Post language: English/i });
+    await user.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: /Select post language/i });
+    const statusRegion = within(dialog).getByRole('status');
+    expect(statusRegion).toHaveAttribute('aria-live', 'polite');
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toHaveTextContent('');
+
+    const searchInput = within(dialog).getByRole('combobox', { name: /Search languages or codes/i });
+
+    // Plural debounced match count
+    await user.type(searchInput, 'an');
+    await waitFor(
+      () => {
+        expect(statusRegion.textContent).toMatch(/^\d+ matching languages\.$/);
+      },
+      { timeout: 1500 },
+    );
+
+    // Singular debounced match count
+    await user.clear(searchInput);
+    await user.type(searchInput, '日本語');
+    await waitFor(
+      () => {
+        expect(statusRegion).toHaveTextContent('1 matching language.');
+      },
+      { timeout: 1500 },
+    );
+
+    // Immediate zero-match announcement
+    await user.clear(searchInput);
+    await user.type(searchInput, 'zzzzzz');
+    expect(statusRegion).toHaveTextContent('No matching languages.');
+
+    // Cleared query clears live status
+    await user.clear(searchInput);
+    expect(statusRegion).toHaveTextContent('');
+  });
 });
 
 describe('Plain-language copy pass across Auth, Composer, Settings, and Push', () => {
