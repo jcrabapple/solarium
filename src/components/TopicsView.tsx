@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import {
   BookmarkCheck,
   Check,
@@ -458,6 +459,8 @@ export const TopicsView: React.FC = () => {
           </button>
         </div>
       </header>
+
+      <OfflineBanner />
 
       {/* Accessible Modal / Sheet for Hashtag Filters (always visible regardless of scroll position) */}
       <ModalShell

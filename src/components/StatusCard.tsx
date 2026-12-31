@@ -115,7 +115,9 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     activeSession,
     capabilities,
     currentAccount,
+    isOnline,
   } = useAppSession();
+  const offline = isOnline === false;
   const { prefs } = useAppPrefs();
   const {
     navigate,
@@ -306,6 +308,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
       syncUpdate,
       announce,
       pending,
+      isOnline: !offline,
       resolveStatus: (sourceStatus) => ensureLocalStatus(sourceStatus, true),
       confirmBoost: prefs.confirmBeforeBoost
         ? (sourceStatus) =>
@@ -1124,8 +1127,15 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               <StatusActionButton
                 label="Boost"
                 count={localStatus.reblogs_count}
-                className={localStatus.reblogged ? 'is-boosted' : undefined}
+                className={[
+                  localStatus.reblogged ? 'is-boosted' : '',
+                  canInteract && offline ? 'is-offline-guarded' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined}
                 disabled={!boostAllowed}
+                ariaDisabled={canInteract && offline}
+                title={canInteract && offline ? 'Paused while offline' : undefined}
                 pending={isPending('boost')}
                 pressed={Boolean(localStatus.reblogged)}
                 icon={<Repeat2 size={19} aria-hidden="true" />}
@@ -1139,7 +1149,14 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
               <StatusActionButton
                 label="Favorite"
                 count={localStatus.favourites_count}
-                className={localStatus.favourited ? 'is-faved' : undefined}
+                className={[
+                  localStatus.favourited ? 'is-faved' : '',
+                  canInteract && offline ? 'is-offline-guarded' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined}
+                ariaDisabled={canInteract && offline}
+                title={canInteract && offline ? 'Paused while offline' : undefined}
                 pending={isPending('fav')}
                 pressed={Boolean(localStatus.favourited)}
                 icon={<Star size={19} fill={localStatus.favourited ? 'currentColor' : 'none'} aria-hidden="true" />}
@@ -1181,10 +1198,13 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                   'action-btn',
                   localStatus.bookmarked ? 'is-bookmarked' : '',
                   isPending('bookmark') ? 'is-pending' : '',
+                  canInteract && offline ? 'is-offline-guarded' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
                 disabled={isPending('bookmark')}
+                aria-disabled={(canInteract && offline) || undefined}
+                title={canInteract && offline ? 'Paused while offline' : undefined}
                 aria-pressed={Boolean(localStatus.bookmarked)}
                 aria-busy={isPending('bookmark') || undefined}
                 aria-label={localStatus.bookmarked ? 'Remove bookmark' : 'Bookmark post'}

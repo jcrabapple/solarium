@@ -9,6 +9,7 @@ export interface StatusActionButtonProps {
   className?: string;
   pressed?: boolean;
   disabled?: boolean;
+  ariaDisabled?: boolean;
   pending?: boolean;
   title?: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -22,6 +23,7 @@ export const StatusActionButton: React.FC<StatusActionButtonProps> = ({
   className,
   pressed,
   disabled,
+  ariaDisabled,
   pending = false,
   title,
   onClick,
@@ -34,6 +36,7 @@ export const StatusActionButton: React.FC<StatusActionButtonProps> = ({
       type="button"
       className={classes}
       disabled={disabled || pending}
+      aria-disabled={ariaDisabled || undefined}
       aria-pressed={pressed}
       aria-busy={pending || undefined}
       title={title}

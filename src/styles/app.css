@@ -2052,6 +2052,14 @@ button {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.action-btn.is-offline-guarded {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.action-btn.is-offline-guarded:hover {
+  background: transparent;
+  color: inherit;
+}
 .action-btn.is-boosted {
   color: var(--boost-color);
 }
@@ -3871,6 +3879,83 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+/* Persistent Offline Status Banner */
+.offline-banner-wrap {
+  padding: 12px 20px 0;
+}
+
+.offline-banner-wrap.is-auth {
+  padding: 0;
+  grid-column: 1 / -1;
+  order: 0;
+}
+
+.offline-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--text-primary);
+}
+
+.offline-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.offline-banner-icon {
+  color: var(--fav-color);
+  flex-shrink: 0;
+}
+
+.offline-banner-copy {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+.offline-banner-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.offline-banner-detail {
+  color: var(--text-muted);
+}
+
+.offline-banner-retry {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warn-border);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.offline-banner-retry:hover {
+  background: var(--bg-surface-hover);
+}
+
+.offline-banner-retry-icon {
+  color: var(--fav-color);
+  flex-shrink: 0;
 }
 
 .view-error-panel {
@@ -6430,6 +6515,14 @@ button {
   .state-banner {
     margin: 10px 14px 0;
   }
+  .offline-banner-wrap {
+    padding: 10px 14px 0;
+  }
+  .offline-banner {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+  }
 }
 
 .empty-state {
@@ -7436,7 +7529,8 @@ button {
     animation: none;
   }
   .resilient-img,
-  .lightbox-full-img {
+  .lightbox-full-img,
+  .offline-banner-retry {
     transition: none;
   }
 }
@@ -7455,7 +7549,8 @@ button {
 }
 
 :root[data-reduce-motion='true'] .resilient-img,
-:root[data-reduce-motion='true'] .lightbox-full-img {
+:root[data-reduce-motion='true'] .lightbox-full-img,
+:root[data-reduce-motion='true'] .offline-banner-retry {
   transition: none;
 }
 

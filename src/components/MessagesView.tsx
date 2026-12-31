@@ -6,6 +6,7 @@ import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { OfflineBanner } from './OfflineBanner';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -160,6 +161,8 @@ export const MessagesView: React.FC = () => {
           </button>
         </div>
       </header>
+
+      <OfflineBanner />
 
       {loading ? (
         <CardSkeleton count={4} variant="row" showAvatar lines={2} label="Loading private messages" />

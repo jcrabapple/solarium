@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OfflineBanner } from './OfflineBanner';
 import {
   ChevronDown,
   ChevronUp,
@@ -720,6 +721,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <div className="center-header-subtitle">{headerSubtitle}</div>
         </div>
       </header>
+
+      <OfflineBanner />
 
       <div ref={controlsContainerRef} className="search-controls-shell">
         <form

@@ -12,6 +12,7 @@ import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { useProfileRelationship } from '../state/useProfileRelationship';
 import { routeToTitle } from '../utils/routing';
 import { AccountName } from './RichText';
+import { OfflineBanner } from './OfflineBanner';
 import { ProfileTrustHeader } from './ProfileTrustHeader';
 import { StatusCard } from './StatusCard';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
@@ -307,6 +308,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   if (profileState.loading) {
     return (
       <div>
+        <OfflineBanner />
         <ProfileHeaderSkeleton label="Loading profile" />
         <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
@@ -315,16 +317,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
 
   if (profileState.error) {
     return (
-      <ViewErrorState
-        message={profileState.error}
-        onRetry={profileState.retry}
-      />
+      <div>
+        <OfflineBanner />
+        <ViewErrorState
+          message={profileState.error}
+          onRetry={profileState.retry}
+        />
+      </div>
     );
   }
 
   if (!account) {
     return (
       <div>
+        <OfflineBanner />
         <ProfileHeaderSkeleton label="Loading profile" />
         <StatusSkeleton count={3} label="Loading profile posts" />
       </div>
@@ -350,6 +356,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
           <div className="center-header-subtitle">{account.statuses_count} posts</div>
         </div>
       </header>
+
+      <OfflineBanner />
 
       <ProfileTrustHeader
         account={account}

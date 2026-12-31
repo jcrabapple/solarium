@@ -14,6 +14,7 @@ vi.mock('../state/AppContext', async () => {
     ...actual,
     useAppCore: () => mockUseAppCore(),
     useAppActions: () => mockUseAppActions(),
+    useAppSession: () => ({ isOnline: true }),
   };
 });
 
