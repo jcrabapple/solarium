@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
   FolderHeart,
   History,
   Maximize2,
@@ -25,12 +24,8 @@ import { formatFullDate } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
-import {
-  ProfilePrimaryActions,
-  ProfilePrivateNote,
-  ProfileRelationshipToolbar,
-} from './ProfileRelationshipExtras';
-import { ListeningPill } from './ListeningPill';
+import { ProfileTrustHeader } from './ProfileTrustHeader';
+import { TabBar } from './TabBar';
 import { ThreadContent } from './ThreadContent';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -53,12 +48,13 @@ const EMPTY_REACTION_TAB: ReactionTabState = {
 };
 
 export const ContextualInspector: React.FC = () => {
-  const { client, currentAccount, prefs, timelineVersion } = useAppCore();
+  const { client, currentAccount, timelineVersion } = useAppCore();
   const {
     backInspector,
     closeInspector,
     openInspector,
     refreshCollections,
+    subscribeStatusMutation,
     navigate,
     announce,
     confirm,
@@ -68,6 +64,7 @@ export const ContextualInspector: React.FC = () => {
   const [profileAcc, setProfileAcc] = useState<Account | null>(null);
   const [profileRel, setProfileRel] = useState<Relationship | null>(null);
   const [profilePosts, setProfilePosts] = useState<Status[]>([]);
+  const [profileFamiliarFollowers, setProfileFamiliarFollowers] = useState<Account[]>([]);
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [reactionsStatus, setReactionsStatus] = useState<Status | null>(null);
@@ -209,6 +206,7 @@ export const ContextualInspector: React.FC = () => {
         setProfileAcc(null);
         setProfileRel(null);
         setProfilePosts([]);
+        setProfileFamiliarFollowers([]);
         setEdits([]);
         setReactionsStatus(null);
         setReactionTabs({
@@ -224,6 +222,66 @@ export const ContextualInspector: React.FC = () => {
   );
 
   const loading = inspectorState.loading;
+
+  useEffect(() => {
+    if (
+      inspectorKind !== 'profile' ||
+      !inspectorTargetId ||
+      !client?.isAuthenticated ||
+      currentAccount?.id === inspectorTargetId ||
+      typeof client.getFamiliarFollowers !== 'function'
+    ) {
+      setProfileFamiliarFollowers([]);
+      return;
+    }
+    let cancelled = false;
+    setProfileFamiliarFollowers([]);
+    void client
+      .getFamiliarFollowers([inspectorTargetId])
+      .then((res) => {
+        if (cancelled) return;
+        const entry =
+          res.find((item) => item.id === inspectorTargetId)?.accounts ??
+          res[0]?.accounts ??
+          [];
+        setProfileFamiliarFollowers(entry);
+      })
+      .catch(() => {
+        if (!cancelled) setProfileFamiliarFollowers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, inspectorKind, inspectorTargetId, currentAccount?.id]);
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setProfilePosts((prev) =>
+          prev.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        );
+        setReactionsStatus((prev) => (prev && prev.id === unwrapped.id ? unwrapped : prev));
+      } else if (ev.type === 'deleted') {
+        setProfilePosts((prev) =>
+          prev.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId),
+        );
+      } else if (ev.type === 'accountHidden') {
+        setProfilePosts((prev) =>
+          prev.filter(
+            (p) => p.account.id !== ev.accountId && p.reblog?.account.id !== ev.accountId,
+          ),
+        );
+      }
+    });
+  }, [subscribeStatusMutation]);
 
   const loadReactionsTab = useCallback(
     async (statusId: string, tab: ReactionsTab) => {
@@ -446,88 +504,22 @@ export const ContextualInspector: React.FC = () => {
           />
         ) : inspector.kind === 'profile' && profileAcc ? (
           <div>
-            {profileAcc.header && (
-              <img src={profileAcc.header_static || profileAcc.header} alt="" style={{ width: '100%', height: 110, objectFit: 'cover', display: 'block' }} />
-            )}
-            <div style={{ padding: 14 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: profileAcc.header ? -32 : 0, marginBottom: 10 }}>
-                <img
-                  src={profileAcc.avatar_static || profileAcc.avatar}
-                  alt=""
-                  className="avatar"
-                  style={{ width: 58, height: 58, border: '3px solid var(--bg-surface)' }}
-                />
-                {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                  <ProfilePrimaryActions
-                    account={profileAcc}
-                    rel={profileRel}
-                    busy={profileRelationshipBusy}
-                    onToggleFollow={handleToggleFollow}
-                    compact
-                  />
-                )}
-              </div>
-              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
-                <AccountName name={profileAcc.display_name || profileAcc.username} emojis={profileAcc.emojis} />
-              </div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>@{profileAcc.acct}</div>
-
-              {profileRel && client?.isAuthenticated && currentAccount?.id !== profileAcc.id && (
-                <ProfileRelationshipToolbar
-                  account={profileAcc}
-                  rel={profileRel}
-                  onRelChange={setProfileRel}
-                  onToggleMute={handleToggleMute}
-                  onToggleBlock={handleToggleBlock}
-                  busy={profileRelationshipBusy}
-                  compact
-                />
-              )}
-              <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                <RichText html={profileAcc.note} emojis={profileAcc.emojis} />
-              </div>
-              {prefs.fediscrobbleEnabled && prefs.fediscrobbleShowOnProfiles && (
-                <ListeningPill
-                  fields={profileAcc.fields}
-                  note={profileAcc.note}
-                  variant="profile"
-                  showArtwork={prefs.fediscrobbleShowArtwork}
-                  requireVerified={prefs.fediscrobbleRequireVerified}
-                  followingOnly={prefs.fediscrobbleFollowingOnly}
-                  isKnownFollowing={
-                    currentAccount?.id === profileAcc.id
-                      ? true
-                      : profileRel
-                        ? profileRel.following
-                        : false
-                  }
-                />
-              )}
-              <div style={{ display: 'flex', gap: 14, marginTop: 12, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                <span><strong style={{ color: 'var(--text-primary)' }}>{profileAcc.following_count}</strong> following</span>
-                <span><strong style={{ color: 'var(--text-primary)' }}>{profileAcc.followers_count}</strong> followers</span>
-              </div>
-              {profileAcc.fields.length > 0 && (
-                <div className="profile-fields">
-                  {profileAcc.fields.map((f, i) => (
-                    <div key={i} className="profile-field-row" style={{ fontSize: '0.8rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>{f.name}</span>
-                      <span className={f.verified_at ? 'verified-badge' : ''}>
-                        {f.verified_at && <CheckCircle2 size={13} aria-label="Verified link" />}
-                        <RichText html={f.value} emojis={profileAcc.emojis} />
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {profileRel && currentAccount?.id !== profileAcc.id && (
-                <ProfilePrivateNote
-                  account={profileAcc}
-                  rel={profileRel}
-                  onRelChange={setProfileRel}
-                />
-              )}
-            </div>
+            <ProfileTrustHeader
+              compact
+              account={profileAcc}
+              rel={profileRel}
+              isMe={currentAccount?.id === profileAcc.id}
+              isAuthenticated={Boolean(client?.isAuthenticated)}
+              relationshipBusy={profileRelationshipBusy}
+              familiarFollowers={profileFamiliarFollowers}
+              onToggleFollow={handleToggleFollow}
+              onToggleMute={handleToggleMute}
+              onToggleBlock={handleToggleBlock}
+              onRelChange={setProfileRel}
+              onOpenAccount={(target) =>
+                openInspector({ kind: 'profile', accountId: target.id })
+              }
+            />
             <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
               {profilePosts.map((p) => (
                 <StatusCard key={p.id} status={p} compact />
@@ -562,61 +554,38 @@ export const ContextualInspector: React.FC = () => {
 
           return (
             <div className="reactions-inspector">
-              <div
-                className="tabs-bar"
-                role="tablist"
-                aria-label="Post reactions"
-                onKeyDown={(e) => {
-                  const order: ReactionsTab[] = ['reblogs', 'favourites'];
-                  const i = order.indexOf(activeReactionsTab);
-                  let nextTab: ReactionsTab | null = null;
-                  if (e.key === 'ArrowRight') {
-                    nextTab = order[(i + 1) % order.length];
-                  } else if (e.key === 'ArrowLeft') {
-                    nextTab = order[(i - 1 + order.length) % order.length];
-                  } else if (e.key === 'Home') {
-                    nextTab = order[0];
-                  } else if (e.key === 'End') {
-                    nextTab = order[order.length - 1];
-                  }
-                  if (nextTab) {
-                    e.preventDefault();
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab });
-                    document.getElementById(`reactions-tab-${nextTab}`)?.focus();
-                  }
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-reblogs"
-                  aria-selected={activeReactionsTab === 'reblogs'}
-                  aria-controls="reactions-panel-reblogs"
-                  tabIndex={activeReactionsTab === 'reblogs' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'reblogs' })
-                  }
-                >
-                  <span>Boosted by</span>
-                  {reblogsCount !== null && <span className="reactions-tab-count">{reblogsCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="reactions-tab-favourites"
-                  aria-selected={activeReactionsTab === 'favourites'}
-                  aria-controls="reactions-panel-favourites"
-                  tabIndex={activeReactionsTab === 'favourites' ? 0 : -1}
-                  className="tab-btn"
-                  onClick={() =>
-                    openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: 'favourites' })
-                  }
-                >
-                  <span>Favorited by</span>
-                  {favouritesCount !== null && <span className="reactions-tab-count">{favouritesCount}</span>}
-                </button>
-              </div>
+              <TabBar<ReactionsTab>
+                items={[
+                  {
+                    id: 'reblogs',
+                    label: (
+                      <>
+                        <span>Boosted by</span>
+                        {reblogsCount !== null && (
+                          <span className="reactions-tab-count">{reblogsCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'favourites',
+                    label: (
+                      <>
+                        <span>Favorited by</span>
+                        {favouritesCount !== null && (
+                          <span className="reactions-tab-count">{favouritesCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]}
+                activeId={activeReactionsTab}
+                onSelect={(nextTab) =>
+                  openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab })
+                }
+                ariaLabel="Post reactions"
+                idPrefix="reactions"
+              />
 
               <div
                 role="tabpanel"

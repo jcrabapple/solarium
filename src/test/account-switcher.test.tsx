@@ -495,4 +495,128 @@ describe('Account switcher UI, sign-out confirmation, and route preservation', (
     expect(ctxRef!.activeSession?.id).toBe(publicSession.id);
     expect(ctxRef!.route).toEqual({ view: 'settings', tab: 'preferences' });
   });
+
+  it('surfaces persistent demo identity in account card, switcher, exit dialog, and clears it when switching to live OAuth', async () => {
+    const user = userEvent.setup();
+    const demoSession: AuthSession = {
+      id: 'demo:solarium.demo',
+      instance: 'solarium.demo',
+      accessToken: 'demo-token',
+      mode: 'demo',
+      account: makeAccount({
+        id: 'demo-alex',
+        username: 'alex',
+        acct: 'alex@solarium.demo',
+        display_name: 'Alex Rivera',
+      }),
+    };
+    const liveSession = makeOAuthSession('mastodon.social', {
+      id: 'acc-live',
+      username: 'elena',
+      acct: 'elena',
+      display_name: 'Elena Rostova',
+      avatar: 'https://mastodon.social/avatars/elena.png',
+      avatar_static: 'https://mastodon.social/avatars/elena.png',
+    });
+
+    await deleteDraftsForSession(demoSession.id);
+    await deleteDraftsForSession(liveSession.id);
+
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify([demoSession, liveSession]));
+    localStorage.setItem(ACTIVE_SESSION_KEY, demoSession.id);
+    fetchSpy = mockMastodonFetch({
+      'mastodon.social': liveSession.account,
+    });
+
+    let ctxRef: ReturnType<typeof useApp> | null = null;
+    const Harness: React.FC = () => {
+      ctxRef = useApp();
+      return (
+        <>
+          <LeftRail />
+          <ConfirmDialog />
+        </>
+      );
+    };
+
+    const { container } = render(
+      <AppProvider>
+        <Harness />
+      </AppProvider>,
+    );
+
+    // 1. Account card shows persistent Demo badge, tinted class, local-sandbox note, and Connect account CTA
+    const accountCard = container.querySelector('.account-card') as HTMLElement;
+    expect(accountCard).toHaveClass('is-demo');
+    expect(within(accountCard).getByText('Demo')).toBeInTheDocument();
+    expect(within(accountCard).getByText(/Local sandbox · stays on this device/i)).toBeInTheDocument();
+
+    const connectBtn = within(accountCard).getByRole('button', { name: 'Connect account' });
+    await user.click(connectBtn);
+    expect(ctxRef!.authModalOpen).toBe(true);
+    act(() => {
+      ctxRef!.setAuthModalOpen(false);
+    });
+
+    // 2. Switcher renders Demo badge next to populated Alex Rivera account, and omits it on live OAuth account
+    const switcherToggle = screen.getByRole('button', { name: /Switch or add account/i });
+    await user.click(switcherToggle);
+    const group = screen.getByRole('group', { name: /Connected accounts/i });
+
+    const demoRow = within(group).getByText('@alex@solarium.demo').closest('.account-switcher-row') as HTMLElement;
+    const liveRow = within(group).getByText('@elena@mastodon.social').closest('.account-switcher-row') as HTMLElement;
+    expect(within(demoRow).getByText('Demo')).toBeInTheDocument();
+    expect(within(liveRow).queryByText('Demo')).not.toBeInTheDocument();
+
+    // 3. Clicking Exit demo workspace opens non-destructive dialog with local-sandbox copy (no drafts)
+    await user.click(within(demoRow).getByRole('button', { name: 'Exit demo workspace' }));
+    const demoDialog = await screen.findByRole('alertdialog', { name: 'Exit demo workspace?' });
+    expect(demoDialog).toHaveAccessibleDescription(
+      'Exiting the demo workspace removes this local sandbox from your browser and clears any local demo drafts. No live Mastodon server is affected.',
+    );
+    const exitDemoBtn = within(demoDialog).getByRole('button', { name: 'Exit demo' });
+    expect(exitDemoBtn).toHaveClass('btn-primary');
+    expect(exitDemoBtn).not.toHaveClass('btn-danger');
+    await user.click(within(demoDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    // With a saved demo draft, the exit dialog reports the exact local demo draft count
+    await saveDraft(makeDraft(demoSession.id, 'composer:demo-1', 'Sample demo draft'));
+    await user.click(within(demoRow).getByRole('button', { name: 'Exit demo workspace' }));
+    const demoDraftDialog = await screen.findByRole('alertdialog', { name: 'Exit demo workspace?' });
+    expect(demoDraftDialog).toHaveAccessibleDescription(
+      'Exiting the demo workspace removes this local sandbox from your browser and clears 1 saved demo draft. No live Mastodon server is affected.',
+    );
+    await user.click(within(demoDraftDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    // 4. Switching to the live OAuth session removes demo card cues and restores live-account sign-out copy
+    await user.click(within(liveRow).getByRole('button', { name: /Elena Rostova/i }));
+    await waitFor(() => {
+      expect(ctxRef!.activeSession?.id).toBe(liveSession.id);
+    });
+    expect(accountCard).not.toHaveClass('is-demo');
+    expect(within(accountCard).queryByText('Demo')).not.toBeInTheDocument();
+    expect(within(accountCard).queryByText(/Local sandbox/i)).not.toBeInTheDocument();
+    expect(within(accountCard).queryByRole('button', { name: 'Connect account' })).not.toBeInTheDocument();
+
+    // Live session sign-out still shows danger revocation dialog
+    await user.click(screen.getByRole('button', { name: /Switch or add account/i }));
+    const liveSignOutBtn = screen.getByRole('button', { name: 'Sign out of @elena@mastodon.social' });
+    await user.click(liveSignOutBtn);
+    const liveDialog = await screen.findByRole('alertdialog', {
+      name: 'Sign out of @elena@mastodon.social?',
+    });
+    expect(liveDialog).toHaveAccessibleDescription(
+      'Signing out revokes this session and permanently deletes any saved drafts for this account.',
+    );
+    expect(within(liveDialog).getByRole('button', { name: 'Sign out' })).toHaveClass('btn-danger');
+    await user.click(within(liveDialog).getByRole('button', { name: 'Cancel' }));
+
+    await deleteDraftsForSession(demoSession.id);
+  });
 });

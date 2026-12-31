@@ -93,6 +93,77 @@ describe('buildDescendantTree', () => {
     expect(tree[0].children[0].isSelfContinuation).toBe(true);
     expect(tree[0].children[0].depth).toBe(2);
   });
+
+  it('skips descendants matching root.id and duplicate status IDs forming cycles', () => {
+    const root = makeStatus('root', 'alice', null, 0);
+    const rootCopy = makeStatus('root', 'alice', 'root', 1);
+    const r1 = makeStatus('r1', 'bob', 'root', 2);
+    const r1SelfCycle = makeStatus('r1', 'bob', 'r1', 3);
+
+    const tree = buildDescendantTree(root, [rootCopy, r1, r1SelfCycle]);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].status.id).toBe('r1');
+    expect(tree[0].children).toHaveLength(0);
+    expect(tree[0].descendantCount).toBe(0);
+  });
+
+  it('handles direct self-replies and multi-node reply cycles without infinite recursion', () => {
+    const root = makeStatus('root', 'alice', null, 0);
+
+    // Direct self-reply
+    const selfReply = makeStatus('self-1', 'bob', 'self-1', 1);
+    const selfTree = buildDescendantTree(root, [selfReply]);
+    expect(selfTree).toHaveLength(1);
+    expect(selfTree[0].status.id).toBe('self-1');
+    expect(selfTree[0].children).toHaveLength(0);
+
+    // Two-node cycle A -> B -> A (detached from root)
+    const a = makeStatus('a', 'bob', 'b', 1);
+    const b = makeStatus('b', 'carol', 'a', 2);
+    const detachedCycleTree = buildDescendantTree(root, [a, b]);
+    expect(detachedCycleTree).toEqual([]);
+
+    // Multi-node cycle reachable via duplicate IDs: root -> a -> b -> a
+    const aFromRoot = makeStatus('a', 'bob', 'root', 1);
+    const bFromA = makeStatus('b', 'carol', 'a', 2);
+    const aFromB = makeStatus('a', 'bob', 'b', 3);
+    const reachableCycleTree = buildDescendantTree(root, [aFromRoot, bFromA, aFromB]);
+    expect(reachableCycleTree).toHaveLength(1);
+    expect(reachableCycleTree[0].status.id).toBe('a');
+    expect(reachableCycleTree[0].children).toHaveLength(1);
+    expect(reachableCycleTree[0].children[0].status.id).toBe('b');
+    expect(reachableCycleTree[0].children[0].children).toHaveLength(0);
+  });
+
+  it('caps recursion depth on very deep linear chains (including same-author self-continuations)', () => {
+    const root = makeStatus('root', 'alice', null, 0);
+
+    // Deep alternating-author chain
+    const alternatingChain: Status[] = [];
+    let prevId = 'root';
+    for (let i = 1; i <= 500; i += 1) {
+      const id = `alt-${i}`;
+      alternatingChain.push(makeStatus(id, i % 2 === 0 ? 'alice' : 'bob', prevId, i));
+      prevId = id;
+    }
+    const altTree = buildDescendantTree(root, alternatingChain);
+    expect(altTree).toHaveLength(1);
+    expect(altTree[0].descendantCount).toBeLessThan(500);
+    expect(altTree[0].descendantCount).toBeGreaterThan(0);
+
+    // Deep same-author self-continuation chain (logical depth stays 2, recursion depth must still cap)
+    const selfChain: Status[] = [];
+    prevId = 'root';
+    for (let i = 1; i <= 500; i += 1) {
+      const id = `self-${i}`;
+      selfChain.push(makeStatus(id, 'bob', prevId, i));
+      prevId = id;
+    }
+    const selfTree = buildDescendantTree(root, selfChain);
+    expect(selfTree).toHaveLength(1);
+    expect(selfTree[0].descendantCount).toBeLessThan(500);
+    expect(selfTree[0].descendantCount).toBeGreaterThan(0);
+  });
 });
 
 describe('parseRemoteStatusRef & mergeRemoteContext', () => {
@@ -156,6 +227,70 @@ describe('parseRemoteStatusRef & mergeRemoteContext', () => {
 
     const addedNested = merged.context.descendants.find((s) => s.uri === missingNested.uri)!;
     expect(addedNested.in_reply_to_id).toBe('local-r1');
+  });
+
+  it('deduplicates remote statuses with duplicate IDs and distinct URIs so buildDescendantTree cannot cycle', () => {
+    const root = makeStatus('local-root', 'alice', null, 0);
+    root.uri = 'https://remote.example/notes/999';
+    root.url = 'https://remote.example/@alice/999';
+
+    const marker1 = makeStatus('cycle-1', 'bob', '999', 1);
+    marker1.uri = 'https://remote.example/notes/marker-1';
+    marker1.url = 'https://remote.example/@bob/marker-1';
+    marker1.content = '<p>marker 1</p>';
+
+    const marker2 = makeStatus('cycle-1', 'bob', 'cycle-1', 2);
+    marker2.uri = 'https://remote.example/notes/marker-2';
+    marker2.url = 'https://remote.example/@bob/marker-2';
+    marker2.content = '<p>marker 2</p>';
+
+    const merged = mergeRemoteContext(
+      root,
+      { ancestors: [], descendants: [] },
+      { ancestors: [], descendants: [marker1, marker2] },
+      'remote.example',
+      '999',
+    );
+
+    expect(merged.addedDescendants).toBe(1);
+    expect(merged.context.descendants).toHaveLength(1);
+    expect(merged.context.descendants[0].id).toBe('remote:remote.example:cycle-1');
+    expect(merged.context.descendants[0].in_reply_to_id).toBe('local-root');
+
+    const tree = buildDescendantTree(root, merged.context.descendants);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].status.id).toBe('remote:remote.example:cycle-1');
+    expect(tree[0].children).toHaveLength(0);
+  });
+
+  it('skips remote ancestors and descendants whose canonical ID matches root or an existing local status', () => {
+    const root = makeStatus('local-root', 'alice', null, 0);
+    root.uri = 'https://remote.example/notes/999';
+
+    const spoofedRoot = makeStatus('999', 'eve', null, 1);
+    spoofedRoot.uri = 'https://remote.example/notes/spoofed-root';
+    spoofedRoot.url = 'https://remote.example/@eve/spoofed-root';
+
+    const dupAncestor1 = makeStatus('anc-1', 'bob', null, 0);
+    dupAncestor1.uri = 'https://remote.example/notes/anc-1a';
+    dupAncestor1.url = 'https://remote.example/@bob/anc-1a';
+
+    const dupAncestor2 = makeStatus('anc-1', 'bob', null, 1);
+    dupAncestor2.uri = 'https://remote.example/notes/anc-1b';
+    dupAncestor2.url = 'https://remote.example/@bob/anc-1b';
+
+    const merged = mergeRemoteContext(
+      root,
+      { ancestors: [], descendants: [] },
+      { ancestors: [dupAncestor1, dupAncestor2], descendants: [spoofedRoot] },
+      'remote.example',
+      '999',
+    );
+
+    expect(merged.addedAncestors).toBe(1);
+    expect(merged.addedDescendants).toBe(0);
+    expect(merged.context.ancestors).toHaveLength(1);
+    expect(merged.context.descendants).toHaveLength(0);
   });
 });
 

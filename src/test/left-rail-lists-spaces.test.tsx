@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { DemoMastodonClient } from '../api/mockClient';
 
-describe('Streamlined LeftRail & Lists & Spaces hub', () => {
+describe('Streamlined LeftRail & Lists & Collections hub', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -38,7 +38,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
       'Local',
       'Federated',
       'Explore',
-      'Lists & Spaces',
+      'Lists & Collections',
     ]);
     expect(within(mainNav).queryByRole('button', { name: /^Search$/i })).not.toBeInTheDocument();
 
@@ -78,7 +78,7 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     });
   }, 15000);
 
-  it('keeps Lists & Spaces permanently visible at zero items with a direct New List CTA', async () => {
+  it('keeps Lists & Collections permanently visible at zero items with a direct New List CTA and no duplicate manage link', async () => {
     vi.spyOn(DemoMastodonClient.prototype, 'getLists').mockResolvedValue([]);
     vi.spyOn(DemoMastodonClient.prototype, 'getCollections').mockResolvedValue([]);
 
@@ -91,22 +91,25 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     });
 
     const leftRail = screen.getByLabelText('Primary navigation and timeline controls');
+    const mainNav = within(leftRail).getByRole('navigation', { name: 'Main sections' });
 
     // Primary nav item is visible
-    expect(within(leftRail).getByRole('button', { name: /^Lists & Spaces$/i })).toBeInTheDocument();
+    expect(within(mainNav).getByRole('button', { name: /^Lists & Collections$/i })).toBeInTheDocument();
 
-    // Spaces accordion is permanently visible and expanded by default when empty
-    const spacesToggle = within(leftRail).getByRole('button', { name: /^Spaces$/i });
+    // Lists & Collections accordion is permanently visible and expanded by default when empty
+    const listsSection = within(leftRail).getByRole('region', { name: 'Lists & Collections' });
+    const spacesToggle = within(listsSection).getByRole('button', { name: /^Lists & Collections$/i });
     expect(spacesToggle).toHaveAttribute('aria-expanded', 'true');
-    expect(within(leftRail).getByText('No lists or collections yet')).toBeInTheDocument();
+    expect(within(listsSection).getByText('No lists or collections yet')).toBeInTheDocument();
+    expect(within(listsSection).queryByRole('button', { name: /Manage Lists/i })).not.toBeInTheDocument();
 
-    // Clicking + New List opens Lists & Spaces directly with the create-list form expanded
-    await user.click(within(leftRail).getByRole('button', { name: /^New List$/i }));
+    // Clicking + New List opens Lists & Collections directly with the create-list form expanded
+    await user.click(within(listsSection).getByRole('button', { name: /^New List$/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Lists & Spaces' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Lists & Collections' })).toBeInTheDocument();
     });
     expect(screen.getByRole('heading', { name: /Create a new List/i })).toBeInTheDocument();
-    expect(document.title).toBe('Lists & Spaces — Solarium');
+    expect(document.title).toBe('Lists & Collections — Solarium');
   }, 15000);
 
   it('manages both Lists and Collections inline in ListsView without redirecting to Explore and cues inspector vs timeline', async () => {
@@ -119,19 +122,22 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     });
 
     const leftRail = screen.getByLabelText('Primary navigation and timeline controls');
+    const mainNav = within(leftRail).getByRole('navigation', { name: 'Main sections' });
 
-    // Expand Spaces accordion and verify inspector visual cue on collections
-    const spacesToggle = within(leftRail).getByRole('button', { name: /^Spaces/i });
+    // Expand Lists & Collections accordion and verify inspector visual cue on collections without duplicate manage link
+    const listsSection = within(leftRail).getByRole('region', { name: 'Lists & Collections' });
+    const spacesToggle = within(listsSection).getByRole('button', { name: /^Lists & Collections/i });
     await user.click(spacesToggle);
-    const collectionSpaceBtn = within(leftRail).getByRole('button', {
+    const collectionSpaceBtn = within(listsSection).getByRole('button', {
       name: /Accessible Design & Type \(opens in inspector\)/i,
     });
     expect(collectionSpaceBtn).toHaveAttribute('title', 'Opens in right inspector');
+    expect(within(listsSection).queryByRole('button', { name: /Manage Lists/i })).not.toBeInTheDocument();
 
-    // Open Lists & Spaces hub in one click from primary nav
-    await user.click(within(leftRail).getByRole('button', { name: /^Lists & Spaces$/i }));
+    // Open Lists & Collections hub in one click from primary nav
+    await user.click(within(mainNav).getByRole('button', { name: /^Lists & Collections$/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Lists & Spaces' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Lists & Collections' })).toBeInTheDocument();
     });
     expect(screen.queryByText(/Explore → Collections/i)).not.toBeInTheDocument();
 
@@ -189,18 +195,20 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     });
 
     const leftRail = screen.getByLabelText('Primary navigation and timeline controls');
+    const mobileTopbar = document.querySelector('.mobile-topbar') as HTMLElement;
+    expect(within(mobileTopbar).getByText('Demo')).toBeInTheDocument();
     const switcherBtn = within(leftRail).getByRole('button', { name: /Switch or add account/i });
     const iconSvg = switcherBtn.querySelector('svg');
     expect(iconSvg).not.toBeNull();
     expect(iconSvg?.classList.contains('lucide-chevrons-up-down')).toBe(true);
     expect(iconSvg?.classList.contains('lucide-plus')).toBe(false);
 
-    // Open account switcher and click sign out -> opens confirmation dialog
+    // Open account switcher and click exit demo -> opens confirmation dialog
     await user.click(switcherBtn);
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Exit demo workspace/i }));
 
     const confirmDialog = await screen.findByRole('alertdialog');
-    expect(within(confirmDialog).getByText(/Sign out of @alex@solarium\.demo\?/i)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/Exit demo workspace\?/i)).toBeInTheDocument();
 
     // Canceling keeps the session active
     await user.click(within(confirmDialog).getByRole('button', { name: /^Cancel$/i }));
@@ -210,9 +218,9 @@ describe('Streamlined LeftRail & Lists & Spaces hub', () => {
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
 
     // Confirming removes the session and returns to the welcome screen
-    await user.click(within(leftRail).getByRole('button', { name: /Sign out of @alex@solarium\.demo/i }));
+    await user.click(within(leftRail).getByRole('button', { name: /Exit demo workspace/i }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog2).getByRole('button', { name: /^Sign out$/i }));
+    await user.click(within(confirmDialog2).getByRole('button', { name: /^Exit demo$/i }));
     expect(await screen.findByText(/A calm, sunlit room for the Fediverse/i)).toBeInTheDocument();
   }, 15000);
 });

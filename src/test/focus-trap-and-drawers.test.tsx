@@ -312,7 +312,7 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
     const user = userEvent.setup();
     await launchDemo(user);
 
-    const mobileSearchBtn = screen.getByRole('button', { name: /Open search and server info/i });
+    const mobileSearchBtn = screen.getByRole('button', { name: /Open search and discover/i });
     await user.click(mobileSearchBtn);
 
     const rightDialog = screen.getByRole('dialog', { name: 'Companion dashboard' });

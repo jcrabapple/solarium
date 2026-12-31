@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AlertCircle, AlertTriangle, RotateCcw, X } from 'lucide-react';
+import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 export type ErrorBoundaryVariant = 'root' | 'panel' | 'modal';
 
@@ -46,9 +47,19 @@ const ErrorCardContent: React.FC<{
   title: string;
   description: string;
   onRetry: () => void;
+  retryButtonRef?: React.RefObject<HTMLButtonElement | null>;
   secondaryLabel?: string;
   onSecondary?: () => void;
-}> = ({ isRoot, titleId, title, description, onRetry, secondaryLabel, onSecondary }) => (
+}> = ({
+  isRoot,
+  titleId,
+  title,
+  description,
+  onRetry,
+  retryButtonRef,
+  secondaryLabel,
+  onSecondary,
+}) => (
   <>
     <div className="error-boundary-badge">
       {isRoot ? (
@@ -68,7 +79,7 @@ const ErrorCardContent: React.FC<{
     )}
     <p className="error-boundary-description">{description}</p>
     <div className="error-boundary-actions">
-      <button type="button" className="btn btn-primary" onClick={onRetry}>
+      <button ref={retryButtonRef} type="button" className="btn btn-primary" onClick={onRetry}>
         <RotateCcw size={15} aria-hidden="true" />
         Try again
       </button>
@@ -87,6 +98,11 @@ const ModalErrorFallback: React.FC<{
   onRetry: () => void;
   onClose?: () => void;
 }> = ({ title, description, onRetry, onClose }) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap(true, cardRef, retryButtonRef);
+
   useEffect(() => {
     if (!onClose) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -109,8 +125,10 @@ const ModalErrorFallback: React.FC<{
       onClick={onClose}
     >
       <div
+        ref={cardRef}
         className="modal-card error-boundary-card error-boundary-modal-card"
         role="alert"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         {onClose && (
@@ -128,6 +146,7 @@ const ModalErrorFallback: React.FC<{
           title={title}
           description={description}
           onRetry={onRetry}
+          retryButtonRef={retryButtonRef}
           secondaryLabel="Close"
           onSecondary={onClose}
         />

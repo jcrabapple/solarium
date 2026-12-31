@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +16,7 @@ import type {
 import type { IMastodonClient } from '../api/client';
 import { detectCapabilities } from '../api/capabilities';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { capturePendingDialogTrigger, useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
 const mockUseApp = vi.fn();
 const mockUseAppCore = vi.fn();
@@ -345,6 +346,159 @@ describe('Scoped ErrorBoundary variants (panel, modal, root)', () => {
     shouldThrow = false;
     await user.click(screen.getByRole('button', { name: 'Reopen modal' }));
     expect(screen.getByText('Healthy modal content')).toBeInTheDocument();
+  });
+
+  it('modal variant moves focus to Try again, traps Tab/Shift+Tab, and restores trigger focus on Escape', async () => {
+    const user = userEvent.setup();
+
+    const AlwaysBrokenModal: React.FC = () => {
+      throw new Error('Modal render crash');
+    };
+
+    const FocusModalHarness: React.FC = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open drafts
+          </button>
+          {open && (
+            <ErrorBoundary
+              variant="modal"
+              title="Drafts could not load"
+              resetKeys={[open]}
+              onClose={() => setOpen(false)}
+            >
+              <AlwaysBrokenModal />
+            </ErrorBoundary>
+          )}
+        </div>
+      );
+    };
+
+    render(<FocusModalHarness />);
+
+    const triggerBtn = screen.getByRole('button', { name: 'Open drafts' });
+    await user.click(triggerBtn);
+
+    const dialog = screen.getByRole('dialog');
+    const closeIconBtn = within(dialog).getByRole('button', { name: 'Close dialog' });
+    const tryAgainBtn = within(dialog).getByRole('button', { name: /Try again/i });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close' });
+
+    // Initial focus lands on Try again
+    await waitFor(() => expect(tryAgainBtn).toHaveFocus());
+
+    // Tab advances to Close, then wraps to Close dialog
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(closeIconBtn).toHaveFocus();
+
+    // Shift+Tab from first control wraps back to Close
+    await user.tab({ shift: true });
+    expect(closeBtn).toHaveFocus();
+
+    // Escape dismisses the modal error fallback and restores focus to the trigger
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(triggerBtn).toHaveFocus();
+  });
+
+  it('modal variant consumes pendingChainedRootTrigger over an inert background and preserves it across Try again', async () => {
+    const user = userEvent.setup();
+    let shouldThrow = true;
+
+    const RecoveredModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+      const cardRef = useRef<HTMLDivElement>(null);
+      useDialogFocusTrap(true, cardRef);
+      return (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Recovered modal">
+          <div ref={cardRef} className="modal-card" tabIndex={-1}>
+            <button type="button" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      );
+    };
+
+    const FlakyModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+      if (shouldThrow) throw new Error('Lazy modal crash');
+      return <RecoveredModal onClose={onClose} />;
+    };
+
+    const InertShellHarness: React.FC = () => {
+      const [open, setOpen] = useState(false);
+      const shellRef = useRef<HTMLDivElement>(null);
+
+      useLayoutEffect(() => {
+        const shell = shellRef.current;
+        if (!shell) return;
+        if (open) {
+          capturePendingDialogTrigger(document.activeElement);
+          shell.inert = true;
+          shell.setAttribute('inert', '');
+          // Simulate browser blurring activeElement when its ancestor becomes inert
+          (document.activeElement as HTMLElement | null)?.blur();
+        } else {
+          shell.inert = false;
+          shell.removeAttribute('inert');
+        }
+        return () => {
+          shell.inert = false;
+          shell.removeAttribute('inert');
+        };
+      }, [open]);
+
+      return (
+        <div>
+          <div ref={shellRef}>
+            <button type="button" onClick={() => setOpen(true)}>
+              Open composer
+            </button>
+          </div>
+          {open && (
+            <ErrorBoundary
+              variant="modal"
+              title="Composer could not load"
+              resetKeys={[open]}
+              onClose={() => setOpen(false)}
+            >
+              <FlakyModal onClose={() => setOpen(false)} />
+            </ErrorBoundary>
+          )}
+        </div>
+      );
+    };
+
+    render(<InertShellHarness />);
+
+    const triggerBtn = screen.getByRole('button', { name: 'Open composer' });
+
+    // 1. Open -> crashes -> close via Close button restores captured pending trigger
+    await user.click(triggerBtn);
+    const tryAgainBtn = screen.getByRole('button', { name: /Try again/i });
+    await waitFor(() => expect(tryAgainBtn).toHaveFocus());
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(triggerBtn).toHaveFocus();
+
+    // 2. Open -> crashes -> click Try again while background remains inert -> recovered modal inherits trigger
+    await user.click(triggerBtn);
+    const retryBtn = screen.getByRole('button', { name: /Try again/i });
+    await waitFor(() => expect(retryBtn).toHaveFocus());
+
+    shouldThrow = false;
+    await user.click(retryBtn);
+
+    const doneBtn = await screen.findByRole('button', { name: 'Done' });
+    await waitFor(() => expect(doneBtn).toHaveFocus());
+
+    await user.click(doneBtn);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(triggerBtn).toHaveFocus();
   });
 });
 

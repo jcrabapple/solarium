@@ -91,11 +91,12 @@ export const LeftRail: React.FC = () => {
   useEffect(() => {
     if (switcherOpen || !restoreSwitcherFocusRef.current) return;
     restoreSwitcherFocusRef.current = false;
+    if (isCompactViewport && !mobileMenuOpen) return;
     const toggle = switcherToggleRef.current;
     if (toggle && toggle.isConnected) {
       toggle.focus();
     }
-  }, [switcherOpen, activeSession?.id]);
+  }, [switcherOpen, activeSession?.id, isCompactViewport, mobileMenuOpen]);
 
   useEffect(() => {
     const onOpenTimelineLens = () => {
@@ -144,7 +145,7 @@ export const LeftRail: React.FC = () => {
     { id: 'federated', label: 'Federated', icon: Globe, route: { view: 'federated' } as const },
     { id: 'explore', label: 'Explore', icon: Compass, route: { view: 'explore' } as const },
     ...(authed
-      ? [{ id: 'lists', label: 'Lists & Spaces', icon: ListIcon, route: { view: 'lists' } as const }]
+      ? [{ id: 'lists', label: 'Lists & Collections', icon: ListIcon, route: { view: 'lists' } as const }]
       : []),
   ];
 
@@ -380,7 +381,7 @@ export const LeftRail: React.FC = () => {
 
       {/* Pinned Lists & Collections (permanently visible for signed-in users, expanded when empty) */}
       {authed && (
-        <section className="rail-section is-collapsible" aria-label="Lists and Spaces">
+        <section className="rail-section is-collapsible" aria-label="Lists & Collections">
           <button
             type="button"
             className="rail-collapse-btn"
@@ -390,7 +391,7 @@ export const LeftRail: React.FC = () => {
           >
             <span className="rail-collapse-label">
               <ListIcon size={13} aria-hidden="true" />
-              <span>Spaces</span>
+              <span>Lists &amp; Collections</span>
             </span>
             <span className="rail-collapse-meta">
               {totalSpaces > 0 && <span className="rail-count-pill">{totalSpaces}</span>}
@@ -411,13 +412,6 @@ export const LeftRail: React.FC = () => {
                     >
                       <Plus size={13} aria-hidden="true" />
                       New List
-                    </button>
-                    <button
-                      type="button"
-                      className="rail-spaces-manage-link"
-                      onClick={() => navigate({ view: 'lists' })}
-                    >
-                      Manage Lists &amp; Spaces
                     </button>
                   </div>
                 </div>
@@ -456,28 +450,6 @@ export const LeftRail: React.FC = () => {
                       <PanelRight size={13} className="space-inspector-cue" aria-hidden="true" />
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className="nav-item-btn"
-                    style={{
-                      padding: '6px 9px',
-                      fontSize: '0.82rem',
-                      color: 'var(--accent-text)',
-                      fontWeight: 600,
-                      marginTop: 2,
-                      borderTop: '1px solid var(--border-subtle)',
-                      borderRadius: '0 0 var(--radius-xs) var(--radius-xs)',
-                    }}
-                    aria-current={route.view === 'lists' ? 'page' : undefined}
-                    onClick={() => navigate({ view: 'lists' })}
-                  >
-                    <span>
-                      {lists.length > 6 || collections.length > 4
-                        ? `Manage Lists & Spaces (${totalSpaces})…`
-                        : 'Manage Lists & Spaces'}
-                    </span>
-                    <ChevronRight size={14} style={{ marginLeft: 'auto' }} aria-hidden="true" />
-                  </button>
                 </>
               )}
             </div>
@@ -486,7 +458,7 @@ export const LeftRail: React.FC = () => {
       )}
 
       {/* Multi-Account Switcher */}
-      <div className="account-card">
+      <div className={`account-card${activeSession?.mode === 'demo' ? ' is-demo' : ''}`}>
         {currentAccount ? (
           <>
             <div className="account-row">
@@ -502,10 +474,15 @@ export const LeftRail: React.FC = () => {
                 />
                 <div className="account-meta">
                   <div className="account-name">
-                    <AccountName
-                      name={currentAccount.display_name || currentAccount.username}
-                      emojis={currentAccount.emojis}
-                    />
+                    <span className="account-name-text">
+                      <AccountName
+                        name={currentAccount.display_name || currentAccount.username}
+                        emojis={currentAccount.emojis}
+                      />
+                    </span>
+                    {activeSession?.mode === 'demo' && (
+                      <span className="demo-mode-badge">Demo</span>
+                    )}
                   </div>
                   <div className="account-acct" title={`@${currentAccount.acct}`}>
                     @{currentAccount.acct}
@@ -534,6 +511,22 @@ export const LeftRail: React.FC = () => {
                 <strong>{currentAccount.followers_count.toLocaleString()}</strong> followers
               </span>
             </div>
+            {activeSession?.mode === 'demo' && (
+              <div className="account-demo-footer">
+                <p className="account-demo-note">Local sandbox · stays on this device</p>
+                <button
+                  type="button"
+                  className="btn btn-sm account-demo-connect"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    setMobileMenuOpen(false);
+                    setAuthModalOpen(true);
+                  }}
+                >
+                  Connect account
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <div className="account-row">
@@ -576,10 +569,11 @@ export const LeftRail: React.FC = () => {
           >
             {sessions.map((s) => {
               const isActive = s.id === activeSession?.id;
+              const isDemoSession = s.mode === 'demo';
               const fullHandle = s.account ? `@${s.account.username}@${s.instance}` : s.instance;
               const avatarSrc = s.account ? s.account.avatar_static || s.account.avatar : '';
               const modeSuffix =
-                s.mode === 'public' ? ' (Guest)' : s.mode === 'demo' ? ' (Demo)' : '';
+                s.mode === 'public' ? ' (Guest)' : isDemoSession ? ' (Demo)' : '';
               const fallbackName = `${s.instance}${modeSuffix}`;
               const secondaryLabel = s.account
                 ? fullHandle
@@ -597,7 +591,9 @@ export const LeftRail: React.FC = () => {
                       if (!isActive) {
                         switchSession(s.id);
                       }
-                      restoreSwitcherFocusRef.current = true;
+                      if (isActive || !isDrawerDialogActive) {
+                        restoreSwitcherFocusRef.current = true;
+                      }
                       setSwitcherOpen(false);
                     }}
                   >
@@ -614,17 +610,26 @@ export const LeftRail: React.FC = () => {
                     <span className="account-switcher-meta">
                       <span className="account-switcher-name" title={s.account ? undefined : fallbackName}>
                         {s.account ? (
-                          <span className="account-switcher-name-text">
-                            <AccountName
-                              name={s.account.display_name || s.account.username}
-                              emojis={s.account.emojis}
-                            />
-                          </span>
+                          <>
+                            <span className="account-switcher-name-text">
+                              <AccountName
+                                name={s.account.display_name || s.account.username}
+                                emojis={s.account.emojis}
+                              />
+                            </span>
+                            {isDemoSession && (
+                              <span className="demo-mode-badge demo-mode-badge-sm">Demo</span>
+                            )}
+                          </>
                         ) : (
                           <>
                             <span className="account-switcher-name-text">{s.instance}</span>
-                            {modeSuffix && (
-                              <span className="account-switcher-mode-tag">{modeSuffix}</span>
+                            {isDemoSession ? (
+                              <span className="demo-mode-badge demo-mode-badge-sm">Demo</span>
+                            ) : (
+                              modeSuffix && (
+                                <span className="account-switcher-mode-tag">{modeSuffix}</span>
+                              )
                             )}
                           </>
                         )}
@@ -644,10 +649,27 @@ export const LeftRail: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-ghost btn-icon account-switcher-signout"
-                    aria-label={`Sign out of ${fullHandle}`}
-                    title={`Sign out of ${fullHandle}`}
+                    aria-label={isDemoSession ? 'Exit demo workspace' : `Sign out of ${fullHandle}`}
+                    title={isDemoSession ? 'Exit demo workspace' : `Sign out of ${fullHandle}`}
                     onClick={async () => {
                       const savedDraftCount = await countDrafts(s.id);
+                      if (isDemoSession) {
+                        const description =
+                          savedDraftCount > 0
+                            ? `Exiting the demo workspace removes this local sandbox from your browser and clears ${savedDraftCount} saved demo ${savedDraftCount === 1 ? 'draft' : 'drafts'}. No live Mastodon server is affected.`
+                            : 'Exiting the demo workspace removes this local sandbox from your browser and clears any local demo drafts. No live Mastodon server is affected.';
+                        const confirmed = await confirm({
+                          title: 'Exit demo workspace?',
+                          description,
+                          confirmLabel: 'Exit demo',
+                          tone: 'default',
+                        });
+                        if (!confirmed) return;
+                        removeSession(s.id);
+                        restoreSwitcherFocusRef.current = true;
+                        setSwitcherOpen(false);
+                        return;
+                      }
                       const description =
                         savedDraftCount > 0
                           ? `Signing out revokes this session and permanently deletes ${savedDraftCount} saved ${savedDraftCount === 1 ? 'draft' : 'drafts'} for this account.`

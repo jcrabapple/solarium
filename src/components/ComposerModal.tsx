@@ -9,7 +9,6 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
-  Loader2,
   Mail,
   Plus,
   Quote,
@@ -20,9 +19,14 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type { MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
-import { isAbortError } from '../api/client';
+import type { QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import {
+  MEDIA_UPLOAD_CONCURRENCY,
+  insertOrderedBatchMedia,
+  isSupportedMediaFile,
+  useComposerMediaUpload,
+} from '../state/useComposerMediaUpload';
 import {
   createComposerDraftId,
   deleteDraft,
@@ -47,40 +51,12 @@ import { QuickEmojiPickerPopover } from './QuickEmojiPickerPopover';
 import { AccountName } from './RichText';
 import { FileUploadButton } from './FileUploadButton';
 import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './FocalPointPicker';
+import { ComposerErrorBanner } from './ComposerErrorBanner';
+import { ComposerUploadItemRow } from './ComposerUploadItemRow';
 
-export { pointerToMastodonFocus };
+export { pointerToMastodonFocus, MEDIA_UPLOAD_CONCURRENCY };
 
 type DraftMedia = DraftMediaItem;
-
-interface PendingMediaUpload {
-  tempId: string;
-  segmentId: string;
-  file: File;
-  filename: string;
-  status: 'queued' | 'uploading';
-  slotIndex: number;
-}
-
-export const MEDIA_UPLOAD_CONCURRENCY = 4;
-
-function insertOrderedBatchMedia(
-  prev: DraftMedia[],
-  item: DraftMedia,
-  slotIndex: number,
-  batchSlotByMediaId: Map<string, number>,
-): DraftMedia[] {
-  if (prev.some((existing) => existing.id === item.id)) {
-    return prev;
-  }
-  const insertAt = prev.findIndex((existing) => {
-    const existingSlot = batchSlotByMediaId.get(existing.id);
-    return existingSlot !== undefined && existingSlot > slotIndex;
-  });
-  if (insertAt === -1) {
-    return [...prev, item];
-  }
-  return [...prev.slice(0, insertAt), item, ...prev.slice(insertAt)];
-}
 
 export const MAX_THREAD_SEGMENTS = 25;
 
@@ -195,11 +171,6 @@ function serializeSegmentsForDirtyCheck(segments: ThreadSegment[]): string {
   );
 }
 
-function isSupportedMediaFile(file: File): boolean {
-  const type = file.type.toLowerCase();
-  return type.startsWith('image/') || type.startsWith('video/') || type.startsWith('audio/');
-}
-
 function extractClipboardMediaFiles(clipboardData: DataTransfer | null): File[] {
   if (!clipboardData) return [];
   const mediaFiles: File[] = [];
@@ -242,6 +213,7 @@ export const ComposerModal: React.FC = () => {
     setDraftsModalOpen,
     bumpTimeline,
     notifyReplyCreated,
+    notifyStatusMutation,
     announce,
     confirm,
   } = useAppActions();
@@ -267,6 +239,9 @@ export const ComposerModal: React.FC = () => {
   const emojiWrapRef = useRef<HTMLDivElement>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
   const emojiPopoverId = useId();
+  const submitErrorId = useId();
+  const threadFailureId = useId();
+  const expiredMediaId = useId();
 
   const defaultVisibility: Visibility =
     (serverPreferences?.['posting:default:visibility'] as Visibility | undefined) ??
@@ -304,8 +279,7 @@ export const ComposerModal: React.FC = () => {
   const [loadingSource, setLoadingSource] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [publishProgress, setPublishProgress] = useState<{ current: number; total: number } | null>(null);
-  const [pendingUploads, setPendingUploads] = useState<PendingMediaUpload[]>([]);
-  const uploading = pendingUploads.length > 0;
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
@@ -322,13 +296,48 @@ export const ComposerModal: React.FC = () => {
   const [activeFocusId, setActiveFocusId] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const dragDepthRef = useRef(0);
-  const uploadAbortRef = useRef<AbortController | null>(null);
-  const uploadSessionIdRef = useRef(0);
-  const uploadSeqRef = useRef(0);
-  const uploadQueueRef = useRef<PendingMediaUpload[]>([]);
-  const activeUploadsRef = useRef<Set<PendingMediaUpload>>(new Set());
-  const uploadSlotByMediaIdRef = useRef<Map<string, number>>(new Map());
   const segmentsMediaCountRef = useRef<Map<string, number>>(new Map());
+
+  const {
+    items: uploadItems,
+    hasInFlightUploads: uploading,
+    getInFlightCount,
+    enqueueFiles,
+    retryUpload,
+    cancelUpload,
+    removeUpload,
+    clearSegment: clearSegmentUploads,
+    resetAll: resetAllUploads,
+  } = useComposerMediaUpload({
+    client,
+    maxMediaAttachments: capabilities.maxMediaAttachments,
+    getCommittedCount: (segmentId) => segmentsMediaCountRef.current.get(segmentId) ?? 0,
+    onUploaded: (segmentId, draftItem, slotIndex, slotMap) => {
+      segmentsMediaCountRef.current.set(
+        segmentId,
+        (segmentsMediaCountRef.current.get(segmentId) ?? 0) + 1,
+      );
+      setSegments((prev) => {
+        const hasTarget = prev.some((seg) => seg.id === segmentId);
+        const resolvedId = hasTarget ? segmentId : prev[0]?.id;
+        return prev.map((seg) =>
+          seg.id === resolvedId
+            ? {
+                ...seg,
+                media: insertOrderedBatchMedia(seg.media, draftItem, slotIndex, slotMap),
+              }
+            : seg,
+        );
+      });
+    },
+    onUploadError: (item, detail) => {
+      announce(`Failed to upload ${item.filename}: ${detail}`);
+    },
+    onValidationError: (message) => {
+      setSubmitError(message);
+      announce(message);
+    },
+  });
 
   useEffect(() => {
     const next = new Map<string, number>();
@@ -337,19 +346,6 @@ export const ComposerModal: React.FC = () => {
     }
     segmentsMediaCountRef.current = next;
   }, [segments]);
-
-  useEffect(() => {
-    return () => {
-      uploadSessionIdRef.current += 1;
-      uploadQueueRef.current = [];
-      activeUploadsRef.current.clear();
-      uploadSlotByMediaIdRef.current.clear();
-      if (uploadAbortRef.current) {
-        uploadAbortRef.current.abort();
-        uploadAbortRef.current = null;
-      }
-    };
-  }, []);
 
   const initialSegmentsSnapshotRef = useRef('');
   const initialScheduleOpenRef = useRef(false);
@@ -617,20 +613,9 @@ export const ComposerModal: React.FC = () => {
   }, [composer.open]);
 
   useEffect(() => {
-    const abortActiveUploads = () => {
-      uploadSessionIdRef.current += 1;
-      uploadQueueRef.current = [];
-      activeUploadsRef.current.clear();
-      uploadSlotByMediaIdRef.current.clear();
-      if (uploadAbortRef.current) {
-        uploadAbortRef.current.abort();
-        uploadAbortRef.current = null;
-      }
-    };
-
     if (!composer.open) {
-      abortActiveUploads();
-      setPendingUploads([]);
+      resetAllUploads();
+      setSubmitError(null);
       dragDepthRef.current = 0;
       setIsDragActive(false);
       composerReadyRef.current = false;
@@ -641,8 +626,8 @@ export const ComposerModal: React.FC = () => {
       return;
     }
     let cancelled = false;
-    abortActiveUploads();
-    setPendingUploads([]);
+    resetAllUploads();
+    setSubmitError(null);
     segmentsMediaCountRef.current.clear();
     composerReadyRef.current = false;
     if (draftDebounceRef.current) {
@@ -914,7 +899,7 @@ export const ComposerModal: React.FC = () => {
     return () => {
       cancelled = true;
       window.clearTimeout(focusTimer);
-      abortActiveUploads();
+      resetAllUploads();
     };
   }, [
     composer,
@@ -928,6 +913,7 @@ export const ComposerModal: React.FC = () => {
     capabilities.maxPollOptions,
     capabilities.minPollExpiration,
     capabilities.maxPollExpiration,
+    resetAllUploads,
   ]);
 
   // Debounced auto-save for ComposerModal drafts (excluded when editing published posts)
@@ -1043,6 +1029,7 @@ export const ComposerModal: React.FC = () => {
     if (idx === -1) return;
     const removed = segments[idx];
     const remainingList = segments.filter((s) => s.id !== segmentId);
+    clearSegmentUploads(segmentId);
     setSegments(remainingList);
     setAltConfirmOpen(false);
 
@@ -1077,143 +1064,21 @@ export const ComposerModal: React.FC = () => {
     }, 10);
   };
 
-  const runUploadItem = async (
-    sessionId: number,
-    controller: AbortController,
-    item: PendingMediaUpload,
-  ) => {
-    if (!client) return;
-    const isStale = () => controller.signal.aborted || uploadSessionIdRef.current !== sessionId;
-    try {
-      const uploaded: MediaAttachment = await client.uploadMedia(item.file, undefined, {
-        signal: controller.signal,
-      });
-      if (isStale()) return;
-      const draftItem: DraftMedia = {
-        id: uploaded.id,
-        type: uploaded.type,
-        previewUrl: uploaded.preview_url || uploaded.url || null,
-        description: uploaded.description ?? '',
-        focus: uploaded.meta?.focus ?? null,
-        uploadedAt: Date.now(),
-      };
-      uploadSlotByMediaIdRef.current.set(draftItem.id, item.slotIndex);
-      activeUploadsRef.current.delete(item);
-      segmentsMediaCountRef.current.set(
-        item.segmentId,
-        (segmentsMediaCountRef.current.get(item.segmentId) ?? 0) + 1,
-      );
-      setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
-      setSegments((prev) => {
-        const hasTarget = prev.some((seg) => seg.id === item.segmentId);
-        const resolvedId = hasTarget ? item.segmentId : prev[0]?.id;
-        return prev.map((seg) =>
-          seg.id === resolvedId
-            ? {
-                ...seg,
-                media: insertOrderedBatchMedia(
-                  seg.media,
-                  draftItem,
-                  item.slotIndex,
-                  uploadSlotByMediaIdRef.current,
-                ),
-              }
-            : seg,
-        );
-      });
-    } catch (err) {
-      if (isStale() || isAbortError(err)) return;
-      activeUploadsRef.current.delete(item);
-      setPendingUploads((prev) => prev.filter((entry) => entry.tempId !== item.tempId));
-      const detail = err instanceof Error && err.message ? err.message : 'Media upload failed';
-      announce(`Failed to upload ${item.filename}: ${detail}`);
-    } finally {
-      activeUploadsRef.current.delete(item);
-      if (uploadSessionIdRef.current === sessionId && !controller.signal.aborted) {
-        if (uploadQueueRef.current.length > 0) {
-          pumpUploadQueue(sessionId);
-        } else if (activeUploadsRef.current.size === 0) {
-          if (uploadAbortRef.current === controller) {
-            uploadAbortRef.current = null;
-          }
-        }
-      }
-    }
-  };
-
-  const pumpUploadQueue = (sessionId: number) => {
-    if (!client) return;
-    while (
-      activeUploadsRef.current.size < MEDIA_UPLOAD_CONCURRENCY &&
-      uploadQueueRef.current.length > 0
-    ) {
-      if (uploadSessionIdRef.current !== sessionId) return;
-      const item = uploadQueueRef.current.shift()!;
-      if (!uploadAbortRef.current || uploadAbortRef.current.signal.aborted) {
-        uploadAbortRef.current = new AbortController();
-      }
-      const controller = uploadAbortRef.current;
-      item.status = 'uploading';
-      activeUploadsRef.current.add(item);
-      setPendingUploads((prev) =>
-        prev.map((entry) =>
-          entry.tempId === item.tempId ? { ...entry, status: 'uploading' } : entry,
-        ),
-      );
-      void runUploadItem(sessionId, controller, item);
-    }
-  };
-
   const handleUploadFiles = (files: FileList | File[] | null, explicitSegmentId?: string) => {
     if (!files || !client) return;
     const fileList = Array.from(files);
     if (fileList.length === 0) return;
-    const supportedFiles = fileList.filter(isSupportedMediaFile);
-    if (supportedFiles.length === 0) {
-      announce('Only image, video, and audio files can be attached.');
-      return;
-    }
     const targetId = explicitSegmentId ?? resolveActiveSegmentId();
     const targetSeg = segments.find((s) => s.id === targetId) ?? segments[0];
     if (!targetSeg) return;
 
     if (targetSeg.showPoll) {
-      announce('Remove the poll before attaching media.');
+      const msg = 'Remove the poll before attaching media.';
+      setSubmitError(msg);
+      announce(msg);
       return;
     }
-    const committedCount = segmentsMediaCountRef.current.get(targetSeg.id) ?? targetSeg.media.length;
-    const activeForSeg = Array.from(activeUploadsRef.current).filter(
-      (entry) => entry.segmentId === targetSeg.id,
-    ).length;
-    const queuedForSeg = uploadQueueRef.current.filter(
-      (entry) => entry.segmentId === targetSeg.id,
-    ).length;
-    const occupiedSlots = committedCount + activeForSeg + queuedForSeg;
-    const remainingSlots = capabilities.maxMediaAttachments - occupiedSlots;
-    if (remainingSlots <= 0) {
-      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
-      return;
-    }
-    const filesToUpload = supportedFiles.slice(0, remainingSlots);
-    if (supportedFiles.length > remainingSlots) {
-      announce(`You can attach up to ${capabilities.maxMediaAttachments} media files per post.`);
-    }
-    const sessionId = uploadSessionIdRef.current;
-    const newItems: PendingMediaUpload[] = filesToUpload.map((file) => {
-      uploadSeqRef.current += 1;
-      const slotIndex = uploadSeqRef.current;
-      return {
-        tempId: `pending-${sessionId}-${slotIndex}`,
-        segmentId: targetSeg.id,
-        file,
-        filename: file.name.trim() || 'media file',
-        status: 'queued',
-        slotIndex,
-      };
-    });
-    uploadQueueRef.current.push(...newItems);
-    setPendingUploads((prev) => [...prev, ...newItems]);
-    pumpUploadQueue(sessionId);
+    enqueueFiles(fileList, targetSeg.id);
   };
 
   const getSegmentIdFromEventTarget = (target: EventTarget | null): string | undefined => {
@@ -1270,6 +1135,7 @@ export const ComposerModal: React.FC = () => {
     if (!client?.isAuthenticated || uploading || anySegmentInvalid) return;
     setSubmitting(true);
     setAltConfirmOpen(false);
+    setSubmitError(null);
     setThreadFailureNotice(null);
 
     const clearActiveDraft = async () => {
@@ -1286,7 +1152,7 @@ export const ComposerModal: React.FC = () => {
     if (composer.editStatus) {
       const seg = segments[0];
       try {
-        await client.editStatus(composer.editStatus.id, {
+        const updatedStatus = await client.editStatus(composer.editStatus.id, {
           status: seg.text.trim(),
           spoiler_text: seg.showCW && seg.spoilerText.trim() ? seg.spoilerText.trim() : '',
           sensitive: seg.sensitiveMedia || (seg.showCW && Boolean(seg.spoilerText.trim())),
@@ -1299,7 +1165,7 @@ export const ComposerModal: React.FC = () => {
           quote_approval_policy:
             visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         });
-        bumpTimeline();
+        notifyStatusMutation({ type: 'updated', status: updatedStatus });
         closeComposer();
         announce('Post updated');
       } catch (err) {
@@ -1310,7 +1176,7 @@ export const ComposerModal: React.FC = () => {
           setExpiredMediaNotice(notice);
           announce(notice);
         } else {
-          announce(err instanceof Error ? err.message : 'Could not update post');
+          setSubmitError(err instanceof Error ? err.message : 'Could not update post');
         }
       } finally {
         setSubmitting(false);
@@ -1326,7 +1192,7 @@ export const ComposerModal: React.FC = () => {
 
     if (scheduleOpen) {
       if (segments.length > 1) {
-        announce('Scheduling is unavailable for multi-post threads.');
+        setSubmitError('Scheduling is unavailable for multi-post threads.');
         setSubmitting(false);
         return;
       }
@@ -1334,7 +1200,7 @@ export const ComposerModal: React.FC = () => {
       try {
         const targetTime = new Date(scheduledAt);
         if (!scheduledAt || Number.isNaN(targetTime.getTime()) || targetTime.getTime() < Date.now() + 5 * 60_000) {
-          announce('Scheduled time must be at least 5 minutes in the future.');
+          setSubmitError('Scheduled time must be at least 5 minutes in the future.');
           setSubmitting(false);
           return;
         }
@@ -1386,7 +1252,7 @@ export const ComposerModal: React.FC = () => {
           setExpiredMediaNotice(notice);
           announce(notice);
         } else {
-          announce(err instanceof Error ? err.message : 'Could not schedule post');
+          setSubmitError(err instanceof Error ? err.message : 'Could not schedule post');
         }
       } finally {
         setSubmitting(false);
@@ -1521,7 +1387,7 @@ export const ComposerModal: React.FC = () => {
         setThreadFailureNotice(failureMsg);
         announce(failureMsg);
       } else if (!(failedSegment && failedSegment.media.length > 0 && isExpiredMediaError(err))) {
-        announce(errMessage);
+        setSubmitError(errMessage);
       }
     } finally {
       setSubmitting(false);
@@ -1548,8 +1414,8 @@ export const ComposerModal: React.FC = () => {
     : undefined;
 
   const renderSegmentMedia = (seg: ThreadSegment, segIndex: number) => {
-    const segPending = pendingUploads.filter((item) => item.segmentId === seg.id);
-    if (seg.media.length === 0 && segPending.length === 0) return null;
+    const segUploads = uploadItems.filter((item) => item.segmentId === seg.id);
+    if (seg.media.length === 0 && segUploads.length === 0) return null;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {seg.media.map((m, i) => {
@@ -1708,59 +1574,14 @@ export const ComposerModal: React.FC = () => {
           );
         })}
 
-        {segPending.map((item) => (
-          <div
+        {segUploads.map((item) => (
+          <ComposerUploadItemRow
             key={item.tempId}
-            role="status"
-            aria-label={`${item.status === 'uploading' ? 'Uploading' : 'Queued'} ${item.filename}`}
-            data-upload-status={item.status}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: 8,
-              borderRadius: 'var(--radius-sm)',
-              border: '1px dashed var(--border-subtle)',
-              background: 'var(--bg-surface-elevated)',
-            }}
-          >
-            <div
-              aria-hidden="true"
-              style={{
-                width: 58,
-                height: 58,
-                borderRadius: 6,
-                background: 'var(--bg-surface)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-text)',
-                flexShrink: 0,
-              }}
-            >
-              <Loader2
-                size={20}
-                className={item.status === 'uploading' ? 'spin-icon' : undefined}
-                style={item.status === 'queued' ? { opacity: 0.55 } : undefined}
-              />
-            </div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div
-                style={{
-                  fontSize: '0.86rem',
-                  fontWeight: 600,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {item.filename}
-              </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                {item.status === 'uploading' ? 'Uploading…' : 'Queued for upload…'}
-              </div>
-            </div>
-          </div>
+            item={item}
+            onCancel={cancelUpload}
+            onRetry={retryUpload}
+            onRemove={removeUpload}
+          />
         ))}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1886,6 +1707,13 @@ export const ComposerModal: React.FC = () => {
   };
 
   const singleRemaining = segmentRemainings[0] ?? capabilities.maxCharacters;
+  const activeAlertIds = [
+    submitError ? submitErrorId : null,
+    threadFailureNotice ? threadFailureId : null,
+    expiredMediaNotice ? expiredMediaId : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div
@@ -1915,7 +1743,7 @@ export const ComposerModal: React.FC = () => {
             </div>
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
+        <div className="modal-header">
           <h2 id="composer-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
             {isEditing
               ? 'Edit Post'
@@ -1972,174 +1800,169 @@ export const ComposerModal: React.FC = () => {
           </div>
         </div>
 
-        {closeConfirmOpen && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, marginBottom: 2 }}>
-                  {isEditing ? 'Discard unsaved edits?' : 'Save this draft before closing?'}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {isEditing
-                    ? 'Your edits to this published post will not be saved.'
-                    : isThread
-                      ? `You can save all ${segments.length} posts in this thread to Drafts, discard them, or keep editing.`
-                      : 'You can save your unfinished post to Drafts, discard it, or keep editing.'}
-                </div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setCloseConfirmOpen(false);
-                  const el = getSegmentTextareaEl(resolveActiveSegmentId());
-                  el?.focus();
-                }}
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ color: 'var(--danger-color)' }}
-                onClick={() => void handleDiscardAndClose()}
-              >
-                Discard
-              </button>
-              {!isEditing && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => void handleSaveAndClose()}
-                >
-                  <Save size={13} aria-hidden="true" />
-                  Save draft
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {threadFailureNotice && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1, fontSize: '0.82rem' }}>{threadFailureNotice}</div>
-            </div>
-          </div>
-        )}
-
-        {expiredMediaNotice && (
-          <div className="alt-gate-banner" role="alert" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-              <div style={{ flex: 1, fontSize: '0.82rem' }}>{expiredMediaNotice}</div>
-            </div>
-            {expiredMediaIds.size > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    setSegments((prev) =>
-                      prev.map((seg) => ({
-                        ...seg,
-                        media: seg.media.filter((item) => !expiredMediaIds.has(item.id)),
-                      })),
-                    );
-                    setExpiredMediaIds(new Set());
-                    setExpiredMediaNotice(null);
-                  }}
-                >
-                  Remove expired attachments
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {composer.redraftNotice && (
-          <div className="alt-gate-banner" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <span>{composer.redraftNotice}</span>
-          </div>
-        )}
-
-        {visibility === 'direct' && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 11px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-soft)',
-              color: 'var(--accent-text)',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              marginBottom: 12,
-            }}
-          >
-            <Mail size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <span>Private message — visible only to the @accounts mentioned in this post.</span>
-          </div>
-        )}
-
-        {effectiveReplyMeta ? (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              marginBottom: 12,
-              fontSize: '0.84rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {!restoredReplyTo && composer.replyTo ? (
-              <>
-                <strong>
-                  <AccountName
-                    name={composer.replyTo.account.display_name || composer.replyTo.account.username}
-                    emojis={composer.replyTo.account.emojis}
-                  />:
-                </strong>{' '}
-                {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
-              </>
-            ) : (
-              <>
-                <strong>{effectiveReplyMeta.displayName || `@${effectiveReplyMeta.username}`}:</strong>{' '}
-                {effectiveReplyMeta.snippet}
-              </>
-            )}
-          </div>
-        ) : composer.initialReplyToId ? (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              marginBottom: 12,
-              fontSize: '0.84rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <strong>Replying in thread</strong> — original parent post could not be loaded, but thread placement will be preserved.
-          </div>
-        ) : null}
-
         <form
+          className="modal-form"
           onSubmit={handleSubmit}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               void handleSubmit(e);
             }
           }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
         >
+          <div className="modal-body">
+            {closeConfirmOpen && (
+              <div className="alt-gate-banner" role="alert">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                      {isEditing ? 'Discard unsaved edits?' : 'Save this draft before closing?'}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {isEditing
+                        ? 'Your edits to this published post will not be saved.'
+                        : isThread
+                          ? `You can save all ${segments.length} posts in this thread to Drafts, discard them, or keep editing.`
+                          : 'You can save your unfinished post to Drafts, discard it, or keep editing.'}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setCloseConfirmOpen(false);
+                      const el = getSegmentTextareaEl(resolveActiveSegmentId());
+                      el?.focus();
+                    }}
+                  >
+                    Keep editing
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ color: 'var(--danger-color)' }}
+                    onClick={() => void handleDiscardAndClose()}
+                  >
+                    Discard
+                  </button>
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleSaveAndClose()}
+                    >
+                      <Save size={13} aria-hidden="true" />
+                      Save draft
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {threadFailureNotice && (
+              <ComposerErrorBanner
+                id={threadFailureId}
+                message={threadFailureNotice}
+                onDismiss={() => setThreadFailureNotice(null)}
+              />
+            )}
+
+            {expiredMediaNotice && (
+              <ComposerErrorBanner
+                id={expiredMediaId}
+                message={expiredMediaNotice}
+                onDismiss={() => setExpiredMediaNotice(null)}
+                actions={
+                  expiredMediaIds.size > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setSegments((prev) =>
+                          prev.map((seg) => ({
+                            ...seg,
+                            media: seg.media.filter((item) => !expiredMediaIds.has(item.id)),
+                          })),
+                        );
+                        setExpiredMediaIds(new Set());
+                        setExpiredMediaNotice(null);
+                      }}
+                    >
+                      Remove expired attachments
+                    </button>
+                  ) : undefined
+                }
+              />
+            )}
+
+            {composer.redraftNotice && (
+              <div className="alt-gate-banner">
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span>{composer.redraftNotice}</span>
+              </div>
+            )}
+
+            {visibility === 'direct' && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 11px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent-text)',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                }}
+              >
+                <Mail size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span>Private message — visible only to the @accounts mentioned in this post.</span>
+              </div>
+            )}
+
+            {effectiveReplyMeta ? (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-elevated)',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {!restoredReplyTo && composer.replyTo ? (
+                  <>
+                    <strong>
+                      <AccountName
+                        name={composer.replyTo.account.display_name || composer.replyTo.account.username}
+                        emojis={composer.replyTo.account.emojis}
+                      />:
+                    </strong>{' '}
+                    {htmlToPlainText(composer.replyTo.content).slice(0, 180)}
+                  </>
+                ) : (
+                  <>
+                    <strong>{effectiveReplyMeta.displayName || `@${effectiveReplyMeta.username}`}:</strong>{' '}
+                    {effectiveReplyMeta.snippet}
+                  </>
+                )}
+              </div>
+            ) : composer.initialReplyToId ? (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-elevated)',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <strong>Replying in thread</strong> — original parent post could not be loaded, but thread placement will be preserved.
+              </div>
+            ) : null}
           {!isThread && firstSegment ? (
             <>
               <div
@@ -2177,6 +2000,7 @@ export const ComposerModal: React.FC = () => {
                     id="composer-body"
                     className="textarea"
                     style={{ minHeight: 130 }}
+                    ariaDescribedBy={activeAlertIds || undefined}
                     placeholder={
                       loadingSource
                         ? 'Loading post text…'
@@ -2186,6 +2010,14 @@ export const ComposerModal: React.FC = () => {
                     onChange={(val) => updateSegment(firstSegment.id, (seg) => ({ ...seg, text: val }))}
                   />
                 </div>
+
+                {submitError && (
+                  <ComposerErrorBanner
+                    id={submitErrorId}
+                    message={submitError}
+                    onDismiss={() => setSubmitError(null)}
+                  />
+                )}
 
                 {effectiveQuoteMeta ? (
                   <div className="quote-card" style={{ marginTop: 0 }}>
@@ -2215,8 +2047,8 @@ export const ComposerModal: React.FC = () => {
               {segments.map((seg, segIndex) => {
                 const segRemaining = segmentRemainings[segIndex];
                 const isFocused = resolveActiveSegmentId() === seg.id;
-                const segPendingCount = pendingUploads.filter((item) => item.segmentId === seg.id).length;
-                const isSegUploading = segPendingCount > 0;
+                const segInFlightCount = getInFlightCount(seg.id);
+                const isSegUploading = segInFlightCount > 0;
                 const bodyId = segIndex === 0 ? 'composer-body' : `composer-body-${segIndex + 1}`;
                 const cwId = segIndex === 0 ? 'cw-input' : `cw-input-${segIndex + 1}`;
 
@@ -2308,6 +2140,7 @@ export const ComposerModal: React.FC = () => {
                           id={bodyId}
                           className="textarea"
                           style={{ minHeight: 88 }}
+                          ariaDescribedBy={activeAlertIds || undefined}
                           placeholder={
                             segIndex === 0
                               ? 'What’s on your mind? Type @ to mention or # for tags… (Ctrl+Enter to post)'
@@ -2340,7 +2173,7 @@ export const ComposerModal: React.FC = () => {
                           className="btn btn-sm"
                           accept="image/*,video/*,audio/*"
                           multiple
-                          disabled={seg.showPoll || seg.media.length + segPendingCount >= capabilities.maxMediaAttachments}
+                          disabled={seg.showPoll || seg.media.length + segInFlightCount >= capabilities.maxMediaAttachments}
                           onBeforeOpen={() => setFocusedSegmentId(seg.id)}
                           onFilesSelected={(files) => void handleUploadFiles(files, seg.id)}
                         >
@@ -2392,6 +2225,13 @@ export const ComposerModal: React.FC = () => {
                   {segments.length} / {MAX_THREAD_SEGMENTS} posts
                 </span>
               </div>
+              {submitError && (
+                <ComposerErrorBanner
+                  id={submitErrorId}
+                  message={submitError}
+                  onDismiss={() => setSubmitError(null)}
+                />
+              )}
             </div>
           )}
 
@@ -2481,62 +2321,65 @@ export const ComposerModal: React.FC = () => {
             </div>
           )}
 
-          {/* Toolbar */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          </div>
+
+          {/* Pinned Toolbar Footer */}
+          <div className="modal-footer composer-footer">
+            <div className="composer-footer-tools composer-icon-toolbar">
               {!isThread && firstSegment && (
                 <>
                   <FileUploadButton
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
                     accept="image/*,video/*,audio/*"
                     multiple
+                    ariaLabel={uploading ? 'Uploading media…' : 'Media'}
+                    title={uploading ? 'Uploading media…' : 'Media'}
                     disabled={
                       firstSegment.showPoll ||
-                      firstSegment.media.length +
-                        pendingUploads.filter((item) => item.segmentId === firstSegment.id).length >=
+                      firstSegment.media.length + getInFlightCount(firstSegment.id) >=
                         capabilities.maxMediaAttachments
                     }
                     onFilesSelected={(files) => void handleUploadFiles(files, firstSegment.id)}
                   >
-                    <ImageIcon size={14} aria-hidden="true" />
-                    {uploading ? 'Uploading…' : 'Media'}
+                    <ImageIcon size={17} aria-hidden="true" />
                   </FileUploadButton>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
+                      aria-label="Poll"
+                      title="Poll"
                       disabled={uploading || firstSegment.media.length > 0}
                       aria-pressed={firstSegment.showPoll}
                       onClick={() =>
                         updateSegment(firstSegment.id, (seg) => ({ ...seg, showPoll: !seg.showPoll }))
                       }
                     >
-                      <BarChart2 size={14} aria-hidden="true" />
-                      Poll
+                      <BarChart2 size={17} aria-hidden="true" />
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn btn-icon composer-tool-btn"
+                    title="Content warning"
                     aria-pressed={firstSegment.showCW}
                     onClick={() =>
                       updateSegment(firstSegment.id, (seg) => ({ ...seg, showCW: !seg.showCW }))
                     }
                   >
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    Content warning
+                    <AlertTriangle size={17} aria-hidden="true" />
+                    <span className="sr-only">Content warning</span>
                   </button>
                   {!isEditing && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-icon composer-tool-btn"
                       aria-label="Add post to thread"
                       title="Add another post to start a thread"
                       disabled={submitting}
                       onClick={addThreadSegment}
                     >
-                      <Layers size={14} aria-hidden="true" />
-                      Add to thread
+                      <Layers size={17} aria-hidden="true" />
                     </button>
                   )}
                 </>
@@ -2545,7 +2388,8 @@ export const ComposerModal: React.FC = () => {
               {!isEditing && (
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
+                  aria-label="Schedule"
                   aria-pressed={scheduleOpen}
                   aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
                   disabled={isThread}
@@ -2556,8 +2400,7 @@ export const ComposerModal: React.FC = () => {
                       : 'Schedule post for later'
                   }
                 >
-                  <CalendarClock size={14} aria-hidden="true" />
-                  Schedule
+                  <CalendarClock size={17} aria-hidden="true" />
                 </button>
               )}
 
@@ -2565,7 +2408,7 @@ export const ComposerModal: React.FC = () => {
                 <button
                   ref={emojiTriggerRef}
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-icon composer-tool-btn"
                   aria-haspopup="dialog"
                   aria-expanded={emojiOpen}
                   aria-controls={emojiOpen ? emojiPopoverId : undefined}
@@ -2573,8 +2416,7 @@ export const ComposerModal: React.FC = () => {
                   title="Insert emoji (or type :shortcode:)"
                   onClick={() => setEmojiOpen((v) => !v)}
                 >
-                  <Smile size={14} aria-hidden="true" />
-                  Emoji
+                  <Smile size={17} aria-hidden="true" />
                 </button>
 
                 {emojiOpen && (
@@ -2582,7 +2424,9 @@ export const ComposerModal: React.FC = () => {
                     id={emojiPopoverId}
                     wrapperRef={emojiWrapRef}
                     triggerRef={emojiTriggerRef}
+                    boundaryRef={cardRef}
                     align="end"
+                    preferredPlacement="top"
                     onSelect={insertEmoji}
                     onClose={() => setEmojiOpen(false)}
                   />
@@ -2590,46 +2434,46 @@ export const ComposerModal: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <select
-                className="select"
-                style={{ width: 'auto', maxWidth: 120, padding: '5px 8px', fontSize: '0.82rem' }}
-                aria-label="Post visibility"
-                disabled={isEditing}
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value as Visibility)}
-              >
-                {VISIBILITY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-
-              {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+            <div className="composer-footer-actions">
+              <div className="composer-footer-meta">
                 <select
-                  className="select"
-                  style={{ width: 'auto', maxWidth: 152, padding: '5px 8px', fontSize: '0.82rem' }}
-                  aria-label="Who can quote this post"
-                  value={quotePolicy}
-                  onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                  className="select composer-footer-select composer-footer-select--visibility"
+                  aria-label="Post visibility"
+                  disabled={isEditing}
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value as Visibility)}
                 >
-                  <option value="public">Anyone can quote</option>
-                  <option value="followers">Followers can quote</option>
-                  <option value="nobody">No one can quote</option>
+                  {VISIBILITY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
-              )}
 
-              <LanguagePicker
-                value={postLanguage}
-                onChange={setPostLanguage}
-                compact
-                allowAuto
-                ariaLabel="Post language"
-                dialogLabel="Select post language"
-              />
+                {capabilities.quoteAuthoring && visibility !== 'private' && visibility !== 'direct' && (
+                  <select
+                    className="select composer-footer-select composer-footer-select--quote"
+                    aria-label="Who can quote this post"
+                    value={quotePolicy}
+                    onChange={(e) => setQuotePolicy(e.target.value as QuoteApprovalPolicy)}
+                  >
+                    <option value="public">Anyone can quote</option>
+                    <option value="followers">Followers can quote</option>
+                    <option value="nobody">No one can quote</option>
+                  </select>
+                )}
 
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <LanguagePicker
+                  value={postLanguage}
+                  onChange={setPostLanguage}
+                  compact
+                  allowAuto
+                  ariaLabel="Post language"
+                  dialogLabel="Select post language"
+                />
+              </div>
+
+              <div className="composer-footer-submit">
                 {!isThread && (
                   <span
                     style={{

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   BarChart2,
@@ -27,11 +27,12 @@ import type {
   Status,
 } from '../api/types';
 import { CardSkeleton } from './Skeleton';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppCore, type StatusMutationEvent } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 import { WindowedChunk } from './WindowedChunk';
 
@@ -196,6 +197,206 @@ function appendNotificationsPage(
     collectionMap,
     seenKeys,
     lastGroup: freshGroups[freshGroups.length - 1] ?? prev.lastGroup,
+  };
+}
+
+function applyStatusMutationToFeedStore(
+  prev: NotificationsFeedStore,
+  ev: StatusMutationEvent,
+): NotificationsFeedStore {
+  if (ev.type === 'updated') {
+    const unwrapped = ev.status.reblog ?? ev.status;
+    const matchedUpdates: Array<[string, Status]> = [];
+    for (const [statusId, existing] of prev.statusMap.entries()) {
+      if (existing.id === unwrapped.id) {
+        matchedUpdates.push([statusId, unwrapped]);
+      } else if (existing.reblog?.id === unwrapped.id) {
+        matchedUpdates.push([statusId, { ...existing, reblog: unwrapped }]);
+      }
+    }
+    if (matchedUpdates.length === 0) return prev;
+
+    const nextStatusMap = new Map(prev.statusMap);
+    const nextStatusPreviewMap = new Map(prev.statusPreviewMap);
+    const changedStatusIds = new Set<string>();
+    for (const [statusId, nextStatus] of matchedUpdates) {
+      nextStatusMap.set(statusId, nextStatus);
+      const previewSource = nextStatus.content || nextStatus.reblog?.content || '';
+      nextStatusPreviewMap.set(statusId, htmlToPlainText(previewSource).slice(0, 180));
+      changedStatusIds.add(statusId);
+    }
+
+    let anyPageChanged = false;
+    const nextPages = prev.pages.map((page) => {
+      let pageChanged = false;
+      let nextRows: ResolvedNotificationRow[] | null = null;
+      for (let i = 0; i < page.length; i += 1) {
+        const row = page[i];
+        const sid = row.group.status_id;
+        if (sid != null && changedStatusIds.has(sid)) {
+          const nextStatus = nextStatusMap.get(sid) ?? null;
+          const nextPreview = nextStatus ? (nextStatusPreviewMap.get(nextStatus.id) ?? null) : null;
+          if (!nextRows) nextRows = page.slice(0, i);
+          nextRows.push({
+            ...row,
+            status: nextStatus,
+            statusPreview: nextPreview,
+          });
+          pageChanged = true;
+        } else if (nextRows) {
+          nextRows.push(row);
+        }
+      }
+      if (pageChanged && nextRows) {
+        anyPageChanged = true;
+        return nextRows;
+      }
+      return page;
+    });
+
+    return {
+      ...prev,
+      pages: anyPageChanged ? nextPages : prev.pages,
+      statusMap: nextStatusMap,
+      statusPreviewMap: nextStatusPreviewMap,
+    };
+  }
+
+  if (ev.type === 'deleted') {
+    const deletedId = ev.statusId;
+    const removedStatusIds = new Set<string>();
+    for (const [statusId, existing] of prev.statusMap.entries()) {
+      if (existing.id === deletedId || existing.reblog?.id === deletedId) {
+        removedStatusIds.add(statusId);
+      }
+    }
+
+    let pagesChanged = false;
+    const nextPages: ResolvedNotificationRow[][] = [];
+    for (const page of prev.pages) {
+      let pageChanged = false;
+      let nextRows: ResolvedNotificationRow[] | null = null;
+      for (let i = 0; i < page.length; i += 1) {
+        const row = page[i];
+        const matchesDeleted =
+          row.group.status_id === deletedId ||
+          (row.group.status_id != null && removedStatusIds.has(row.group.status_id)) ||
+          row.status?.id === deletedId ||
+          row.status?.reblog?.id === deletedId;
+        if (matchesDeleted) {
+          if (!nextRows) nextRows = page.slice(0, i);
+          pageChanged = true;
+        } else if (nextRows) {
+          nextRows.push(row);
+        }
+      }
+      if (pageChanged) {
+        pagesChanged = true;
+        if (nextRows && nextRows.length > 0) {
+          nextPages.push(nextRows);
+        }
+      } else if (page.length > 0) {
+        nextPages.push(page);
+      }
+    }
+
+    if (!pagesChanged && removedStatusIds.size === 0) return prev;
+
+    const nextStatusMap = removedStatusIds.size > 0 ? new Map(prev.statusMap) : prev.statusMap;
+    const nextStatusPreviewMap =
+      removedStatusIds.size > 0 ? new Map(prev.statusPreviewMap) : prev.statusPreviewMap;
+    for (const statusId of removedStatusIds) {
+      nextStatusMap.delete(statusId);
+      nextStatusPreviewMap.delete(statusId);
+    }
+
+    return {
+      ...prev,
+      pages: pagesChanged ? nextPages : prev.pages,
+      statusMap: nextStatusMap,
+      statusPreviewMap: nextStatusPreviewMap,
+    };
+  }
+
+  // ev.type === 'accountHidden'
+  const hiddenAccountId = ev.accountId;
+  const hiddenStatusIds = new Set<string>();
+  for (const [statusId, existing] of prev.statusMap.entries()) {
+    if (existing.account.id === hiddenAccountId || existing.reblog?.account.id === hiddenAccountId) {
+      hiddenStatusIds.add(statusId);
+    }
+  }
+  const hasHiddenAccount = prev.accountMap.has(hiddenAccountId);
+
+  let pagesChanged = false;
+  const nextPages: ResolvedNotificationRow[][] = [];
+  for (const page of prev.pages) {
+    let pageChanged = false;
+    let nextRows: ResolvedNotificationRow[] | null = null;
+    for (let i = 0; i < page.length; i += 1) {
+      const row = page[i];
+      const statusHidden =
+        (row.group.status_id != null && hiddenStatusIds.has(row.group.status_id)) ||
+        row.status?.account.id === hiddenAccountId ||
+        row.status?.reblog?.account.id === hiddenAccountId;
+      const actorHidden =
+        row.group.sample_account_ids.includes(hiddenAccountId) ||
+        row.actors.some((a) => a.id === hiddenAccountId);
+
+      if (statusHidden) {
+        if (!nextRows) nextRows = page.slice(0, i);
+        pageChanged = true;
+      } else if (actorHidden) {
+        if (!nextRows) nextRows = page.slice(0, i);
+        pageChanged = true;
+        const remainingIds = row.group.sample_account_ids.filter((id) => id !== hiddenAccountId);
+        const remainingActors = row.actors.filter((a) => a.id !== hiddenAccountId);
+        const nextCount = Math.max(0, row.group.notifications_count - 1);
+        if (remainingIds.length > 0 && nextCount > 0) {
+          nextRows.push({
+            ...row,
+            group: {
+              ...row.group,
+              sample_account_ids: remainingIds,
+              notifications_count: nextCount,
+            },
+            actors: remainingActors,
+            firstActor: remainingActors[0],
+          });
+        }
+      } else if (nextRows) {
+        nextRows.push(row);
+      }
+    }
+    if (pageChanged) {
+      pagesChanged = true;
+      if (nextRows && nextRows.length > 0) {
+        nextPages.push(nextRows);
+      }
+    } else if (page.length > 0) {
+      nextPages.push(page);
+    }
+  }
+
+  if (!pagesChanged && !hasHiddenAccount && hiddenStatusIds.size === 0) return prev;
+
+  const nextAccountMap = hasHiddenAccount ? new Map(prev.accountMap) : prev.accountMap;
+  if (hasHiddenAccount) nextAccountMap.delete(hiddenAccountId);
+
+  const nextStatusMap = hiddenStatusIds.size > 0 ? new Map(prev.statusMap) : prev.statusMap;
+  const nextStatusPreviewMap =
+    hiddenStatusIds.size > 0 ? new Map(prev.statusPreviewMap) : prev.statusPreviewMap;
+  for (const statusId of hiddenStatusIds) {
+    nextStatusMap.delete(statusId);
+    nextStatusPreviewMap.delete(statusId);
+  }
+
+  return {
+    ...prev,
+    pages: pagesChanged ? nextPages : prev.pages,
+    accountMap: nextAccountMap,
+    statusMap: nextStatusMap,
+    statusPreviewMap: nextStatusPreviewMap,
   };
 }
 
@@ -449,7 +650,14 @@ NotificationPageSection.displayName = 'NotificationPageSection';
 
 export const NotificationsView: React.FC = () => {
   const { client, capabilities, prefs } = useAppCore();
-  const { navigate, openInspector, markNotificationsRead, announce, confirm } = useAppActions();
+  const {
+    navigate,
+    openInspector,
+    markNotificationsRead,
+    subscribeStatusMutation,
+    announce,
+    confirm,
+  } = useAppActions();
   const initialTab: NotifTab = prefs.defaultNotifTab ?? 'all';
   const [tab, setTab] = useState<NotifTab>(initialTab);
   const [requestsRequested, setRequestsRequested] = useState(initialTab === 'requests');
@@ -466,6 +674,61 @@ export const NotificationsView: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const pending = usePendingActions();
+
+  useEffect(() => {
+    if (!subscribeStatusMutation) return;
+    return subscribeStatusMutation((ev) => {
+      setFeedStore((prev) => {
+        if (!prev) return prev;
+        const next = applyStatusMutationToFeedStore(prev, ev);
+        if (next !== prev) {
+          feedStoreRef.current = next;
+        }
+        return next;
+      });
+
+      if (ev.type === 'updated') {
+        const unwrapped = ev.status.reblog ?? ev.status;
+        setRequests((prev) => {
+          let changed = false;
+          const next = prev.map((req) => {
+            if (req.last_status?.id === unwrapped.id) {
+              changed = true;
+              return { ...req, last_status: unwrapped };
+            }
+            if (req.last_status?.reblog?.id === unwrapped.id) {
+              changed = true;
+              return { ...req, last_status: { ...req.last_status, reblog: unwrapped } };
+            }
+            return req;
+          });
+          return changed ? next : prev;
+        });
+      } else if (ev.type === 'deleted') {
+        setRequests((prev) => {
+          const next = prev.filter(
+            (req) =>
+              req.last_status?.id !== ev.statusId && req.last_status?.reblog?.id !== ev.statusId,
+          );
+          return next.length === prev.length ? prev : next;
+        });
+      } else if (ev.type === 'accountHidden') {
+        setRequests((prev) => {
+          const next = prev.filter(
+            (req) =>
+              req.account.id !== ev.accountId &&
+              req.last_status?.account.id !== ev.accountId &&
+              req.last_status?.reblog?.account.id !== ev.accountId,
+          );
+          return next.length === prev.length ? prev : next;
+        });
+        setFollowRequests((prev) => {
+          const next = prev.filter((acc) => acc.id !== ev.accountId);
+          return next.length === prev.length ? prev : next;
+        });
+      }
+    });
+  }, [subscribeStatusMutation]);
 
   const isFeedTab = tab === 'all' || tab === 'mentions' || tab === 'quotes';
 
@@ -760,37 +1023,13 @@ export const NotificationsView: React.FC = () => {
         </div>
       </header>
 
-      <div
-        className="tabs-bar"
-        role="tablist"
-        aria-label="Notification filters"
-        onKeyDown={(e) => {
-          const i = tabItems.findIndex(([id]) => id === tab);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            selectTab(tabItems[(i + 1) % tabItems.length][0]);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            selectTab(tabItems[(i - 1 + tabItems.length) % tabItems.length][0]);
-          }
-        }}
-      >
-        {tabItems.map(([id, label]) => (
-          <button
-            key={id}
-            id={`notif-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`notif-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            className="tab-btn"
-            onClick={() => selectTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        items={tabItems.map(([id, label]) => ({ id, label }))}
+        activeId={tab}
+        onSelect={selectTab}
+        ariaLabel="Notification filters"
+        idPrefix="notif"
+      />
 
       <div id={`notif-panel-${tab}`} role="tabpanel" aria-labelledby={`notif-tab-${tab}`}>
         {loading ? (
