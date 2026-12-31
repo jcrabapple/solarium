@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { useAppActions, useAppCore, type RouteState } from '../state/AppContext';
+import { useAppActions, useAppNavigation, useAppSession, type RouteState } from '../state/AppContext';
 import { ThreadContent } from './ThreadContent';
 
 export interface ThreadViewProps {
@@ -44,7 +44,8 @@ function getBackLabel(route: RouteState | null, authed: boolean): string {
 }
 
 export const ThreadView: React.FC<ThreadViewProps> = ({ statusId }) => {
-  const { activeSession, previousRoute } = useAppCore();
+  const { activeSession } = useAppSession();
+  const { previousRoute } = useAppNavigation();
   const { navigate } = useAppActions();
 
   const authed = activeSession?.mode !== 'public';

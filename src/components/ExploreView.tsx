@@ -4,7 +4,7 @@ import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
 import type { Status, Tag, TrendLink } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   EXPLORE_SOURCE_EVENT,
@@ -29,7 +29,7 @@ const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
 ];
 
 export const ExploreView: React.FC = () => {
-  const { client, activeSession, instanceInfo } = useAppCore();
+  const { client, activeSession, instanceInfo } = useAppSession();
   const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);

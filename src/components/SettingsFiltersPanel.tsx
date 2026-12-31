@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { FilterAction, FilterContext, FilterStatus, FilterV2, Status } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { formatFullDate, htmlToPlainText } from '../utils/html';
 import { ViewErrorState } from './ViewErrorState';
@@ -25,7 +25,7 @@ const EXPIRATION_OPTIONS: Array<[string, string]> = [
 ];
 
 export const SettingsFiltersPanel: React.FC = () => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { bumpTimeline, announce, confirm } = useAppActions();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);

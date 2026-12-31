@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { ModalShell } from './ModalShell';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
@@ -16,9 +16,9 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
 ];
 
 export const ShortcutsModal: React.FC = () => {
-  const { prefs } = useAppCore();
+  const { prefs } = useAppPrefs();
   const { setShortcutsOpen, updatePrefs } = useAppActions();
-  const { shortcutsOpen } = useAppOverlays();
+  const { shortcutsOpen } = useAppModals();
 
   if (!shortcutsOpen) return null;
 

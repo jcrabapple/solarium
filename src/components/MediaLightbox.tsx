@@ -11,7 +11,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { safeExternalUrl } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 
@@ -38,8 +38,8 @@ function normalizeWheelDeltaY(e: React.WheelEvent<HTMLDivElement>): number {
 }
 
 export const MediaLightbox: React.FC = () => {
-  const { prefs } = useAppCore();
-  const { lightbox } = useAppOverlays();
+  const { prefs } = useAppPrefs();
+  const { lightbox } = useAppModals();
   const { closeLightbox } = useAppActions();
   const [idx, setIdx] = useState(0);
   const [loadStatus, setLoadStatus] = useState<LightboxLoadStatus>('loading');

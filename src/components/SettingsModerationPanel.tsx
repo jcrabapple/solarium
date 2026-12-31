@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, ShieldBan, VolumeX } from 'lucide-react';
 import type { Account, MutedAccount } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate } from '../utils/html';
@@ -9,7 +9,7 @@ import { AccountName } from './RichText';
 import { ViewErrorState } from './ViewErrorState';
 
 export const SettingsModerationPanel: React.FC = () => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { openInspector, bumpTimeline, announce } = useAppActions();
 
   const [blocks, setBlocks] = useState<Account[]>([]);

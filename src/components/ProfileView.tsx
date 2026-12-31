@@ -6,7 +6,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { Account, Collection, FeaturedTag, Relationship, Status } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { useProfileRelationship } from '../state/useProfileRelationship';
@@ -26,7 +26,7 @@ interface ProfileViewProps {
 type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
-  const { client, capabilities, currentAccount } = useAppCore();
+  const { client, capabilities, currentAccount } = useAppSession();
   const {
     openInspector,
     setEditProfileOpen,

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FolderHeart, PanelRight, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { Collection } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CardSkeleton } from './Skeleton';
@@ -18,7 +18,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
   flush = false,
   filterQuery = '',
 }) => {
-  const { client, currentAccount, capabilities } = useAppCore();
+  const { client, currentAccount, capabilities } = useAppSession();
   const { openInspector, refreshCollections, announce, confirm } = useAppActions();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');

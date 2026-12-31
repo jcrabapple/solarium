@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { Search } from 'lucide-react';
 import type { CustomEmoji } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppDirectory } from '../state/AppContext';
 import {
   STANDARD_EMOJI_CATEGORIES,
   STANDARD_EMOJI_SEARCH_INDEX,
@@ -134,7 +134,7 @@ export const QuickEmojiPickerPopover: React.FC<QuickEmojiPickerPopoverProps> = (
   searchLabel = 'Search emojis',
   searchPlaceholder = 'Search emojis…',
 }) => {
-  const { customEmojis = [] } = useAppCore();
+  const { customEmojis = [] } = useAppDirectory();
   const actions = useAppActions();
   const ensureCustomEmojis = actions?.ensureCustomEmojis;
 

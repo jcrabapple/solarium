@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppDirectory, useAppNavigation, useAppSession } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CollectionsView } from './CollectionsView';
@@ -16,7 +16,9 @@ const REPLIES_LABELS: Record<List['replies_policy'], string> = {
 };
 
 export const ListsView: React.FC = () => {
-  const { client, lists, collections, capabilities, route } = useAppCore();
+  const { client, capabilities } = useAppSession();
+  const { lists, collections } = useAppDirectory();
+  const { route } = useAppNavigation();
   const {
     navigate,
     openInspector,

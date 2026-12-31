@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import type { InstanceRule, ReportCategory } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { ModalShell } from './ModalShell';
 import { AccountName } from './RichText';
 
 export const ReportModal: React.FC = () => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { closeReportModal, announce } = useAppActions();
-  const { reportTarget } = useAppOverlays();
+  const { reportTarget } = useAppModals();
   const selectRef = useRef<HTMLSelectElement>(null);
 
   const [category, setCategory] = useState<ReportCategory>('spam');

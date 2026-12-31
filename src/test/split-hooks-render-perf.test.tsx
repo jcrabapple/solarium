@@ -111,20 +111,60 @@ vi.mock('../components/BoostsCarousel', async (importOriginal) => {
 
 vi.mock('../components/LeftRail', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/LeftRail')>();
-  const Original = actual.LeftRail;
+  const Original = actual.LeftRail as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC;
+    compare?: ((prev: Record<string, never>, next: Record<string, never>) => boolean) | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC = (props) => {
+      renderCounts.leftRail += 1;
+      return Inner(props);
+    };
+    return { ...actual, LeftRail: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.LeftRail as unknown as React.FC;
   const TrackedLeftRail: React.FC = (props) => {
     renderCounts.leftRail += 1;
-    return Original(props);
+    return OriginalFn(props);
   };
   return { ...actual, LeftRail: TrackedLeftRail };
 });
 
 vi.mock('../components/RightRail', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/RightRail')>();
-  const Original = actual.RightRail;
+  const Original = actual.RightRail as unknown as {
+    $$typeof?: symbol;
+    type?: React.FC;
+    compare?: ((prev: Record<string, never>, next: Record<string, never>) => boolean) | null;
+  };
+  const isMemo =
+    Original &&
+    typeof Original === 'object' &&
+    Original.$$typeof === Symbol.for('react.memo') &&
+    typeof Original.type === 'function';
+
+  if (isMemo && Original.type) {
+    const Inner = Original.type;
+    const TrackedInner: React.FC = (props) => {
+      renderCounts.rightRail += 1;
+      return Inner(props);
+    };
+    return { ...actual, RightRail: React.memo(TrackedInner, Original.compare ?? undefined) };
+  }
+
+  const OriginalFn = actual.RightRail as unknown as React.FC;
   const TrackedRightRail: React.FC = (props) => {
     renderCounts.rightRail += 1;
-    return Original(props);
+    return OriginalFn(props);
   };
   return { ...actual, RightRail: TrackedRightRail };
 });
@@ -249,6 +289,23 @@ describe('Split-hook migration and stabilized card props render performance', ()
       if (rel === 'state/AppContext.tsx') continue;
       const content = fs.readFileSync(file, 'utf8');
       if (/\buseApp\b/.test(content)) {
+        offenders.push(`src/${rel}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('enforces zero production files outside src/state/AppContext.tsx import or call useAppCore', () => {
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const files = walkProductionSourceFiles(srcRoot);
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      const rel = path.relative(srcRoot, file).replace(/\\/g, '/');
+      if (rel === 'state/AppContext.tsx') continue;
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\buseAppCore\b/.test(content)) {
         offenders.push(`src/${rel}`);
       }
     }

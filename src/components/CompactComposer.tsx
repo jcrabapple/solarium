@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import {
   insertOrderedBatchMedia,
@@ -92,8 +92,9 @@ export interface CompactComposerProps {
   onPublished?: (created: Status) => void;
 }
 
-export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposerProps>(
-  function CompactComposer(
+export const CompactComposer = React.memo(
+  forwardRef<CompactComposerHandle, CompactComposerProps>(
+    function CompactComposer(
     {
       inputId,
       ariaLabel,
@@ -119,7 +120,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
     },
     ref,
   ) {
-    const { activeSession, client, capabilities, currentAccount } = useAppCore();
+    const { activeSession, client, capabilities, currentAccount } = useAppSession();
     const { announce } = useAppActions();
 
     const activeSessionId = activeSession?.id ?? null;
@@ -779,4 +780,6 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       </form>
     );
   },
+  ),
 );
+CompactComposer.displayName = 'CompactComposer';

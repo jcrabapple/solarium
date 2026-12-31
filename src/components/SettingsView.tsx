@@ -31,8 +31,10 @@ import { FileUploadButton } from './FileUploadButton';
 import { LanguagePicker } from './LanguagePicker';
 import {
   useAppActions,
-  useAppCore,
-  useAppOverlays,
+  useAppDraftCount,
+  useAppNavigation,
+  useAppPrefs,
+  useAppSession,
   type AccentName,
   type DefaultNotifTab,
   type FontScale,
@@ -85,7 +87,7 @@ function deriveAccountServerPrefs(
 }
 
 const SettingsDraftsButton: React.FC = () => {
-  const { draftCount } = useAppOverlays();
+  const { draftCount } = useAppDraftCount();
   const { setDraftsModalOpen } = useAppActions();
 
   return (
@@ -114,10 +116,9 @@ export const SettingsView: React.FC = () => {
     currentAccount,
     serverPreferences,
     capabilities,
-    route,
-    prefs,
-    hasServerPrefOverride,
-  } = useAppCore();
+  } = useAppSession();
+  const { route } = useAppNavigation();
+  const { prefs, hasServerPrefOverride } = useAppPrefs();
   const {
     syncCurrentAccount,
     updatePrefs,
