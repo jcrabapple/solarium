@@ -1,3 +1,4 @@
+import type { IMastodonClient, RequestOptions } from './client';
 import type { InstanceV2, MastodonCapabilities } from './types';
 
 export function isGoToSocialInstance(instance?: InstanceV2 | null): boolean {
@@ -23,13 +24,27 @@ function inferApiVersionFromSemver(version?: string): number {
   return 1;
 }
 
+export interface DetectCapabilitiesOverrides {
+  fullTextSearch?: boolean | null;
+}
+
 /**
  * Progressive capability detection driven by Mastodon's `api_versions.mastodon`
  * (API v12 = Mastodon 5.0, v10 = 4.6, v7 = 4.5, v4 = 4.4, v2 = 4.3).
  */
-export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabilities {
+export function detectCapabilities(
+  instance?: InstanceV2 | null,
+  overrides?: DetectCapabilitiesOverrides,
+): MastodonCapabilities {
   const apiVersion =
     instance?.api_versions?.mastodon ?? inferApiVersionFromSemver(instance?.version);
+
+  const instanceSearchFlag =
+    typeof instance?.configuration?.search?.enabled === 'boolean'
+      ? instance.configuration.search.enabled
+      : null;
+  const fullTextSearch =
+    overrides?.fullTextSearch !== undefined ? overrides.fullTextSearch : instanceSearchFlag;
 
   return {
     apiVersion,
@@ -45,6 +60,7 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     accountState: apiVersion >= 12,
     timelineExclusions: apiVersion >= 12,
     translation: Boolean(instance?.configuration?.translation?.enabled),
+    fullTextSearch,
     maxCharacters: instance?.configuration?.statuses?.max_characters ?? 500,
     charactersReservedPerUrl: instance?.configuration?.statuses?.characters_reserved_per_url ?? 23,
     maxMediaAttachments: instance?.configuration?.statuses?.max_media_attachments ?? 4,
@@ -56,4 +72,28 @@ export function detectCapabilities(instance?: InstanceV2 | null): MastodonCapabi
     maxProfileFields: instance?.configuration?.accounts?.max_profile_fields ?? 4,
     vapidPublicKey: instance?.configuration?.vapid?.public_key ?? null,
   };
+}
+
+/**
+ * Lightweight probe (modeled on Phanpy's `isSearchEnabled`) to determine whether
+ * the current server & session support full-text post search via `/api/v2/search`.
+ */
+export async function probeFullTextSearch(
+  client: Pick<IMastodonClient, 'isAuthenticated' | 'search'>,
+  opts?: RequestOptions,
+): Promise<boolean> {
+  if (!client.isAuthenticated) {
+    return false;
+  }
+  try {
+    const res = await client.search('e', {
+      type: 'statuses',
+      limit: 1,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 8000,
+    });
+    return Array.isArray(res.statuses) && res.statuses.length > 0;
+  } catch {
+    return false;
+  }
 }

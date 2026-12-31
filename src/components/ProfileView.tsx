@@ -3,6 +3,7 @@ import {
   Award,
   FolderHeart,
   Pin,
+  Search,
 } from 'lucide-react';
 import type { Account, Collection, FeaturedTag, Relationship, Status } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
@@ -25,7 +26,14 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount } = useAppCore();
-  const { openInspector, setEditProfileOpen, navigate, subscribeStatusMutation, announce } = useAppActions();
+  const {
+    openInspector,
+    setEditProfileOpen,
+    subscribeStatusMutation,
+    announce,
+    navigate,
+    ensureFullTextSearchCapability,
+  } = useAppActions();
   const [account, setAccount] = useState<Account | null>(null);
   const [rel, setRel] = useState<Relationship | null>(null);
   const [tab, setTab] = useState<ProfileTab>('posts');
@@ -39,6 +47,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const [featuredTags, setFeaturedTags] = useState<FeaturedTag[]>([]);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const prevAccountIdRef = useRef(accountId);
+
+  useEffect(() => {
+    void ensureFullTextSearchCapability?.();
+  }, [ensureFullTextSearchCapability]);
 
   useEffect(() => {
     if (prevAccountIdRef.current !== accountId) {
@@ -320,6 +332,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   }
 
   const isMe = currentAccount?.id === account.id;
+  const fullTextSearchDisabled =
+    !client?.isAuthenticated || capabilities.fullTextSearch === false;
+  const searchPostsTooltip = !client?.isAuthenticated
+    ? 'Sign in to search posts by this account'
+    : capabilities.fullTextSearch === false
+      ? 'Full-text post search is disabled on this server'
+      : `Search posts by @${account.acct}`;
 
   return (
     <div>
@@ -345,6 +364,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         onRelChange={setRel}
         onEditProfile={() => setEditProfileOpen(true)}
         onOpenAccount={(target) => navigate({ view: 'profile', accountId: target.id })}
+        topActions={
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={fullTextSearchDisabled}
+            title={searchPostsTooltip}
+            onClick={() =>
+              navigate({
+                view: 'search',
+                tab: 'posts',
+                accountId: account.id,
+                accountLabel: `@${account.acct}`,
+              })
+            }
+          >
+            <Search size={14} aria-hidden="true" />
+            Search posts
+          </button>
+        }
       >
         {featuredTags.length > 0 && (
           <div
