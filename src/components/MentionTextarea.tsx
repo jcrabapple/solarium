@@ -96,6 +96,7 @@ interface MentionTextareaProps {
   maxLength?: number;
   onChange: (next: string) => void;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
 }
 
 export const MentionTextarea: React.FC<MentionTextareaProps> = ({
@@ -108,6 +109,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   maxLength,
   onChange,
   ariaLabel,
+  ariaDescribedBy,
 }) => {
   const { client, mentionDirectory, customEmojis = [], tagDirectory = [] } = useAppCore();
   const actions = useAppActions();
@@ -575,6 +577,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
         maxLength={maxLength}
         role="combobox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy || undefined}
         aria-expanded={showMenu}
         aria-haspopup="listbox"
         aria-autocomplete="list"
