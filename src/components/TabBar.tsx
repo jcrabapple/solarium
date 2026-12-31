@@ -19,6 +19,8 @@ export interface TabBarProps<T extends string = string> {
 
 const EDGE_EPSILON = 2;
 
+type PendingScrollButtonFocus = 'left' | 'right' | 'active-tab' | null;
+
 function prefersReducedMotion(): boolean {
   if (typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true') {
     return true;
@@ -27,6 +29,25 @@ function prefersReducedMotion(): boolean {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   return false;
+}
+
+function extractLabelSignature(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractLabelSignature).join('\u001d');
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractLabelSignature(node.props.children);
+  }
+  if (typeof node === 'object' && Symbol.iterator in node) {
+    return Array.from(node as Iterable<React.ReactNode>, extractLabelSignature).join('\u001d');
+  }
+  return '';
 }
 
 export function TabBar<T extends string>({
@@ -39,16 +60,33 @@ export function TabBar<T extends string>({
 }: TabBarProps<T>) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const leftBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rightBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusRef = useRef<PendingScrollButtonFocus>(null);
   const hasMountedRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const itemsSignature = items
+    .map((item) => `${item.id}\u001f${extractLabelSignature(item.label)}`)
+    .join('\u001e');
 
   const updateOverflow = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
-    const nextLeft = el.scrollLeft > EDGE_EPSILON;
-    const nextRight = maxScroll - el.scrollLeft > EDGE_EPSILON;
+    const scrollLeft = el.scrollLeft;
+    const nextLeft = scrollLeft > EDGE_EPSILON;
+    const nextRight = maxScroll - scrollLeft > EDGE_EPSILON;
+
+    const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+    if (activeElement && activeElement === rightBtnRef.current && !nextRight) {
+      pendingFocusRef.current = nextLeft ? 'left' : 'active-tab';
+    } else if (activeElement && activeElement === leftBtnRef.current && !nextLeft) {
+      pendingFocusRef.current = nextRight ? 'right' : 'active-tab';
+    }
+
     setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
     setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
@@ -62,31 +100,75 @@ export function TabBar<T extends string>({
 
   useLayoutEffect(() => {
     updateOverflow();
-  }, [updateOverflow, items, activeId]);
+  }, [updateOverflow, itemsSignature, activeId]);
+
+  useLayoutEffect(() => {
+    const pendingFocus = pendingFocusRef.current;
+    if (!pendingFocus) return;
+
+    if (pendingFocus === 'left') {
+      if (!canScrollLeft) return;
+      pendingFocusRef.current = null;
+      if (leftBtnRef.current) {
+        leftBtnRef.current.focus();
+        return;
+      }
+    } else if (pendingFocus === 'right') {
+      if (!canScrollRight) return;
+      pendingFocusRef.current = null;
+      if (rightBtnRef.current) {
+        rightBtnRef.current.focus();
+        return;
+      }
+    } else {
+      pendingFocusRef.current = null;
+    }
+
+    const fallbackTab =
+      tabRefs.current[activeId] ?? (items.length > 0 ? tabRefs.current[items[0].id] : null);
+    fallbackTab?.focus();
+  }, [canScrollLeft, canScrollRight, activeId, items]);
 
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
 
-    updateOverflow();
-
-    const handleScroll = () => updateOverflow();
+    const handleScroll = () => {
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        updateOverflow();
+        return;
+      }
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        updateOverflow();
+      });
+    };
     el.addEventListener('scroll', handleScroll, { passive: true });
 
     let observer: ResizeObserver | null = null;
+    let handleWindowResize: (() => void) | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
         updateOverflow();
       });
       observer.observe(el);
+    } else {
+      handleWindowResize = () => updateOverflow();
+      window.addEventListener('resize', handleWindowResize, { passive: true });
     }
-
-    const handleWindowResize = () => updateOverflow();
-    window.addEventListener('resize', handleWindowResize, { passive: true });
 
     return () => {
       el.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleWindowResize);
+      if (scrollRafRef.current !== null) {
+        if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(scrollRafRef.current);
+        }
+        scrollRafRef.current = null;
+      }
+      if (handleWindowResize) {
+        window.removeEventListener('resize', handleWindowResize);
+      }
       observer?.disconnect();
     };
   }, [updateOverflow]);
@@ -155,6 +237,7 @@ export function TabBar<T extends string>({
         <>
           <div className="tabs-bar-fade tabs-bar-fade-left" aria-hidden="true" />
           <button
+            ref={leftBtnRef}
             type="button"
             className="tabs-bar-scroll-btn tabs-bar-scroll-btn-left"
             aria-label="Scroll tabs left"
@@ -200,6 +283,7 @@ export function TabBar<T extends string>({
         <>
           <div className="tabs-bar-fade tabs-bar-fade-right" aria-hidden="true" />
           <button
+            ref={rightBtnRef}
             type="button"
             className="tabs-bar-scroll-btn tabs-bar-scroll-btn-right"
             aria-label="Scroll tabs right"

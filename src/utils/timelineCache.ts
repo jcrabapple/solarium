@@ -1,4 +1,5 @@
 import type { Status } from '../api/types';
+import { mapStatusPages } from './timeline';
 
 export type TimelineCacheKind =
   | 'home'
@@ -37,6 +38,7 @@ export interface TimelineCacheEntry {
 export interface TimelineCache {
   get: (key: string, timelineVersion: number) => TimelineCacheEntry | undefined;
   set: (key: string, entry: TimelineCacheEntry) => void;
+  patchStatus: (status: Status) => void;
   delete: (key: string) => void;
   clearSession: (sessionId: string) => void;
   clear: () => void;
@@ -63,6 +65,28 @@ export function buildTimelineCacheKey(params: TimelineCacheKeyParams): string {
     params.serverExcludeReplies ? '1' : '0',
   ].join('');
   return `${encodeURIComponent(params.sessionId)}|${scope}|${filters}`;
+}
+
+function getCacheKeyScope(key: string): string | null {
+  const parts = key.split('|');
+  return parts.length >= 2 ? parts[1] : null;
+}
+
+function patchStatusList(list: Status[], mapper: (status: Status) => Status): Status[] {
+  let changed = false;
+  let next: Status[] | null = null;
+  for (let i = 0; i < list.length; i += 1) {
+    const current = list[i];
+    const mapped = mapper(current);
+    if (mapped !== current) {
+      if (!next) next = list.slice(0, i);
+      next.push(mapped);
+      changed = true;
+    } else if (next) {
+      next.push(current);
+    }
+  }
+  return changed && next ? next : list;
 }
 
 export function createTimelineCache(options: TimelineCacheOptions = {}): TimelineCache {
@@ -120,6 +144,48 @@ export function createTimelineCache(options: TimelineCacheOptions = {}): Timelin
     }
   };
 
+  const patchStatus = (status: Status): void => {
+    const unwrapped = status.reblog ?? status;
+    for (const [key, entry] of Array.from(entries.entries())) {
+      let matched = false;
+      const patchItem = (s: Status): Status => {
+        if (s.id === unwrapped.id) {
+          matched = true;
+          return unwrapped;
+        }
+        if (s.reblog?.id === unwrapped.id) {
+          matched = true;
+          return { ...s, reblog: unwrapped };
+        }
+        return s;
+      };
+
+      const nextPages = mapStatusPages(entry.pages, patchItem);
+      const nextQueued = patchStatusList(entry.queuedNew, patchItem);
+
+      const scope = getCacheKeyScope(key);
+      if (
+        (scope === 'bookmarks' &&
+          ((matched && unwrapped.bookmarked === false) ||
+            (!matched && unwrapped.bookmarked === true))) ||
+        (scope === 'favourites' &&
+          ((matched && unwrapped.favourited === false) ||
+            (!matched && unwrapped.favourited === true)))
+      ) {
+        entries.delete(key);
+        continue;
+      }
+
+      if (nextPages !== entry.pages || nextQueued !== entry.queuedNew) {
+        entries.set(key, {
+          ...entry,
+          pages: nextPages,
+          queuedNew: nextQueued,
+        });
+      }
+    }
+  };
+
   const del = (key: string): void => {
     entries.delete(key);
   };
@@ -140,6 +206,7 @@ export function createTimelineCache(options: TimelineCacheOptions = {}): Timelin
   return {
     get,
     set,
+    patchStatus,
     delete: del,
     clearSession,
     clear,
