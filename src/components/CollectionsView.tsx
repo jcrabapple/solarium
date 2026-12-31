@@ -4,6 +4,8 @@ import type { Collection } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
+import { normalizeLanguageCode } from '../utils/languages';
+import { LanguagePicker } from './LanguagePicker';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -64,7 +66,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
           name: name.trim(),
           description: description.trim(),
           tag_name: tagName.trim().replace(/^#/, '') || undefined,
-          language: language.trim() || undefined,
+          language: normalizeLanguageCode(language) || undefined,
           discoverable: true,
         });
         setItems((prev) => [created, ...prev]);
@@ -90,7 +92,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
     setEditName(col.name);
     setEditDescription(col.description ?? '');
     setEditTagName(col.tag?.name ?? '');
-    setEditLanguage(col.language ?? '');
+    setEditLanguage(normalizeLanguageCode(col.language));
     setEditDiscoverable(col.discoverable ?? true);
   };
 
@@ -103,7 +105,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
           name: editName.trim(),
           description: editDescription.trim(),
           tag_name: editTagName.trim().replace(/^#/, '') || undefined,
-          language: editLanguage.trim() || undefined,
+          language: normalizeLanguageCode(editLanguage) || undefined,
           discoverable: editDiscoverable,
         });
         setItems((prev) => prev.map((c) => (c.id === colId ? updated : c)));
@@ -241,7 +243,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(150px, 190px)', gap: 10 }}>
             <div>
               <label htmlFor="col-tag" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                 Topic hashtag (optional)
@@ -259,14 +261,14 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
               <label htmlFor="col-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                 Language
               </label>
-              <input
+              <LanguagePicker
                 id="col-lang"
-                type="text"
-                className="input"
-                placeholder="en"
-                maxLength={8}
                 value={language}
-                onChange={(e) => setLanguage(e.target.value)}
+                onChange={setLanguage}
+                allowAuto
+                autoLabel="Any language"
+                align="end"
+                dialogLabel="Select collection language"
               />
             </div>
           </div>
@@ -359,7 +361,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
                   />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(150px, 190px)', gap: 8 }}>
                     <input
                       type="text"
                       className="input"
@@ -368,14 +370,14 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                       value={editTagName}
                       onChange={(e) => setEditTagName(e.target.value)}
                     />
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="en"
-                      maxLength={8}
-                      aria-label="Collection language"
+                    <LanguagePicker
                       value={editLanguage}
-                      onChange={(e) => setEditLanguage(e.target.value)}
+                      onChange={setEditLanguage}
+                      allowAuto
+                      autoLabel="Any language"
+                      align="end"
+                      ariaLabel="Collection language"
+                      dialogLabel="Select collection language"
                     />
                   </div>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>

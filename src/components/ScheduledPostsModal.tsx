@@ -3,7 +3,11 @@ import { CalendarClock, Clock, Trash2 } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
-import { formatFullDate } from '../utils/html';
+import {
+  formatContentWarning,
+  formatScheduledTimestamp,
+  formatVisibilityBadge,
+} from '../utils/labels';
 import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
@@ -132,13 +136,13 @@ export const ScheduledPostsModal: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-text)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <Clock size={13} aria-hidden="true" />
-                      {formatFullDate(item.scheduled_at)}
+                      {formatScheduledTimestamp(item.scheduled_at)}
                     </span>
-                    <span className="cap-chip">{visibility}</span>
+                    <span className="cap-chip">{formatVisibilityBadge(visibility)}</span>
                   </div>
                   {cw && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--fav-color)', fontWeight: 600 }}>
-                      CW: {cw}
+                      {formatContentWarning(cw)}
                     </div>
                   )}
                   <div style={{ fontSize: '0.88rem', whiteSpace: 'pre-wrap' }}>
