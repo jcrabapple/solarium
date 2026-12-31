@@ -18,6 +18,9 @@ const MediaLightbox = lazy(() =>
 const ReportModal = lazy(() =>
   import('./ReportModal').then((m) => ({ default: m.ReportModal })),
 );
+const FilterPostModal = lazy(() =>
+  import('./FilterPostModal').then((m) => ({ default: m.FilterPostModal })),
+);
 const ScheduledPostsModal = lazy(() =>
   import('./ScheduledPostsModal').then((m) => ({ default: m.ScheduledPostsModal })),
 );
@@ -67,6 +70,7 @@ export const OverlayModalsHost: React.FC = () => {
     composer,
     editProfileOpen,
     reportTarget,
+    filterPostTarget,
     scheduledModalOpen,
     draftsModalOpen,
     lightbox,
@@ -78,6 +82,7 @@ export const OverlayModalsHost: React.FC = () => {
     closeComposer,
     setEditProfileOpen,
     closeReportModal,
+    closeFilterPostModal,
     setScheduledModalOpen,
     setDraftsModalOpen,
     closeLightbox,
@@ -111,6 +116,14 @@ export const OverlayModalsHost: React.FC = () => {
         onClose={closeReportModal}
       >
         <ReportModal />
+      </ModalBoundarySlot>
+      <ModalBoundarySlot
+        open={Boolean(filterPostTarget)}
+        title="Filter dialog could not load"
+        description={`We couldn’t open the post filter dialog right now. ${MODAL_UNAFFECTED}`}
+        onClose={closeFilterPostModal}
+      >
+        <FilterPostModal />
       </ModalBoundarySlot>
       <ModalBoundarySlot
         open={scheduledModalOpen}
