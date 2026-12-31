@@ -241,7 +241,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10 }}>
+          <div className="form-grid-tag-lang">
             <div>
               <label htmlFor="col-tag" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                 Topic hashtag (optional)
@@ -359,7 +359,7 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
                   />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px', gap: 8 }}>
+                  <div className="form-grid-tag-lang">
                     <input
                       type="text"
                       className="input"
