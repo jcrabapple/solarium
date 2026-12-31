@@ -48,12 +48,13 @@ const EMPTY_REACTION_TAB: ReactionTabState = {
 };
 
 export const ContextualInspector: React.FC = () => {
-  const { client, currentAccount, timelineVersion } = useAppCore();
+  const { client, capabilities, currentAccount, timelineVersion } = useAppCore();
   const {
     backInspector,
     closeInspector,
     openInspector,
     refreshCollections,
+    ensureFullTextSearchCapability,
     subscribeStatusMutation,
     navigate,
     announce,
@@ -82,6 +83,12 @@ export const ContextualInspector: React.FC = () => {
   const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
 
   const inspectorKind = inspector?.kind ?? null;
+
+  useEffect(() => {
+    if (inspectorKind === 'profile') {
+      void ensureFullTextSearchCapability?.();
+    }
+  }, [inspectorKind, ensureFullTextSearchCapability]);
   const inspectorTargetId =
     inspector?.kind === 'thread' || inspector?.kind === 'history' || inspector?.kind === 'reactions'
       ? inspector.statusId
@@ -518,6 +525,32 @@ export const ContextualInspector: React.FC = () => {
               onRelChange={setProfileRel}
               onOpenAccount={(target) =>
                 openInspector({ kind: 'profile', accountId: target.id })
+              }
+              topActions={
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!client?.isAuthenticated || capabilities?.fullTextSearch === false}
+                  title={
+                    !client?.isAuthenticated
+                      ? 'Sign in to search posts by this account'
+                      : capabilities?.fullTextSearch === false
+                        ? 'Full-text post search is disabled on this server'
+                        : `Search posts by @${profileAcc.acct}`
+                  }
+                  onClick={() => {
+                    closeInspector();
+                    navigate({
+                      view: 'search',
+                      tab: 'posts',
+                      accountId: profileAcc.id,
+                      accountLabel: `@${profileAcc.acct}`,
+                    });
+                  }}
+                >
+                  <Search size={14} aria-hidden="true" />
+                  Search posts
+                </button>
               }
             />
             <div style={{ borderTop: '1px solid var(--border-subtle)' }}>

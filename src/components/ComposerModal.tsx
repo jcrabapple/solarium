@@ -42,6 +42,12 @@ import {
   type DraftThreadItem,
 } from '../utils/drafts';
 import { countMastodonCharacters, formatFullDate, htmlToPlainText } from '../utils/html';
+import {
+  EXPIRED_MEDIA_SYNC_NOTICE,
+  formatMediaMetadataFailureReason,
+  formatMediaMetadataFailureSummary,
+  syncMediaMetadata,
+} from '../utils/mediaMetadataSync';
 import { clampPollDuration, getSupportedPollDurations } from '../utils/poll';
 import { VISIBILITY_OPTIONS } from '../constants/visibility';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
@@ -213,6 +219,7 @@ export const ComposerModal: React.FC = () => {
     setDraftsModalOpen,
     bumpTimeline,
     notifyReplyCreated,
+    notifyStatusMutation,
     announce,
     confirm,
   } = useAppActions();
@@ -286,6 +293,12 @@ export const ComposerModal: React.FC = () => {
   const [expiredMediaIds, setExpiredMediaIds] = useState<Set<string>>(new Set());
   const [expiredMediaNotice, setExpiredMediaNotice] = useState<string | null>(null);
   const [threadFailureNotice, setThreadFailureNotice] = useState<string | null>(null);
+  const [mediaSyncFailure, setMediaSyncFailure] = useState<{
+    failedMediaIds: string[];
+    count: number;
+    reason: string;
+  } | null>(null);
+  const syncedMediaRef = useRef<Map<string, string>>(new Map());
   const [restoredReplyTo, setRestoredReplyTo] = useState<DraftTargetMeta | null>(null);
   const [restoredQuoteStatus, setRestoredQuoteStatus] = useState<DraftTargetMeta | null>(null);
   const [restoredDirectTo, setRestoredDirectTo] = useState<DraftDirectMeta | null>(null);
@@ -618,6 +631,8 @@ export const ComposerModal: React.FC = () => {
       dragDepthRef.current = 0;
       setIsDragActive(false);
       composerReadyRef.current = false;
+      setMediaSyncFailure(null);
+      syncedMediaRef.current.clear();
       if (draftDebounceRef.current) {
         window.clearTimeout(draftDebounceRef.current);
         draftDebounceRef.current = null;
@@ -637,6 +652,8 @@ export const ComposerModal: React.FC = () => {
     setExpiredMediaIds(new Set());
     setExpiredMediaNotice(null);
     setThreadFailureNotice(null);
+    setMediaSyncFailure(null);
+    syncedMediaRef.current.clear();
     setPublishProgress(null);
     setQuoteConsumed(false);
 
@@ -1034,6 +1051,12 @@ export const ComposerModal: React.FC = () => {
 
     if (removed.media.length > 0) {
       const removedMediaIds = new Set(removed.media.map((m) => m.id));
+      for (const id of removedMediaIds) {
+        syncedMediaRef.current.delete(id);
+      }
+      setMediaSyncFailure((prev) =>
+        prev && prev.failedMediaIds.some((id) => removedMediaIds.has(id)) ? null : prev,
+      );
       if (activeFocusId && removedMediaIds.has(activeFocusId)) {
         setActiveFocusId(null);
       }
@@ -1130,12 +1153,13 @@ export const ComposerModal: React.FC = () => {
     }
   };
 
-  const publishNow = async () => {
+  const publishNow = async (options?: { skipMediaMetadataSync?: boolean }) => {
     if (!client?.isAuthenticated || uploading || anySegmentInvalid) return;
     setSubmitting(true);
     setAltConfirmOpen(false);
     setSubmitError(null);
     setThreadFailureNotice(null);
+    setMediaSyncFailure(null);
 
     const clearActiveDraft = async () => {
       if (draftDebounceRef.current) {
@@ -1151,7 +1175,7 @@ export const ComposerModal: React.FC = () => {
     if (composer.editStatus) {
       const seg = segments[0];
       try {
-        await client.editStatus(composer.editStatus.id, {
+        const updatedStatus = await client.editStatus(composer.editStatus.id, {
           status: seg.text.trim(),
           spoiler_text: seg.showCW && seg.spoilerText.trim() ? seg.spoilerText.trim() : '',
           sensitive: seg.sensitiveMedia || (seg.showCW && Boolean(seg.spoilerText.trim())),
@@ -1164,7 +1188,7 @@ export const ComposerModal: React.FC = () => {
           quote_approval_policy:
             visibility === 'private' || visibility === 'direct' ? 'nobody' : quotePolicy,
         });
-        bumpTimeline();
+        notifyStatusMutation({ type: 'updated', status: updatedStatus });
         closeComposer();
         announce('Post updated');
       } catch (err) {
@@ -1203,18 +1227,29 @@ export const ComposerModal: React.FC = () => {
           setSubmitting(false);
           return;
         }
-        const mediaToUpdate = seg.media.filter((m) => m.description.trim().length > 0 || m.focus !== null);
-        if (mediaToUpdate.length > 0) {
-          await Promise.all(
-            mediaToUpdate.map((m) =>
-              client
-                .updateMedia(m.id, {
-                  ...(m.description.trim() ? { description: m.description.trim() } : {}),
-                  ...(m.focus ? { focus: `${m.focus.x.toFixed(2)},${m.focus.y.toFixed(2)}` } : {}),
-                })
-                .catch(() => null),
-            ),
-          );
+        if (!options?.skipMediaMetadataSync) {
+          const syncResult = await syncMediaMetadata(client, seg.media, syncedMediaRef.current);
+          if (syncResult.expiredMediaIds.length > 0) {
+            setExpiredMediaIds((prev) => {
+              const next = new Set(prev);
+              for (const id of syncResult.expiredMediaIds) next.add(id);
+              return next;
+            });
+            setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
+            announce(EXPIRED_MEDIA_SYNC_NOTICE);
+            return;
+          }
+          if (syncResult.retryableFailures.length > 0) {
+            const reason = formatMediaMetadataFailureReason(syncResult.retryableFailures);
+            const summary = formatMediaMetadataFailureSummary(syncResult.retryableFailures, 'schedule');
+            setMediaSyncFailure({
+              failedMediaIds: syncResult.retryableFailures.map((f) => f.id),
+              count: syncResult.retryableFailures.length,
+              reason,
+            });
+            announce(summary);
+            return;
+          }
         }
         const cleanPollOptions = seg.pollOptions.map((o) => o.trim()).filter(Boolean);
         const isSensitive = seg.sensitiveMedia || (seg.showCW && Boolean(seg.spoilerText.trim()));
@@ -1267,6 +1302,39 @@ export const ComposerModal: React.FC = () => {
     let lastPublished: Status | null = null;
     let nextInReplyToId: string | undefined = effectiveReplyToId;
 
+    const recoverPartialThread = async (errMessage: string): Promise<boolean> => {
+      if (publishedCount <= 0 || !lastPublished) return false;
+      const remainingSegments = snapshot.slice(publishedCount);
+      const nextReplyMeta = toDraftTargetMeta(lastPublished);
+      setSegments(remainingSegments);
+      setFocusedSegmentId(remainingSegments[0]?.id ?? '');
+      setRestoredReplyTo(nextReplyMeta);
+      setRestoredQuoteStatus(null);
+      setQuoteConsumed(true);
+      initialSegmentsSnapshotRef.current = '';
+
+      const updatedDraft = buildDraftPayloadFromState(remainingSegments, nextReplyMeta, null);
+      if (updatedDraft) {
+        if (draftDebounceRef.current) {
+          window.clearTimeout(draftDebounceRef.current);
+          draftDebounceRef.current = null;
+        }
+        await saveDraft(updatedDraft);
+        hasSavedDraftRef.current = true;
+      }
+
+      if (effectiveReplyToId && firstPublished && visibility !== 'direct') {
+        notifyReplyCreated(firstPublished, effectiveReplyToId);
+      }
+      bumpTimeline();
+
+      const remainingCount = remainingSegments.length;
+      const failureMsg = `Published ${publishedCount} of ${total} posts, then failed on post ${publishedCount + 1}: ${errMessage}. The remaining ${remainingCount} ${remainingCount === 1 ? 'post has' : 'posts have'} been saved as a draft replying to your last published post. Retry publishing when ready.`;
+      setThreadFailureNotice(failureMsg);
+      announce(failureMsg);
+      return true;
+    };
+
     try {
       for (let i = 0; i < total; i += 1) {
         const seg = snapshot[i];
@@ -1274,18 +1342,35 @@ export const ComposerModal: React.FC = () => {
           setPublishProgress({ current: i + 1, total });
         }
 
-        const mediaToUpdate = seg.media.filter((m) => m.description.trim().length > 0 || m.focus !== null);
-        if (mediaToUpdate.length > 0) {
-          await Promise.all(
-            mediaToUpdate.map((m) =>
-              client
-                .updateMedia(m.id, {
-                  ...(m.description.trim() ? { description: m.description.trim() } : {}),
-                  ...(m.focus ? { focus: `${m.focus.x.toFixed(2)},${m.focus.y.toFixed(2)}` } : {}),
-                })
-                .catch(() => null),
-            ),
-          );
+        if (!options?.skipMediaMetadataSync) {
+          const syncResult = await syncMediaMetadata(client, seg.media, syncedMediaRef.current);
+          if (syncResult.expiredMediaIds.length > 0) {
+            setExpiredMediaIds((prev) => {
+              const next = new Set(prev);
+              for (const id of syncResult.expiredMediaIds) next.add(id);
+              return next;
+            });
+            setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
+            const recovered = await recoverPartialThread(EXPIRED_MEDIA_SYNC_NOTICE);
+            if (!recovered) {
+              announce(EXPIRED_MEDIA_SYNC_NOTICE);
+            }
+            return;
+          }
+          if (syncResult.retryableFailures.length > 0) {
+            const reason = formatMediaMetadataFailureReason(syncResult.retryableFailures);
+            const summary = formatMediaMetadataFailureSummary(syncResult.retryableFailures, 'publish');
+            setMediaSyncFailure({
+              failedMediaIds: syncResult.retryableFailures.map((f) => f.id),
+              count: syncResult.retryableFailures.length,
+              reason,
+            });
+            const recovered = await recoverPartialThread(summary);
+            if (!recovered) {
+              announce(summary);
+            }
+            return;
+          }
         }
 
         const cleanPollOptions = seg.pollOptions.map((o) => o.trim()).filter(Boolean);
@@ -1356,36 +1441,8 @@ export const ComposerModal: React.FC = () => {
         }
       }
 
-      if (publishedCount > 0 && lastPublished) {
-        const remainingSegments = snapshot.slice(publishedCount);
-        const nextReplyMeta = toDraftTargetMeta(lastPublished);
-        setSegments(remainingSegments);
-        setFocusedSegmentId(remainingSegments[0]?.id ?? '');
-        setRestoredReplyTo(nextReplyMeta);
-        setRestoredQuoteStatus(null);
-        setQuoteConsumed(true);
-        initialSegmentsSnapshotRef.current = '';
-
-        const updatedDraft = buildDraftPayloadFromState(remainingSegments, nextReplyMeta, null);
-        if (updatedDraft) {
-          if (draftDebounceRef.current) {
-            window.clearTimeout(draftDebounceRef.current);
-            draftDebounceRef.current = null;
-          }
-          await saveDraft(updatedDraft);
-          hasSavedDraftRef.current = true;
-        }
-
-        if (effectiveReplyToId && firstPublished && visibility !== 'direct') {
-          notifyReplyCreated(firstPublished, effectiveReplyToId);
-        }
-        bumpTimeline();
-
-        const remainingCount = remainingSegments.length;
-        const failureMsg = `Published ${publishedCount} of ${total} posts, then failed on post ${publishedCount + 1}: ${errMessage}. The remaining ${remainingCount} ${remainingCount === 1 ? 'post has' : 'posts have'} been saved as a draft replying to your last published post. Retry publishing when ready.`;
-        setThreadFailureNotice(failureMsg);
-        announce(failureMsg);
-      } else if (!(failedSegment && failedSegment.media.length > 0 && isExpiredMediaError(err))) {
+      const recovered = await recoverPartialThread(errMessage);
+      if (!recovered && !(failedSegment && failedSegment.media.length > 0 && isExpiredMediaError(err))) {
         setSubmitError(errMessage);
       }
     } finally {
@@ -1490,6 +1547,9 @@ export const ComposerModal: React.FC = () => {
                   onFocus={() => setFocusedSegmentId(seg.id)}
                   onChange={(e) => {
                     setAltConfirmOpen(false);
+                    setMediaSyncFailure((prev) =>
+                      prev && prev.failedMediaIds.includes(m.id) ? null : prev,
+                    );
                     updateSegment(seg.id, (current) => ({
                       ...current,
                       media: current.media.map((item) =>
@@ -1525,6 +1585,10 @@ export const ComposerModal: React.FC = () => {
                   aria-label="Remove attachment"
                   onClick={() => {
                     setAltConfirmOpen(false);
+                    syncedMediaRef.current.delete(m.id);
+                    setMediaSyncFailure((prev) =>
+                      prev && prev.failedMediaIds.includes(m.id) ? null : prev,
+                    );
                     if (activeFocusId === m.id) setActiveFocusId(null);
                     segmentsMediaCountRef.current.set(
                       seg.id,
@@ -1559,14 +1623,17 @@ export const ComposerModal: React.FC = () => {
                       ? `Focal point controls for post ${segIndex + 1} attachment ${i + 1}`
                       : `Focal point controls for attachment ${i + 1}`
                   }
-                  onChange={(nextFocus) =>
+                  onChange={(nextFocus) => {
+                    setMediaSyncFailure((prev) =>
+                      prev && prev.failedMediaIds.includes(m.id) ? null : prev,
+                    );
                     updateSegment(seg.id, (current) => ({
                       ...current,
                       media: current.media.map((item) =>
                         item.id === m.id ? { ...item, focus: nextFocus } : item,
                       ),
-                    }))
-                  }
+                    }));
+                  }}
                 />
               )}
             </div>
@@ -1879,6 +1946,9 @@ export const ComposerModal: React.FC = () => {
                       type="button"
                       className="btn btn-sm"
                       onClick={() => {
+                        for (const id of expiredMediaIds) {
+                          syncedMediaRef.current.delete(id);
+                        }
                         setSegments((prev) =>
                           prev.map((seg) => ({
                             ...seg,
@@ -1894,6 +1964,42 @@ export const ComposerModal: React.FC = () => {
                   ) : undefined
                 }
               />
+            )}
+
+            {mediaSyncFailure && (
+              <div className="alt-gate-banner" role="alert">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                      {mediaSyncFailure.count === 1
+                        ? 'Could not save alt text or focal point for 1 attachment'
+                        : `Could not save alt text or focal point for ${mediaSyncFailure.count} attachments`}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {scheduleOpen ? 'Scheduling' : 'Publishing'} stopped so your media details aren&apos;t lost ({mediaSyncFailure.reason}).
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={submitting || uploading}
+                    onClick={() => void publishNow()}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={submitting || uploading}
+                    onClick={() => void publishNow({ skipMediaMetadataSync: true })}
+                  >
+                    {scheduleOpen ? 'Schedule without alt text' : 'Publish without alt text'}
+                  </button>
+                </div>
+              </div>
             )}
 
             {composer.redraftNotice && (

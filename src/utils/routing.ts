@@ -30,6 +30,8 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
   switch (route.view) {
     case 'home':
       return formatDocumentTitle('Home');
+    case 'catchup':
+      return formatDocumentTitle('Catch-up');
     case 'notifications':
       return formatDocumentTitle('Notifications');
     case 'messages':
@@ -42,7 +44,10 @@ export function routeToTitle(route: RouteState, options?: RouteTitleOptions): st
       return formatDocumentTitle('Explore');
     case 'search': {
       const query = route.query ? truncateTitleSegment(route.query) : '';
-      return formatDocumentTitle(query ? `Search: ${query}` : 'Search');
+      const scope = route.accountLabel ? truncateTitleSegment(route.accountLabel) : '';
+      if (query) return formatDocumentTitle(`Search: ${query}`);
+      if (scope) return formatDocumentTitle(`Search: ${scope}`);
+      return formatDocumentTitle('Search');
     }
     case 'bookmarks':
       return formatDocumentTitle('Bookmarks');
@@ -104,6 +109,8 @@ export function routeToPath(route: RouteState): string {
   switch (route.view) {
     case 'home':
       return '/';
+    case 'catchup':
+      return '/catchup';
     case 'notifications':
       return '/notifications';
     case 'messages':
@@ -119,6 +126,13 @@ export function routeToPath(route: RouteState): string {
       const q = route.query?.trim();
       if (q) params.set('q', q);
       if (route.tab && route.tab !== 'all') params.set('tab', route.tab);
+      const accountId = route.accountId?.trim();
+      if (accountId) {
+        params.set('account_id', accountId);
+        const accountLabel = route.accountLabel?.trim();
+        if (accountLabel) params.set('account_label', accountLabel);
+      }
+      if (route.following) params.set('following', 'true');
       const qs = params.toString();
       return qs ? `/search?${qs}` : '/search';
     }
@@ -161,6 +175,8 @@ export function pathToRoute(pathname: string, authed: boolean, search = ''): Rou
 
   const [first, second] = parts;
   switch (first) {
+    case 'catchup':
+      return authed ? { view: 'catchup' } : { view: 'local' };
     case 'notifications':
       return authed ? { view: 'notifications' } : { view: 'local' };
     case 'messages':
@@ -175,7 +191,18 @@ export function pathToRoute(pathname: string, authed: boolean, search = ''): Rou
       const params = new URLSearchParams(queryStr);
       const query = params.get('q')?.trim() || undefined;
       const tab = parseSearchTab(params.get('tab'));
-      return { view: 'search', ...(query ? { query } : {}), tab };
+      const accountId = params.get('account_id')?.trim() || undefined;
+      const accountLabel = accountId ? params.get('account_label')?.trim() || undefined : undefined;
+      const rawFollowing = params.get('following')?.trim().toLowerCase();
+      const following = authed && (rawFollowing === 'true' || rawFollowing === '1') ? true : undefined;
+      return {
+        view: 'search',
+        ...(query ? { query } : {}),
+        tab,
+        ...(accountId ? { accountId } : {}),
+        ...(accountLabel ? { accountLabel } : {}),
+        ...(following ? { following } : {}),
+      };
     }
     case 'topics':
       return authed ? { view: 'topics' } : { view: 'explore' };

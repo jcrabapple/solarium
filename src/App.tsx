@@ -26,6 +26,9 @@ const AuthScreen = lazy(() =>
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView })),
 );
+const CatchupView = lazy(() =>
+  import('./components/CatchupView').then((m) => ({ default: m.CatchupView })),
+);
 const MessagesView = lazy(() =>
   import('./components/MessagesView').then((m) => ({ default: m.MessagesView })),
 );
@@ -91,6 +94,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -123,6 +127,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
       } else if (
         composer.open ||
         reportTarget ||
+        filterPostTarget ||
         guestInteraction ||
         editProfileOpen ||
         scheduledModalOpen ||
@@ -159,6 +164,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     inspector,
     closeInspector,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -259,6 +265,7 @@ const OverlayModalsHost: React.FC = () => {
     composer,
     editProfileOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     scheduledModalOpen,
     draftsModalOpen,
@@ -271,6 +278,7 @@ const OverlayModalsHost: React.FC = () => {
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(filterPostTarget) ||
     Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||
@@ -342,6 +350,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     mobileMenuOpen,
     mobileSearchOpen,
     reportTarget,
+    filterPostTarget,
     guestInteraction,
     editProfileOpen,
     scheduledModalOpen,
@@ -355,6 +364,7 @@ const OverlayInertController: React.FC<OverlayInertControllerProps> = ({
     composer.open ||
     editProfileOpen ||
     Boolean(reportTarget) ||
+    Boolean(filterPostTarget) ||
     Boolean(guestInteraction) ||
     scheduledModalOpen ||
     draftsModalOpen ||
@@ -448,6 +458,7 @@ const SolariumWorkspace: React.FC = () => {
       ? `#${route.tag}`
       : ({
           home: 'Home',
+          catchup: 'Catch-up',
           local: 'Local Timeline',
           federated: 'Federated Timeline',
           bookmarks: 'Bookmarks',
@@ -468,6 +479,8 @@ const SolariumWorkspace: React.FC = () => {
     switch (route.view) {
       case 'home':
         return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
+      case 'catchup':
+        return <CatchupView key={`${activeSession.id}:catchup`} />;
       case 'local':
         return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
@@ -493,7 +506,15 @@ const SolariumWorkspace: React.FC = () => {
       case 'explore':
         return <ExploreView />;
       case 'search':
-        return <SearchView query={route.query} tab={route.tab} />;
+        return (
+          <SearchView
+            query={route.query}
+            tab={route.tab}
+            accountId={route.accountId}
+            accountLabel={route.accountLabel}
+            following={route.following}
+          />
+        );
       case 'profile':
         return <ProfileView key={route.accountId} accountId={route.accountId} />;
       case 'thread':

@@ -141,6 +141,7 @@ export interface ProfileTrustHeaderProps {
   onRelChange: (next: Relationship) => void;
   onEditProfile?: () => void;
   onOpenAccount: (account: Account) => void;
+  topActions?: React.ReactNode;
   children?: React.ReactNode;
 }
 
@@ -158,6 +159,7 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
   onRelChange,
   onEditProfile,
   onOpenAccount,
+  topActions,
   children,
 }) => {
   const { prefs } = useAppCore();
@@ -227,25 +229,28 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
             alt=""
             className={compact ? 'avatar profile-avatar-compact' : 'avatar avatar-lg'}
           />
-          {!compact && isMe && isAuthenticated && onEditProfile && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onEditProfile}
-            >
-              <Pencil size={14} aria-hidden="true" />
-              Edit profile
-            </button>
-          )}
-          {!isMe && rel && isAuthenticated && (
-            <ProfilePrimaryActions
-              account={account}
-              rel={rel}
-              busy={relationshipBusy}
-              onToggleFollow={onToggleFollow}
-              compact={compact}
-            />
-          )}
+          <div className={compact ? 'profile-top-actions is-compact' : 'profile-top-actions'}>
+            {topActions}
+            {!compact && isMe && isAuthenticated && onEditProfile && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onEditProfile}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                Edit profile
+              </button>
+            )}
+            {!isMe && rel && isAuthenticated && (
+              <ProfilePrimaryActions
+                account={account}
+                rel={rel}
+                busy={relationshipBusy}
+                onToggleFollow={onToggleFollow}
+                compact={compact}
+              />
+            )}
+          </div>
         </div>
 
         <div className="profile-name-row">

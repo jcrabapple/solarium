@@ -315,7 +315,13 @@ export interface IMastodonClient {
 
   search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
+    opts?: {
+      type?: 'accounts' | 'hashtags' | 'statuses';
+      limit?: number;
+      offset?: number;
+      account_id?: string;
+      following?: boolean;
+    } & RequestOptions,
   ): Promise<SearchResult>;
   getTrendingTags(opts?: RequestOptions): Promise<Tag[]>;
   getTrendingLinks(opts?: RequestOptions): Promise<TrendLink[]>;
@@ -2161,13 +2167,24 @@ export class RestMastodonClient implements IMastodonClient {
 
   search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
+    opts?: {
+      type?: 'accounts' | 'hashtags' | 'statuses';
+      limit?: number;
+      offset?: number;
+      account_id?: string;
+      following?: boolean;
+    } & RequestOptions,
   ): Promise<SearchResult> {
+    const sanitizedQuery = this.isAuthenticated
+      ? q
+      : q.replace(/(?:^|\s)in:library(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
     const query = buildQuery({
-      q,
+      q: sanitizedQuery,
       type: opts?.type,
       limit: opts?.limit ?? 10,
       offset: opts?.offset && opts.offset > 0 ? opts.offset : undefined,
+      account_id: opts?.account_id?.trim() || undefined,
+      following: this.isAuthenticated && opts?.following ? true : undefined,
       resolve: this.isAuthenticated ? true : undefined,
     });
     return this.request<SearchResult>(`/api/v2/search${query}`, {

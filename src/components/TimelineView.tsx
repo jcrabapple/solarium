@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowDown, Bookmark, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowDown, Bookmark, Check, Clock, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
@@ -145,6 +145,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   } = useAppCore();
   const {
     updatePrefs,
+    navigate,
     saveHomeMarker,
     openInspector,
     openComposer,
@@ -1312,6 +1313,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
             >
               {tagFollowing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
               {tagFollowing ? 'Following' : 'Follow'}
+            </button>
+          )}
+          {kind === 'home' && client?.isAuthenticated && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => navigate({ view: 'catchup' })}
+              aria-label="Open Catch-up digest"
+            >
+              <Clock size={14} aria-hidden="true" />
+              Catch-up
             </button>
           )}
           <button

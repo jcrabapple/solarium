@@ -18,7 +18,9 @@ import type {
   EditStatusParams,
   FamiliarFollowers,
   FeaturedTag,
+  FilterContext,
   FilterKeyword,
+  FilterResult,
   FilterStatus,
   FilterV2,
   GroupedNotificationsResults,
@@ -1062,6 +1064,7 @@ export class DemoMastodonClient implements IMastodonClient {
       statuses: [],
     },
   ];
+  private filterStatusSeq = 0;
   private muteExpirations = new Map<string, string | null>();
   private pushSubscription: WebPushSubscription | null = null;
   private followedTags: Tag[] = [
@@ -1312,7 +1315,9 @@ export class DemoMastodonClient implements IMastodonClient {
     if (opts?.exclude_reblogs) items = items.filter((s) => !s.reblog);
     if (opts?.exclude_replies) items = items.filter((s) => !(s.reblog ?? s).in_reply_to_id);
     if (opts?.only_media) items = items.filter((s) => (s.reblog ?? s).media_attachments.length > 0);
-    return items.map((s) => structuredClone(s));
+    const filterContext: FilterContext =
+      kind === 'local' || kind === 'federated' || kind === 'tag' ? 'public' : 'home';
+    return items.map((s) => this.applyFiltersToStatus(structuredClone(s), filterContext));
   }
 
   async getTimelinePage(
@@ -1329,7 +1334,7 @@ export class DemoMastodonClient implements IMastodonClient {
   async getStatus(id: string): Promise<Status> {
     const found = this.data.allById.get(id);
     if (!found) throw new Error('Status not found');
-    return structuredClone(found);
+    return this.applyFiltersToStatus(structuredClone(found), 'thread');
   }
 
   async getStatusSource(id: string): Promise<StatusSource> {
@@ -1402,7 +1407,11 @@ export class DemoMastodonClient implements IMastodonClient {
   }
 
   async getStatusContext(id: string): Promise<StatusContext> {
-    return structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    const raw = structuredClone(this.data.contexts.get(id) ?? { ancestors: [], descendants: [] });
+    return {
+      ancestors: raw.ancestors.map((s) => this.applyFiltersToStatus(s, 'thread')),
+      descendants: raw.descendants.map((s) => this.applyFiltersToStatus(s, 'thread')),
+    };
   }
 
   private demoRemoteStatuses(): Map<string, Status> {
@@ -2012,7 +2021,7 @@ export class DemoMastodonClient implements IMastodonClient {
       const idx = items.findIndex((s) => s.id === opts.max_id);
       items = idx >= 0 ? items.slice(idx + 1) : [];
     }
-    return items.slice(0, 25).map((s) => structuredClone(s));
+    return items.slice(0, 25).map((s) => this.applyFiltersToStatus(structuredClone(s), 'account'));
   }
 
   async getFamiliarFollowers(ids: string[]): Promise<FamiliarFollowers[]> {
@@ -2307,10 +2316,53 @@ export class DemoMastodonClient implements IMastodonClient {
     }
   }
 
+  private applyFiltersToSingleStatus(status: Status, context: FilterContext): Status {
+    const now = Date.now();
+    const dynamicResults: FilterResult[] = [];
+    for (const f of this.filters) {
+      if (f.expires_at && Date.parse(f.expires_at) <= now) continue;
+      if (!f.context.includes(context)) continue;
+      if (f.statuses.some((entry) => entry.status_id === status.id)) {
+        dynamicResults.push({
+          filter: {
+            id: f.id,
+            title: f.title,
+            context: [...f.context],
+            expires_at: f.expires_at,
+            filter_action: f.filter_action,
+          },
+          status_matches: [status.id],
+        });
+      }
+    }
+    const baseFiltered = (status.filtered ?? []).filter(
+      (entry) => !dynamicResults.some((dyn) => dyn.filter.id === entry.filter.id),
+    );
+    const merged = [...baseFiltered, ...dynamicResults];
+    return merged.length > 0 ? { ...status, filtered: merged } : { ...status, filtered: undefined };
+  }
+
+  private applyFiltersToStatus(status: Status, context: FilterContext): Status {
+    const withOwn = this.applyFiltersToSingleStatus(status, context);
+    if (withOwn.reblog) {
+      return {
+        ...withOwn,
+        reblog: this.applyFiltersToSingleStatus(withOwn.reblog, context),
+      };
+    }
+    return withOwn;
+  }
+
   async addFilterStatus(filterId: string, statusId: string): Promise<FilterStatus> {
     const found = this.filters.find((f) => f.id === filterId);
     if (!found) throw new Error('Filter not found');
-    const st: FilterStatus = { id: `fs-${Date.now()}`, status_id: statusId };
+    const existing = found.statuses.find((s) => s.status_id === statusId);
+    if (existing) return structuredClone(existing);
+    this.filterStatusSeq += 1;
+    const st: FilterStatus = {
+      id: `fs-${Date.now()}-${this.filterStatusSeq}`,
+      status_id: statusId,
+    };
     found.statuses.push(st);
     return structuredClone(st);
   }
@@ -2725,46 +2777,194 @@ export class DemoMastodonClient implements IMastodonClient {
 
   async search(
     q: string,
-    opts?: { type?: 'accounts' | 'hashtags' | 'statuses'; limit?: number; offset?: number } & RequestOptions,
+    opts?: {
+      type?: 'accounts' | 'hashtags' | 'statuses';
+      limit?: number;
+      offset?: number;
+      account_id?: string;
+      following?: boolean;
+    } & RequestOptions,
   ): Promise<SearchResult> {
     if (opts?.signal?.aborted) {
       throw createAbortError();
     }
-    const needle = q.trim().toLowerCase().replace(/^#/, '');
-    if (!needle) return { accounts: [], statuses: [], hashtags: [] };
+    const raw = q.trim();
+    if (!raw) return { accounts: [], statuses: [], hashtags: [] };
 
     const offset = Math.max(0, opts?.offset ?? 0);
     const limit = Math.max(1, opts?.limit ?? 20);
     const type = opts?.type;
+    const accountIdFilter = opts?.account_id?.trim() || undefined;
+    const followingOnly = Boolean(opts?.following);
+
+    // Parse Mastodon search operators: from:, has:, is:, in:, language:, before:, after:, during:
+    const fromFilters: string[] = [];
+    const hasFilters: string[] = [];
+    const isFilters: string[] = [];
+    const inFilters: string[] = [];
+    const languageFilters: string[] = [];
+    const beforeFilters: string[] = [];
+    const afterFilters: string[] = [];
+    const duringFilters: string[] = [];
+    const textTerms: string[] = [];
+
+    for (const token of raw.split(/\s+/)) {
+      const colonIdx = token.indexOf(':');
+      if (colonIdx > 0) {
+        const prefix = token.slice(0, colonIdx).toLowerCase();
+        const value = token.slice(colonIdx + 1).trim();
+        if (value) {
+          if (prefix === 'from') {
+            fromFilters.push(value.replace(/^@/, '').toLowerCase());
+            continue;
+          }
+          if (prefix === 'has') {
+            hasFilters.push(value.toLowerCase());
+            continue;
+          }
+          if (prefix === 'is') {
+            isFilters.push(value.toLowerCase());
+            continue;
+          }
+          if (prefix === 'in') {
+            inFilters.push(value.toLowerCase());
+            continue;
+          }
+          if (prefix === 'language') {
+            languageFilters.push(value.toLowerCase());
+            continue;
+          }
+          if (prefix === 'before') {
+            beforeFilters.push(value);
+            continue;
+          }
+          if (prefix === 'after') {
+            afterFilters.push(value);
+            continue;
+          }
+          if (prefix === 'during') {
+            duringFilters.push(value);
+            continue;
+          }
+        }
+      }
+      const cleaned = token.toLowerCase().replace(/^#/, '');
+      if (cleaned) {
+        textTerms.push(cleaned);
+      }
+    }
+
+    const needle = textTerms.join(' ');
+    const hasOperators =
+      fromFilters.length > 0 ||
+      hasFilters.length > 0 ||
+      isFilters.length > 0 ||
+      inFilters.length > 0 ||
+      languageFilters.length > 0 ||
+      beforeFilters.length > 0 ||
+      afterFilters.length > 0 ||
+      duringFilters.length > 0;
 
     const accounts =
       !type || type === 'accounts'
         ? Object.values(ACCOUNTS)
-            .filter(
-              (a) =>
+            .filter((a) => {
+              if (accountIdFilter && a.id !== accountIdFilter) return false;
+              if (followingOnly && !this.relationships.get(a.id)?.following) return false;
+              if (!needle) return false;
+              return (
                 a.display_name.toLowerCase().includes(needle) ||
                 a.acct.toLowerCase().includes(needle) ||
-                a.note.toLowerCase().includes(needle),
-            )
+                a.note.toLowerCase().includes(needle)
+              );
+            })
             .slice(offset, offset + limit)
         : [];
 
     const statuses =
       !type || type === 'statuses'
         ? Array.from(this.data.allById.values())
-            .filter(
-              (s) =>
-                !s.reblog &&
-                (s.content.toLowerCase().includes(needle) ||
-                  s.spoiler_text.toLowerCase().includes(needle) ||
-                  s.account.display_name.toLowerCase().includes(needle) ||
-                  s.account.acct.toLowerCase().includes(needle)),
-            )
+            .filter((s) => {
+              if (s.reblog) return false;
+              if (accountIdFilter && s.account.id !== accountIdFilter) return false;
+              if (followingOnly && !this.relationships.get(s.account.id)?.following) return false;
+
+              if (fromFilters.length > 0) {
+                const matchesFrom = fromFilters.every((f) => {
+                  if (f === 'me') return s.account.id === ME.id;
+                  const acct = s.account.acct.toLowerCase();
+                  const username = s.account.username.toLowerCase();
+                  return acct === f || username === f || acct.startsWith(`${f}@`);
+                });
+                if (!matchesFrom) return false;
+              }
+
+              if (hasFilters.length > 0) {
+                const matchesHas = hasFilters.every((h) => {
+                  if (h === 'media') return s.media_attachments.length > 0;
+                  if (h === 'image') return s.media_attachments.some((m) => m.type === 'image');
+                  if (h === 'video') return s.media_attachments.some((m) => m.type === 'video' || m.type === 'gifv');
+                  if (h === 'audio') return s.media_attachments.some((m) => m.type === 'audio');
+                  if (h === 'poll') return Boolean(s.poll);
+                  if (h === 'embed') return Boolean(s.card);
+                  if (h === 'link') {
+                    return (
+                      Boolean(s.card) ||
+                      /<a\b(?![^>]*\b(?:mention|hashtag)\b)[^>]*href=/i.test(s.content)
+                    );
+                  }
+                  return true;
+                });
+                if (!matchesHas) return false;
+              }
+
+              if (isFilters.length > 0) {
+                const matchesIs = isFilters.every((flag) => {
+                  if (flag === 'reply') return Boolean(s.in_reply_to_id);
+                  if (flag === 'sensitive') return Boolean(s.sensitive);
+                  if (flag === 'quote') return Boolean(s.quote);
+                  return true;
+                });
+                if (!matchesIs) return false;
+              }
+
+              if (inFilters.length > 0) {
+                const matchesIn = inFilters.every((scope) => {
+                  if (scope === 'library') {
+                    return Boolean(
+                      s.bookmarked || s.favourited || s.reblogged || s.account.id === ME.id,
+                    );
+                  }
+                  if (scope === 'public') return s.visibility === 'public';
+                  return true;
+                });
+                if (!matchesIn) return false;
+              }
+
+              if (languageFilters.length > 0) {
+                const lang = (s.language ?? '').toLowerCase();
+                if (!languageFilters.some((l) => lang === l || lang.startsWith(`${l}-`))) {
+                  return false;
+                }
+              }
+
+              const createdDay = s.created_at.slice(0, 10);
+              if (beforeFilters.some((d) => createdDay >= d)) return false;
+              if (afterFilters.some((d) => createdDay <= d)) return false;
+              if (duringFilters.some((d) => createdDay !== d)) return false;
+
+              if (textTerms.length === 0) {
+                return hasOperators || Boolean(accountIdFilter);
+              }
+
+              const haystack = `${s.content} ${s.spoiler_text} ${s.account.display_name} ${s.account.acct} ${s.tags.map((t) => t.name).join(' ')}`.toLowerCase();
+              return textTerms.every((term) => haystack.includes(term));
+            })
             .slice(offset, offset + limit)
         : [];
 
     let hashtags: Tag[] = [];
-    if (!type || type === 'hashtags') {
+    if ((!type || type === 'hashtags') && needle) {
       const tagMap = new Map<string, Tag>();
       for (const t of await this.getTrendingTags()) {
         tagMap.set(t.name.toLowerCase(), t);

@@ -1,9 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
-import type { FilterAction, FilterContext, FilterV2 } from '../api/types';
+import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
+import type { FilterAction, FilterContext, FilterStatus, FilterV2, Status } from '../api/types';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
-import { formatFullDate } from '../utils/html';
+import { formatFullDate, htmlToPlainText } from '../utils/html';
 import { ViewErrorState } from './ViewErrorState';
 
 const ALL_CONTEXTS: Array<[FilterContext, string]> = [
@@ -37,6 +37,9 @@ export const SettingsFiltersPanel: React.FC = () => {
   const [keywordsText, setKeywordsText] = useState('');
   const [wholeWord, setWholeWord] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [expandedFilterIds, setExpandedFilterIds] = useState<Set<string>>(new Set());
+  const [removingStatusIds, setRemovingStatusIds] = useState<Set<string>>(new Set());
+  const [statusPreviews, setStatusPreviews] = useState<Record<string, Status | 'unavailable'>>({});
   const formRef = useRef<HTMLFormElement | null>(null);
 
   const filtersState = useAsyncViewState<FilterV2[]>(
@@ -187,6 +190,54 @@ export const SettingsFiltersPanel: React.FC = () => {
       announce(`Deleted filter “${f.title}”`);
     } catch (err) {
       announce(err instanceof Error ? err.message : 'Failed to delete filter');
+    }
+  };
+
+  const toggleFilteredStatuses = (f: FilterV2) => {
+    const willExpand = !expandedFilterIds.has(f.id);
+    setExpandedFilterIds((prev) => {
+      const next = new Set(prev);
+      if (willExpand) next.add(f.id);
+      else next.delete(f.id);
+      return next;
+    });
+    if (willExpand && f.statuses.length > 0) {
+      for (const entry of f.statuses) {
+        if (entry.status_id in statusPreviews) continue;
+        void client
+          .getStatus(entry.status_id)
+          .then((st) => {
+            setStatusPreviews((prev) => ({ ...prev, [entry.status_id]: st }));
+          })
+          .catch(() => {
+            setStatusPreviews((prev) => ({ ...prev, [entry.status_id]: 'unavailable' }));
+          });
+      }
+    }
+  };
+
+  const handleRemoveFilteredStatus = async (filter: FilterV2, entry: FilterStatus) => {
+    if (removingStatusIds.has(entry.id)) return;
+    setRemovingStatusIds((prev) => new Set(prev).add(entry.id));
+    try {
+      await client.deleteFilterStatus(entry.id);
+      setFilters((prev) =>
+        prev.map((item) =>
+          item.id === filter.id
+            ? { ...item, statuses: item.statuses.filter((s) => s.id !== entry.id) }
+            : item,
+        ),
+      );
+      bumpTimeline();
+      announce(`Removed filtered post from “${filter.title}”`);
+    } catch (err) {
+      announce(err instanceof Error ? err.message : 'Failed to remove filtered post');
+    } finally {
+      setRemovingStatusIds((prev) => {
+        const next = new Set(prev);
+        next.delete(entry.id);
+        return next;
+      });
     }
   };
 
@@ -343,12 +394,13 @@ export const SettingsFiltersPanel: React.FC = () => {
                 {renderForm()}
               </div>
             ) : (
-              <div key={f.id} className="profile-field-row" style={{ gap: 10 }}>
+              <div key={f.id} className="profile-field-row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{f.title}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
                     Action: <strong>{f.filter_action}</strong> • Contexts: {f.context.join(', ')}
                     {f.expires_at ? ` • Expires ${formatFullDate(f.expires_at)}` : ''}
+                    {` • ${f.statuses.length} filtered ${f.statuses.length === 1 ? 'post' : 'posts'}`}
                   </div>
                   {f.keywords.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
@@ -357,6 +409,55 @@ export const SettingsFiltersPanel: React.FC = () => {
                           {kw.keyword}
                         </span>
                       ))}
+                    </div>
+                  )}
+                  {f.statuses.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="filter-statuses-toggle"
+                        aria-expanded={expandedFilterIds.has(f.id)}
+                        aria-controls={`filter-statuses-${f.id}`}
+                        onClick={() => toggleFilteredStatuses(f)}
+                      >
+                        {expandedFilterIds.has(f.id) ? (
+                          <ChevronDown size={13} aria-hidden="true" />
+                        ) : (
+                          <ChevronRight size={13} aria-hidden="true" />
+                        )}
+                        <span>
+                          Filtered posts ({f.statuses.length})
+                        </span>
+                      </button>
+                      {expandedFilterIds.has(f.id) && (
+                        <div
+                          id={`filter-statuses-${f.id}`}
+                          className="filter-statuses-list"
+                        >
+                          {f.statuses.map((entry) => {
+                            const preview = statusPreviews[entry.status_id];
+                            const removing = removingStatusIds.has(entry.id);
+                            const previewSummary =
+                              preview && preview !== 'unavailable'
+                                ? `${preview.account.display_name || `@${preview.account.username}`} (@${preview.account.acct}): ${htmlToPlainText(preview.content).slice(0, 90) || '(Media or poll post)'}`
+                                : `Post #${entry.status_id}`;
+                            return (
+                              <div key={entry.id} className="filter-status-row">
+                                <span className="filter-status-summary">{previewSummary}</span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  disabled={removing}
+                                  aria-label={`Remove filtered post ${entry.status_id} from ${f.title}`}
+                                  onClick={() => void handleRemoveFilteredStatus(f, entry)}
+                                >
+                                  {removing ? 'Removing…' : 'Remove'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
