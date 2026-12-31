@@ -1,7 +1,6 @@
-import React, { useRef } from 'react';
-import { X } from 'lucide-react';
+import React from 'react';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
-import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { ModalShell } from './ModalShell';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
   { key: 'j / k', desc: 'Move focus down / up through timeline posts' },
@@ -20,79 +19,58 @@ export const ShortcutsModal: React.FC = () => {
   const { prefs } = useAppCore();
   const { setShortcutsOpen, updatePrefs } = useAppActions();
   const { shortcutsOpen } = useAppOverlays();
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  useDialogFocusTrap(shortcutsOpen, cardRef);
 
   if (!shortcutsOpen) return null;
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="shortcuts-title"
-      onClick={() => setShortcutsOpen(false)}
+    <ModalShell
+      onClose={() => setShortcutsOpen(false)}
+      titleId="shortcuts-title"
+      title="Keyboard Shortcuts"
+      closeLabel="Close shortcuts"
+      cardStyle={{ maxWidth: 480 }}
     >
       <div
-        ref={cardRef}
-        className="modal-card"
-        style={{ maxWidth: 480 }}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
+        className="toggle-row"
+        style={{
+          paddingBottom: 10,
+          borderBottom: '1px solid var(--border-subtle)',
+        }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <h2 id="shortcuts-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.3rem' }}>
-            Keyboard Shortcuts
-          </h2>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)}>
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
+        <label htmlFor="shortcuts-modal-enable">Enable single-character keyboard shortcuts</label>
+        <button
+          id="shortcuts-modal-enable"
+          type="button"
+          role="switch"
+          aria-checked={prefs.enableKeyboardShortcuts}
+          className="switch-btn"
+          onClick={() => updatePrefs({ enableKeyboardShortcuts: !prefs.enableKeyboardShortcuts })}
+        />
+      </div>
+      {!prefs.enableKeyboardShortcuts && (
         <div
-          className="toggle-row"
+          role="status"
           style={{
-            marginBottom: 12,
-            paddingBottom: 10,
-            borderBottom: '1px solid var(--border-subtle)',
+            padding: '9px 12px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-surface-elevated)',
+            border: '1px solid var(--border-subtle)',
+            fontSize: '0.82rem',
+            color: 'var(--text-secondary)',
+            lineHeight: 1.45,
           }}
         >
-          <label htmlFor="shortcuts-modal-enable">Enable single-character keyboard shortcuts</label>
-          <button
-            id="shortcuts-modal-enable"
-            type="button"
-            role="switch"
-            aria-checked={prefs.enableKeyboardShortcuts}
-            className="switch-btn"
-            onClick={() => updatePrefs({ enableKeyboardShortcuts: !prefs.enableKeyboardShortcuts })}
-          />
+          Single-character shortcuts are currently disabled. Escape and Enter remain active.
         </div>
-        {!prefs.enableKeyboardShortcuts && (
-          <div
-            role="status"
-            style={{
-              marginBottom: 12,
-              padding: '9px 12px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-              fontSize: '0.82rem',
-              color: 'var(--text-secondary)',
-              lineHeight: 1.45,
-            }}
-          >
-            Single-character shortcuts are currently disabled. Escape and Enter remain active.
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {SHORTCUTS.map((s) => (
+          <div key={s.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: '0.88rem' }}>
+            <span style={{ color: 'var(--text-secondary)' }}>{s.desc}</span>
+            <kbd className="kbd">{s.key}</kbd>
           </div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {SHORTCUTS.map((s) => (
-            <div key={s.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: '0.88rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>{s.desc}</span>
-              <kbd className="kbd">{s.key}</kbd>
-            </div>
-          ))}
-        </div>
+        ))}
       </div>
-    </div>
+    </ModalShell>
   );
 };

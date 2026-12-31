@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CalendarClock, Clock, Trash2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarClock, Clock, Trash2 } from 'lucide-react';
 import type { ScheduledStatus } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { formatFullDate } from '../utils/html';
-import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -18,14 +18,11 @@ function toLocalDateTimeValue(iso: string): string {
 export const ScheduledPostsModal: React.FC = () => {
   const { client } = useAppCore();
   const { setScheduledModalOpen, announce, confirm } = useAppActions();
-  const { scheduledModalOpen, confirmDialog } = useAppOverlays();
-  const cardRef = useRef<HTMLDivElement>(null);
+  const { scheduledModalOpen } = useAppOverlays();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAt, setEditAt] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  useDialogFocusTrap(scheduledModalOpen, cardRef);
 
   const scheduledFeed = usePaginatedFeed<ScheduledStatus, string | null>({
     scopeKey: scheduledModalOpen ? `${client?.instance ?? 'open'}:open` : 'closed',
@@ -64,20 +61,6 @@ export const ScheduledPostsModal: React.FC = () => {
   const loadError = scheduledFeed.initialError;
   const loadMoreError = scheduledFeed.loadMoreError;
   const setItems = scheduledFeed.setItems;
-
-  useEffect(() => {
-    if (!scheduledModalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (confirmDialog) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setScheduledModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [scheduledModalOpen, confirmDialog, setScheduledModalOpen]);
 
   if (!scheduledModalOpen || !client?.isAuthenticated) return null;
 
@@ -122,44 +105,24 @@ export const ScheduledPostsModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="modal-backdrop queue-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="scheduled-modal-title"
-      onClick={() => setScheduledModalOpen(false)}
+    <ModalShell
+      onClose={() => setScheduledModalOpen(false)}
+      backdropClassName="queue-modal-backdrop"
+      titleId="scheduled-modal-title"
+      icon={<CalendarClock size={18} color="var(--accent-text)" aria-hidden="true" />}
+      title={`Scheduled Posts (${items.length})`}
+      closeLabel="Close scheduled posts"
     >
-      <div
-        ref={cardRef}
-        className="modal-card"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <h2 id="scheduled-modal-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CalendarClock size={18} color="var(--accent-text)" aria-hidden="true" />
-            <span>Scheduled Posts ({items.length})</span>
-          </h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close scheduled posts"
-            onClick={() => setScheduledModalOpen(false)}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
+      {loading ? (
+        <CardSkeleton count={3} variant="card" lines={2} label="Loading scheduled posts" />
+      ) : loadError ? (
+        <ViewErrorState message={loadError} onRetry={() => void scheduledFeed.retry()} />
+      ) : items.length === 0 ? (
+        <div className="empty-state" style={{ padding: '28px 12px' }}>
+          No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.
         </div>
-
-        {loading ? (
-          <CardSkeleton count={3} variant="card" lines={2} label="Loading scheduled posts" />
-        ) : loadError ? (
-          <ViewErrorState message={loadError} onRetry={() => void scheduledFeed.retry()} />
-        ) : items.length === 0 ? (
-          <div className="empty-state" style={{ padding: '28px 12px' }}>
-            No scheduled posts queued. Use the Schedule toggle in the composer to queue a post.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '60vh', overflowY: 'auto' }}>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {items.map((item) => {
               const text = String(item.params?.text ?? '');
               const cw = item.params?.spoiler_text ? String(item.params.spoiler_text) : '';
@@ -260,9 +223,8 @@ export const ScheduledPostsModal: React.FC = () => {
                 </button>
               </div>
             )}
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </ModalShell>
   );
 };
