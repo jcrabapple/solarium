@@ -31,6 +31,25 @@ function prefersReducedMotion(): boolean {
   return false;
 }
 
+function extractLabelSignature(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractLabelSignature).join('\u001d');
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractLabelSignature(node.props.children);
+  }
+  if (typeof node === 'object' && Symbol.iterator in node) {
+    return Array.from(node as Iterable<React.ReactNode>, extractLabelSignature).join('\u001d');
+  }
+  return '';
+}
+
 export function TabBar<T extends string>({
   items,
   activeId,
@@ -45,15 +64,21 @@ export function TabBar<T extends string>({
   const rightBtnRef = useRef<HTMLButtonElement | null>(null);
   const pendingFocusRef = useRef<PendingScrollButtonFocus>(null);
   const hasMountedRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const itemsSignature = items
+    .map((item) => `${item.id}\u001f${extractLabelSignature(item.label)}`)
+    .join('\u001e');
 
   const updateOverflow = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
-    const nextLeft = el.scrollLeft > EDGE_EPSILON;
-    const nextRight = maxScroll - el.scrollLeft > EDGE_EPSILON;
+    const scrollLeft = el.scrollLeft;
+    const nextLeft = scrollLeft > EDGE_EPSILON;
+    const nextRight = maxScroll - scrollLeft > EDGE_EPSILON;
 
     const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
     if (activeElement && activeElement === rightBtnRef.current && !nextRight) {
@@ -75,7 +100,7 @@ export function TabBar<T extends string>({
 
   useLayoutEffect(() => {
     updateOverflow();
-  }, [updateOverflow, items, activeId]);
+  }, [updateOverflow, itemsSignature, activeId]);
 
   useLayoutEffect(() => {
     const pendingFocus = pendingFocusRef.current;
@@ -108,25 +133,42 @@ export function TabBar<T extends string>({
     const el = scrollerRef.current;
     if (!el) return;
 
-    updateOverflow();
-
-    const handleScroll = () => updateOverflow();
+    const handleScroll = () => {
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        updateOverflow();
+        return;
+      }
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        updateOverflow();
+      });
+    };
     el.addEventListener('scroll', handleScroll, { passive: true });
 
     let observer: ResizeObserver | null = null;
+    let handleWindowResize: (() => void) | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
         updateOverflow();
       });
       observer.observe(el);
+    } else {
+      handleWindowResize = () => updateOverflow();
+      window.addEventListener('resize', handleWindowResize, { passive: true });
     }
-
-    const handleWindowResize = () => updateOverflow();
-    window.addEventListener('resize', handleWindowResize, { passive: true });
 
     return () => {
       el.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleWindowResize);
+      if (scrollRafRef.current !== null) {
+        if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(scrollRafRef.current);
+        }
+        scrollRafRef.current = null;
+      }
+      if (handleWindowResize) {
+        window.removeEventListener('resize', handleWindowResize);
+      }
       observer?.disconnect();
     };
   }, [updateOverflow]);
