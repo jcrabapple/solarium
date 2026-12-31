@@ -3,16 +3,15 @@ import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Trash2, X } from 'luci
 import type { FilterAction, FilterContext, FilterStatus, FilterV2, Status } from '../api/types';
 import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
-import { formatFullDate, htmlToPlainText } from '../utils/html';
+import { htmlToPlainText } from '../utils/html';
+import {
+  FILTER_ACTION_OPTIONS,
+  FILTER_CONTEXT_OPTIONS,
+  formatFilterAction,
+  formatFilterContexts,
+  formatScheduledTimestamp,
+} from '../utils/labels';
 import { ViewErrorState } from './ViewErrorState';
-
-const ALL_CONTEXTS: Array<[FilterContext, string]> = [
-  ['home', 'Home & Lists'],
-  ['notifications', 'Notifications'],
-  ['public', 'Public timelines'],
-  ['thread', 'Conversations'],
-  ['account', 'Profiles'],
-];
 
 const EXPIRATION_OPTIONS: Array<[string, string]> = [
   ['', 'Never expires'],
@@ -273,7 +272,7 @@ export const SettingsFiltersPanel: React.FC = () => {
           onChange={(e) => setTitle(e.target.value)}
         />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+      <div className="form-grid-2col">
         <div>
           <label htmlFor="flt-action" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
             Action
@@ -284,9 +283,11 @@ export const SettingsFiltersPanel: React.FC = () => {
             value={action}
             onChange={(e) => setAction(e.target.value as FilterAction)}
           >
-            <option value="warn">Hide with warning</option>
-            <option value="blur">Blur media only</option>
-            <option value="hide">Hide completely</option>
+            {FILTER_ACTION_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
         </div>
         <div>
@@ -310,7 +311,7 @@ export const SettingsFiltersPanel: React.FC = () => {
       <div>
         <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>Apply in contexts</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-          {ALL_CONTEXTS.map(([ctx, label]) => (
+          {FILTER_CONTEXT_OPTIONS.map(({ value: ctx, label }) => (
             <label key={ctx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
               <input
                 type="checkbox"
@@ -398,8 +399,8 @@ export const SettingsFiltersPanel: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{f.title}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    Action: <strong>{f.filter_action}</strong> • Contexts: {f.context.join(', ')}
-                    {f.expires_at ? ` • Expires ${formatFullDate(f.expires_at)}` : ''}
+                    Action: <strong>{formatFilterAction(f.filter_action)}</strong> • Contexts: {formatFilterContexts(f.context)}
+                    {f.expires_at ? ` • Expires ${formatScheduledTimestamp(f.expires_at)}` : ''}
                     {` • ${f.statuses.length} filtered ${f.statuses.length === 1 ? 'post' : 'posts'}`}
                   </div>
                   {f.keywords.length > 0 && (

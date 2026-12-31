@@ -29,6 +29,7 @@ import { useProfileRelationship } from '../state/useProfileRelationship';
 import { formatFullDate } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { AccountName, RichText } from './RichText';
+import { Avatar } from './Avatar';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { ProfileTrustHeader } from './ProfileTrustHeader';
 import { TabBar } from './TabBar';
@@ -675,7 +676,7 @@ export const ContextualInspector: React.FC = () => {
                               className="reaction-account-trigger"
                               onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                             >
-                              <img
+                              <Avatar
                                 src={acc.avatar_static || acc.avatar || undefined}
                                 alt=""
                                 className="avatar avatar-sm"
@@ -891,7 +892,7 @@ export const ContextualInspector: React.FC = () => {
                         textAlign: 'left',
                       }}
                     >
-                      <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
+                      <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" />
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
                           <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />

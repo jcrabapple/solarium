@@ -5,6 +5,7 @@ import { formatRelativeTime } from '../utils/html';
 import { useAppActions, useAppSession } from '../state/AppContext';
 import { useOptimisticStatusActions } from '../state/useOptimisticStatusActions';
 import { AccountName, RichText } from './RichText';
+import { Avatar } from './Avatar';
 import { StatusActionButton } from './StatusActionButton';
 
 interface BoostsCarouselProps {
@@ -107,7 +108,7 @@ const BoostSlide: React.FC<BoostSlideProps> = React.memo(({ item, topicTags, onS
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <img
+        <Avatar
           src={orig.account.avatar_static || orig.account.avatar}
           alt=""
           className="avatar avatar-sm"

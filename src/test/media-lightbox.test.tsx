@@ -706,7 +706,7 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
       expect(rafCallbacks.size).toBe(1);
       const slideRafId = Array.from(rafCallbacks.keys())[0];
 
-      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      await user.click(screen.getByRole('button', { name: 'Next media' }));
       await waitFor(() => {
         expect(screen.getByText('2 / 2')).toBeInTheDocument();
       });
@@ -734,5 +734,179 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
       rafSpy.mockRestore();
       cancelRafSpy.mockRestore();
     }
+  });
+
+  it('renders single-pointer pan buttons only when zoomed, pans without closing backdrop, and restores focus on unzoom', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <LightboxHarness media={twoImages} />
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+    const img = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    fireEvent.load(img);
+
+    // Pan controls hidden at 100% zoom
+    expect(screen.queryByRole('group', { name: 'Pan zoomed image' })).toBeNull();
+
+    // Zoom to 150% -> pan controls appear
+    const zoomInBtn = screen.getByRole('button', { name: 'Zoom in' });
+    await user.click(zoomInBtn);
+    const panGroup = screen.getByRole('group', { name: 'Pan zoomed image' });
+    expect(panGroup).toBeInTheDocument();
+
+    const panUp = screen.getByRole('button', { name: 'Pan up' });
+    const panDown = screen.getByRole('button', { name: 'Pan down' });
+    const panLeft = screen.getByRole('button', { name: 'Pan left' });
+    const panRight = screen.getByRole('button', { name: 'Pan right' });
+
+    // Clicking each pan button updates transform by PAN_STEP (60px) and keeps dialog open
+    await user.click(panRight);
+    expect(img.style.transform).toBe('translate3d(-60px, 0px, 0) scale(1.5)');
+    await user.click(panDown);
+    expect(img.style.transform).toBe('translate3d(-60px, -60px, 0) scale(1.5)');
+    await user.click(panLeft);
+    expect(img.style.transform).toBe('translate3d(0px, -60px, 0) scale(1.5)');
+    await user.click(panUp);
+    expect(img.style.transform).toBe('translate3d(0px, 0px, 0) scale(1.5)');
+    expect(screen.getByRole('dialog', { name: 'Media viewer' })).toBeInTheDocument();
+
+    // Clicking the group container itself also stops propagation and keeps dialog open
+    await user.click(panGroup);
+    expect(screen.getByRole('dialog', { name: 'Media viewer' })).toBeInTheDocument();
+
+    // Focus on a pan button when resetting zoom to 100% moves focus to Zoom in
+    panRight.focus();
+    expect(document.activeElement).toBe(panRight);
+    fireEvent.keyDown(window, { key: '0' });
+    expect(screen.queryByRole('group', { name: 'Pan zoomed image' })).toBeNull();
+    expect(document.activeElement).toBe(zoomInBtn);
+  });
+
+  it('pans zoomed images with arrow keys, keeps slide navigation at 100%, and announces zoom transitions', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <LightboxHarness media={twoImages} />
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+    const img = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    fireEvent.load(img);
+
+    const dialog = screen.getByRole('dialog', { name: 'Media viewer' });
+    const liveRegion = dialog.querySelector('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]');
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion).toHaveTextContent('');
+
+    // At 100% zoom, ArrowRight switches slides
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => {
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    });
+
+    const firstImg = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    fireEvent.load(firstImg);
+
+    // Zoom to 200% -> announces pan instructions in polite live region
+    fireEvent.doubleClick(firstImg);
+    expect(liveRegion!.textContent).toMatch(/Zoomed to 200%/i);
+    expect(liveRegion!.textContent).toMatch(/arrow keys/i);
+
+    // Arrow keys pan while zoomed and do NOT switch slides
+    const rightEvt = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+    fireEvent(window, rightEvt);
+    expect(rightEvt.defaultPrevented).toBe(true);
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    expect(firstImg.style.transform).toBe('translate3d(-60px, 0px, 0) scale(2)');
+
+    const downEvt = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    fireEvent(window, downEvt);
+    expect(downEvt.defaultPrevented).toBe(true);
+    expect(firstImg.style.transform).toBe('translate3d(-60px, -60px, 0) scale(2)');
+
+    const leftEvt = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+    fireEvent(window, leftEvt);
+    expect(leftEvt.defaultPrevented).toBe(true);
+    expect(firstImg.style.transform).toBe('translate3d(0px, -60px, 0) scale(2)');
+
+    const upEvt = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+    fireEvent(window, upEvt);
+    expect(upEvt.defaultPrevented).toBe(true);
+    expect(firstImg.style.transform).toBe('translate3d(0px, 0px, 0) scale(2)');
+
+    // Resetting zoom announces 100% and restores ArrowRight slide navigation
+    fireEvent.keyDown(window, { key: '0' });
+    expect(liveRegion).toHaveTextContent('Zoom reset to 100%.');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    });
+  });
+
+  it('clamps pan offsets to rendered image bounds during discrete pan, pointer drag, and zoom out', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <LightboxHarness media={twoImages} />
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open viewer' }));
+    const img = screen.getByAltText('Morning light across the ridge') as HTMLImageElement;
+    fireEvent.load(img);
+
+    // Mock unscaled rendered dimensions (200x100)
+    Object.defineProperty(img, 'offsetWidth', { configurable: true, value: 200 });
+    Object.defineProperty(img, 'offsetHeight', { configurable: true, value: 100 });
+
+    // Zoom to 200%: maxX = (200 * (2 - 1)) / 2 = 100, maxY = (100 * (2 - 1)) / 2 = 50
+    fireEvent.doubleClick(img);
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toHaveTextContent('200%');
+
+    // Pan right twice (-60, -120 -> clamped to -100)
+    const panRight = screen.getByRole('button', { name: 'Pan right' });
+    await user.click(panRight);
+    expect(img.style.transform).toBe('translate3d(-60px, 0px, 0) scale(2)');
+    await user.click(panRight);
+    expect(img.style.transform).toBe('translate3d(-100px, 0px, 0) scale(2)');
+
+    // Pan down once (-60 -> clamped to -50)
+    await user.click(screen.getByRole('button', { name: 'Pan down' }));
+    expect(img.style.transform).toBe('translate3d(-100px, -50px, 0) scale(2)');
+
+    // Zoom out to 150%: maxX = (200 * 0.5) / 2 = 50, maxY = (100 * 0.5) / 2 = 25 -> re-clamped
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toHaveTextContent('150%');
+    expect(img.style.transform).toBe('translate3d(-50px, -25px, 0) scale(1.5)');
+
+    // Pointer drag beyond bounds is also clamped to [-50, 50] x [-25, 25]
+    const dispatchPointer = (
+      target: Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number },
+    ) => {
+      const evt = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      });
+      Object.defineProperty(evt, 'pointerId', { value: 1 });
+      fireEvent(target, evt);
+    };
+
+    dispatchPointer(img, 'pointerdown', { clientX: 0, clientY: 0 });
+    dispatchPointer(img, 'pointermove', { clientX: 400, clientY: 400 });
+    dispatchPointer(img, 'pointerup', { clientX: 400, clientY: 400 });
+    expect(img.style.transform).toBe('translate3d(50px, 25px, 0) scale(1.5)');
   });
 });

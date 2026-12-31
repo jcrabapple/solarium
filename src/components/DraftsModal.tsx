@@ -21,6 +21,11 @@ import {
   type DraftRecord,
 } from '../utils/drafts';
 import { formatFullDate, formatRelativeTime } from '../utils/html';
+import {
+  formatContentWarning,
+  formatScheduledTimestamp,
+  formatVisibilityBadge,
+} from '../utils/labels';
 import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
@@ -221,13 +226,13 @@ export const DraftsModal: React.FC = () => {
                         <Clock size={12} aria-hidden="true" />
                         {formatRelativeTime(updatedIso)}
                       </span>
-                      <span className="cap-chip">{item.visibility}</span>
+                      <span className="cap-chip">{formatVisibilityBadge(item.visibility)}</span>
                     </div>
                   </div>
 
                   {item.showCW && item.spoilerText.trim() && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--fav-color)', fontWeight: 600 }}>
-                      CW: {item.spoilerText}
+                      {formatContentWarning(item.spoilerText)}
                     </div>
                   )}
 
@@ -285,7 +290,7 @@ export const DraftsModal: React.FC = () => {
                       {item.scheduleOpen && item.scheduledAt && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <CalendarClock size={12} aria-hidden="true" />
-                          Scheduled: {item.scheduledAt}
+                          Scheduled: {formatScheduledTimestamp(item.scheduledAt)}
                         </span>
                       )}
                     </div>

@@ -10,7 +10,7 @@ const SHORTCUTS: Array<{ key: string; desc: string }> = [
   { key: 'r', desc: 'Reply to the focused post' },
   { key: 'b', desc: 'Boost / unboost the focused post' },
   { key: 'f', desc: 'Favorite / unfavorite the focused post' },
-  { key: 'q', desc: 'Quote the focused post (Mastodon 4.5+/5.0)' },
+  { key: 'q', desc: 'Quote the focused post' },
   { key: 'Esc', desc: 'Close modal, lightbox, or right-rail inspector' },
   { key: '?', desc: 'Toggle this keyboard shortcuts sheet' },
 ];

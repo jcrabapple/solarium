@@ -610,7 +610,7 @@ export const EditProfileModal: React.FC = () => {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {fields.map((f, idx) => (
-                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr auto', gap: 6 }}>
+                  <div key={idx} className="form-grid-field-row">
                     <input
                       type="text"
                       className="input"
@@ -662,7 +662,7 @@ export const EditProfileModal: React.FC = () => {
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div className="form-grid-2col">
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.82rem' }}>
                 <input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} />
                 Require follow approvals

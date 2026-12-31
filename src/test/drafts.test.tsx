@@ -485,7 +485,8 @@ describe('Per-account drafts UI flows (ComposerModal, DraftsModal, Quick Compose
     // DraftsModal opens and lists the saved draft
     const draftsDialog = await screen.findByRole('dialog', { name: /Drafts \(1\)/i });
     expect(within(draftsDialog).getByText(/My saved draft body/i)).toBeInTheDocument();
-    expect(within(draftsDialog).getByText(/CW: Draft spoiler/i)).toBeInTheDocument();
+    expect(within(draftsDialog).getByText(/Content warning: Draft spoiler/i)).toBeInTheDocument();
+    expect(within(draftsDialog).getByText(/^Quiet public$/i)).toBeInTheDocument();
 
     // Restore the draft
     await user.click(within(draftsDialog).getByRole('button', { name: /Restore/i }));
