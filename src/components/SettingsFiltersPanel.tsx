@@ -272,7 +272,7 @@ export const SettingsFiltersPanel: React.FC = () => {
           onChange={(e) => setTitle(e.target.value)}
         />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+      <div className="form-grid-2col">
         <div>
           <label htmlFor="flt-action" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
             Action

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -338,5 +340,57 @@ describe('Stretched primary action button across interactive cards (WCAG 2.2 SC 
     fireEvent.keyDown(window, { key: 'k' });
     fireEvent.keyDown(window, { key: 'Enter' });
     expect(await screen.findByRole('region', { name: /Thread Inspector/i })).toBeInTheDocument();
+  });
+
+  it('enforces 24px minimum target size on .stretched-card-interactive and compact card buttons in app.css (WCAG 2.2 SC 2.5.8)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf-8');
+
+    const selectors = [
+      '.stretched-card-interactive',
+      '.status-author-btn',
+      '.thread-parent-chip',
+      '.topic-reason-pill',
+      '.translate-trigger-btn',
+    ];
+
+    for (const selector of selectors) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rule = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? '';
+      expect(rule, `Expected CSS rule for ${selector}`).not.toBe('');
+      expect(rule, `Expected min-width: 24px on ${selector}`).toMatch(/min-width:\s*24px\s*;/);
+      expect(rule, `Expected min-height: 24px on ${selector}`).toMatch(/min-height:\s*24px\s*;/);
+    }
+
+    const authorBtnRule = css.match(/(?:^|\n)\.status-author-btn\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(authorBtnRule).toMatch(/display:\s*inline-flex\s*;/);
+    expect(authorBtnRule).toMatch(/align-items:\s*center\s*;/);
+  });
+
+  it('applies stretched-card-interactive and compact button classes on StatusCard topic, parent, author, and translate controls', () => {
+    const author = makeAccount('a3', 'kenji', 'Kenji Sato');
+    const status: Status = {
+      ...makeStatus('st-ja-1', author, '<p>おはようございます！</p>'),
+      language: 'ja',
+    };
+    const onJump = vi.fn();
+
+    render(
+      <AppProvider>
+        <StatusCard
+          status={status}
+          topicTags={['Fediverse']}
+          replyingTo={{ label: 'Elena Rostova', isOp: true, onJump }}
+        />
+      </AppProvider>,
+    );
+
+    const article = screen.getByRole('article');
+    const topicPill = within(article).getByRole('button', { name: 'Fediverse' });
+    const parentChip = within(article).getByRole('button', { name: /Replying to Elena Rostova/i });
+    const authorBtn = within(article).getByRole('button', { name: 'Kenji Sato' });
+
+    expect(topicPill).toHaveClass('topic-reason-pill', 'stretched-card-interactive');
+    expect(parentChip).toHaveClass('thread-parent-chip', 'stretched-card-interactive');
+    expect(authorBtn).toHaveClass('status-author-btn', 'stretched-card-interactive');
   });
 });
