@@ -607,6 +607,23 @@ export const SettingsView: React.FC = () => {
                   onClick={() => updatePrefs({ confirmBeforeBoost: !prefs.confirmBeforeBoost })}
                 />
               </div>
+              <div className="toggle-row">
+                <div className="toggle-row-label">
+                  <label htmlFor="pref-catchup-enabled">Enable Catch-up digest</label>
+                  <span id="pref-catchup-enabled-note" className="toggle-row-note">
+                    Turn off to hide Catch-up from navigation and Home, disable /catchup, and clear saved snapshots.
+                  </span>
+                </div>
+                <button
+                  id="pref-catchup-enabled"
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.catchupEnabled}
+                  aria-describedby="pref-catchup-enabled-note"
+                  className="switch-btn"
+                  onClick={() => updatePrefs({ catchupEnabled: !prefs.catchupEnabled })}
+                />
+              </div>
 
               <div className="form-grid-2col" style={{ marginTop: 12 }}>
                 <div>

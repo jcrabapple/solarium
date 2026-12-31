@@ -205,7 +205,9 @@ export const LeftRail: React.FC = React.memo(() => {
     ...(authed
       ? [
           { id: 'home', label: 'Home', icon: Home, route: { view: 'home' } as const },
-          { id: 'catchup', label: 'Catch-up', icon: Clock, route: { view: 'catchup' } as const },
+          ...(prefs.catchupEnabled
+            ? [{ id: 'catchup', label: 'Catch-up', icon: Clock, route: { view: 'catchup' } as const }]
+            : []),
         ]
       : []),
     ...(authed

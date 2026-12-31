@@ -61,6 +61,7 @@ const BASE_PREFS: UserPreferences = {
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
   pinTrending: false,
+  catchupEnabled: true,
   fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: false,
   fediscrobbleOriginalPostsOnly: true,

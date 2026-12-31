@@ -82,6 +82,7 @@ export interface UserPreferences {
   defaultMuteDuration: number;
   defaultMuteNotifications: boolean;
   pinTrending: boolean;
+  catchupEnabled: boolean;
   fediscrobbleEnabled: boolean;
   fediscrobbleShowOnPosts: boolean;
   fediscrobbleOriginalPostsOnly: boolean;
@@ -298,6 +299,7 @@ const DEFAULT_PREFS: UserPreferences = {
   defaultMuteDuration: 0,
   defaultMuteNotifications: true,
   pinTrending: false,
+  catchupEnabled: true,
   fediscrobbleEnabled: false,
   fediscrobbleShowOnPosts: true,
   fediscrobbleOriginalPostsOnly: false,
@@ -565,7 +567,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.getItem(ACTIVE_SESSION_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_SESSION_KEY);
     const active = storedSessions.find((s) => s.id === storedActiveId) ?? storedSessions[0] ?? null;
     const authed = active ? active.mode !== 'public' : true;
-    return pathToRoute(window.location.pathname, authed, window.location.search);
+    const storedGlobalPrefs = {
+      ...DEFAULT_PREFS,
+      ...loadStoredJson<Partial<UserPreferences>>(PREFS_KEY, {}, LEGACY_PREFS_KEY),
+    };
+    const storedServerPrefs = active
+      ? loadStoredJson<Partial<UserPreferences> | null>(
+          serverPrefsKey(active.instance),
+          null,
+          legacyServerPrefsKey(active.instance),
+        )
+      : null;
+    const initialCatchupEnabled =
+      (storedServerPrefs?.catchupEnabled ?? storedGlobalPrefs.catchupEnabled) !== false;
+    const initialRoute = pathToRoute(window.location.pathname, authed, window.location.search);
+    return !initialCatchupEnabled && initialRoute.view === 'catchup'
+      ? authed
+        ? { view: 'home' }
+        : { view: 'local' }
+      : initialRoute;
   });
   const [previousRoute, setPreviousRoute] = useState<RouteState | null>(null);
   const [inspectorStack, setInspectorStack] = useState<InspectorTarget[]>([]);
@@ -1132,7 +1152,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentEntryIdRef.current = incomingEntryId;
         nextRoute =
           st.route ?? pathToRoute(window.location.pathname, sessionMode !== 'public', window.location.search);
-        if (st.route) setRoute(st.route);
+        if (!prefsRef.current.catchupEnabled && nextRoute.view === 'catchup') {
+          nextRoute = sessionMode === 'public' ? { view: 'local' } : { view: 'home' };
+          setRoute(nextRoute);
+          window.history.replaceState(
+            { ...st, route: nextRoute },
+            '',
+            routeToPath(nextRoute),
+          );
+        } else if (st.route) {
+          setRoute(st.route);
+        }
         setInspectorStack(Array.isArray(st.inspectorStack) ? st.inspectorStack : []);
         if (!st.lightbox) setLightbox(null);
         if (scrollByEntryIdRef.current.has(incomingEntryId)) {
@@ -1142,9 +1172,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } else {
         const authed = sessionMode !== 'public';
-        nextRoute = pathToRoute(window.location.pathname, authed, window.location.search);
+        const parsedRoute = pathToRoute(window.location.pathname, authed, window.location.search);
+        nextRoute =
+          !prefsRef.current.catchupEnabled && parsedRoute.view === 'catchup'
+            ? authed
+              ? { view: 'home' }
+              : { view: 'local' }
+            : parsedRoute;
         currentEntryIdRef.current = `h${++historyEntrySeqRef.current}`;
         setRoute(nextRoute);
+        if (nextRoute !== parsedRoute) {
+          window.history.replaceState(
+            {
+              solarium: true,
+              entryId: currentEntryIdRef.current,
+              scrollY: 0,
+              route: nextRoute,
+              inspectorStack: [],
+              lightbox: false,
+            },
+            '',
+            routeToPath(nextRoute),
+          );
+        }
         setInspectorStack([]);
         setLightbox(null);
         targetY = 0;
@@ -1167,6 +1217,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
   }, [sessionMode, saveOutgoingScroll, scheduleScroll]);
+
+  // Enforce Catch-up disablement across route, browser URL, previousRoute, and cached snapshots
+  useEffect(() => {
+    if (prefs.catchupEnabled) return;
+
+    if (sessionKey) {
+      void deleteCatchupSnapshotsForSession(sessionKey);
+    }
+
+    setPreviousRoute((prev) => (prev?.view === 'catchup' ? null : prev));
+
+    const fallbackRoute: RouteState =
+      sessionMode === 'public' ? { view: 'local' } : { view: 'home' };
+    const currentIsCatchupRoute = routeRef.current.view === 'catchup';
+    const currentPathIsCatchup =
+      window.location.pathname.replace(/\/+$/, '') === '/catchup';
+
+    if (currentIsCatchupRoute) {
+      setRoute(fallbackRoute);
+      window.history.replaceState(
+        {
+          solarium: true,
+          entryId: currentEntryIdRef.current,
+          scrollY: 0,
+          route: fallbackRoute,
+          inspectorStack: inspectorStackRef.current,
+          lightbox: false,
+        },
+        '',
+        routeToPath(fallbackRoute),
+      );
+    } else if (currentPathIsCatchup) {
+      const targetRoute = routeRef.current;
+      window.history.replaceState(
+        {
+          solarium: true,
+          entryId: currentEntryIdRef.current,
+          scrollY: 0,
+          route: targetRoute,
+          inspectorStack: inspectorStackRef.current,
+          lightbox: false,
+        },
+        '',
+        routeToPath(targetRoute),
+      );
+    }
+  }, [prefs.catchupEnabled, sessionKey, sessionMode]);
 
   useEffect(() => {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
@@ -2086,7 +2183,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const navigate = useCallback(
-    (next: RouteState) => {
+    (requestedNext: RouteState) => {
+      const next: RouteState =
+        !prefsRef.current.catchupEnabled && requestedNext.view === 'catchup'
+          ? activeSessionRef.current?.mode === 'public'
+            ? { view: 'local' }
+            : { view: 'home' }
+          : requestedNext;
       const prevRoute = routeRef.current;
       if (prevRoute.view !== 'thread' && next.view === 'thread') {
         setPreviousRoute(prevRoute);

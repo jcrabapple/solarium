@@ -1321,7 +1321,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
               {tagFollowing ? 'Following' : 'Follow'}
             </button>
           )}
-          {kind === 'home' && client?.isAuthenticated && (
+          {kind === 'home' && client?.isAuthenticated && prefs.catchupEnabled && (
             <button
               type="button"
               className="btn btn-sm"

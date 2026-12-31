@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { resolveRouteForSessionSwitch } from '../state/AppContext';
@@ -482,5 +482,95 @@ describe('Catch-up UI integration in Solarium', () => {
     await screen.findByRole('button', { name: /Close inspector/i }, { timeout: 4000 });
     expect(scrollToSpy).not.toHaveBeenCalled();
     scrollToSpy.mockRestore();
+  }, 15000);
+
+  it('allows completely disabling Catch-up in Settings, hiding UI entry points, clearing snapshots, and blocking /catchup', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Enter Demo mode
+    await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
+    await screen.findByRole('heading', { name: 'Home' });
+
+    // Generate a Catch-up snapshot first so we can verify cleanup on disable
+    await user.click(screen.getByRole('button', { name: /Open Catch-up digest/i }));
+    await screen.findByRole('heading', { name: 'Catch-up' });
+    await screen.findByRole('combobox', { name: /Saved snapshots/i });
+    expect(await listCatchupSnapshots('demo:solarium.demo')).toHaveLength(1);
+
+    // Open Settings -> General -> disable Catch-up digest
+    const settingsBtn = screen.getAllByRole('button', { name: /^Settings$/i })[0];
+    await user.click(settingsBtn);
+    await screen.findByRole('heading', { level: 1, name: /Settings & Accessibility/i });
+
+    const catchupSwitch = await screen.findByRole('switch', { name: /Enable Catch-up digest/i });
+    expect(catchupSwitch).toHaveAttribute('aria-checked', 'true');
+    await user.click(catchupSwitch);
+    expect(catchupSwitch).toHaveAttribute('aria-checked', 'false');
+
+    // Left rail no longer lists Catch-up
+    const nav = screen.getByRole('navigation', { name: /Main sections/i });
+    expect(within(nav).queryByRole('button', { name: /^Catch-up$/i })).not.toBeInTheDocument();
+
+    // Saved snapshots were cleared
+    await waitFor(async () => {
+      expect(await listCatchupSnapshots('demo:solarium.demo')).toEqual([]);
+    });
+
+    // Return to Home -> Catch-up header button is hidden
+    await user.click(within(nav).getByRole('button', { name: /^Home$/i }));
+    await screen.findByRole('heading', { name: 'Home' });
+    expect(screen.queryByRole('button', { name: /Open Catch-up digest/i })).not.toBeInTheDocument();
+
+    // Browser history popstate to /catchup redirects back to Home and normalizes the URL
+    act(() => {
+      window.history.pushState(null, '', '/catchup');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    });
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
+    });
+    expect(screen.queryByRole('heading', { name: 'Catch-up' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+
+    // Re-enabling Catch-up restores LeftRail and Home shortcut
+    await user.click(screen.getAllByRole('button', { name: /^Settings$/i })[0]);
+    const restoredSwitch = await screen.findByRole('switch', { name: /Enable Catch-up digest/i });
+    expect(restoredSwitch).toHaveAttribute('aria-checked', 'false');
+    await user.click(restoredSwitch);
+    expect(restoredSwitch).toHaveAttribute('aria-checked', 'true');
+
+    expect(within(nav).getByRole('button', { name: /^Catch-up$/i })).toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: /^Home$/i }));
+    await screen.findByRole('heading', { name: 'Home' });
+    expect(screen.getByRole('button', { name: /Open Catch-up digest/i })).toBeInTheDocument();
+  }, 15000);
+
+  it('redirects direct /catchup visits to Home when Catch-up is disabled in persisted preferences', async () => {
+    const demoSession = {
+      id: 'demo:solarium.demo',
+      instance: 'solarium.demo',
+      accessToken: 'demo-token',
+      mode: 'demo',
+      account: null,
+      instanceInfo: null,
+    };
+    localStorage.setItem('solarium:sessions:v1', JSON.stringify([demoSession]));
+    localStorage.setItem('solarium:active-session:v1', demoSession.id);
+    localStorage.setItem('solarium:prefs:v1', JSON.stringify({ catchupEnabled: false }));
+    window.history.replaceState(null, '', '/catchup');
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Home' });
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
+      expect(document.title).toBe('Home — Solarium');
+    });
+    expect(screen.queryByRole('heading', { name: 'Catch-up' })).not.toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: /Main sections/i });
+    expect(within(nav).queryByRole('button', { name: /^Catch-up$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open Catch-up digest/i })).not.toBeInTheDocument();
   }, 15000);
 });

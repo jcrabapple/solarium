@@ -467,6 +467,17 @@ const ListTimelineRoute: React.FC<{ sessionId: string; listId: string; title?: s
   );
 };
 
+const CatchupRoute: React.FC<{ sessionId: string; instance: string }> = ({
+  sessionId,
+  instance,
+}) => {
+  const { prefs } = useAppPrefs();
+  if (!prefs.catchupEnabled) {
+    return <TimelineView key={`${sessionId}:home`} kind="home" title="Home" subtitle={instance} />;
+  }
+  return <CatchupView key={`${sessionId}:catchup`} />;
+};
+
 const SolariumWorkspace: React.FC = () => {
   const { activeSession, client } = useAppSession();
   const { route } = useAppNavigation();
@@ -518,7 +529,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'home':
         return <TimelineView key={`${activeSession.id}:home`} kind="home" title="Home" subtitle={activeSession.instance} />;
       case 'catchup':
-        return <CatchupView key={`${activeSession.id}:catchup`} />;
+        return <CatchupRoute sessionId={activeSession.id} instance={activeSession.instance} />;
       case 'local':
         return <TimelineView key={`${activeSession.id}:local`} kind="local" title="Local Timeline" subtitle={`Posts from ${activeSession.instance}`} />;
       case 'federated':
