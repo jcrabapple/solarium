@@ -124,7 +124,9 @@ export function mergeRemoteContext(
   remoteRootId?: string,
 ): MergedRemoteContextResult {
   const localByUri = new Map<string, Status>();
+  const seenIds = new Set<string>();
   const registerLocal = (st: Status) => {
+    seenIds.add(st.id);
     localByUri.set(normalizeStatusKey(st), st);
     if (st.url) localByUri.set(st.url.trim().replace(/\/+$/, '').toLowerCase(), st);
   };
@@ -141,6 +143,7 @@ export function mergeRemoteContext(
 
   const allRemote = [...remoteContext.ancestors, ...remoteContext.descendants];
   for (const st of allRemote) {
+    if (remoteIdToCanonical.has(st.id)) continue;
     const match =
       localByUri.get(normalizeStatusKey(st)) ??
       (st.url ? localByUri.get(st.url.trim().replace(/\/+$/, '').toLowerCase()) : undefined);
@@ -176,11 +179,13 @@ export function mergeRemoteContext(
   for (const a of remoteContext.ancestors) {
     const key = normalizeStatusKey(a);
     const urlKey = a.url ? a.url.trim().replace(/\/+$/, '').toLowerCase() : null;
-    if (seenKeys.has(key) || (urlKey && seenKeys.has(urlKey))) continue;
+    const canonicalId = remoteIdToCanonical.get(a.id) ?? `remote:${originHost}:${a.id}`;
+    if (seenKeys.has(key) || (urlKey && seenKeys.has(urlKey)) || seenIds.has(canonicalId)) continue;
     const normalized = cloneRemote(a);
     mergedAncestors.push(normalized);
     seenKeys.add(key);
     if (urlKey) seenKeys.add(urlKey);
+    seenIds.add(normalized.id);
     addedRemoteIds.push(normalized.id);
     addedAncestors += 1;
   }
@@ -191,11 +196,13 @@ export function mergeRemoteContext(
   for (const d of remoteContext.descendants) {
     const key = normalizeStatusKey(d);
     const urlKey = d.url ? d.url.trim().replace(/\/+$/, '').toLowerCase() : null;
-    if (seenKeys.has(key) || (urlKey && seenKeys.has(urlKey))) continue;
+    const canonicalId = remoteIdToCanonical.get(d.id) ?? `remote:${originHost}:${d.id}`;
+    if (seenKeys.has(key) || (urlKey && seenKeys.has(urlKey)) || seenIds.has(canonicalId)) continue;
     const normalized = cloneRemote(d);
     mergedDescendants.push(normalized);
     seenKeys.add(key);
     if (urlKey) seenKeys.add(urlKey);
+    seenIds.add(normalized.id);
     addedRemoteIds.push(normalized.id);
     addedDescendants += 1;
   }
@@ -295,6 +302,8 @@ export function extractUnrolledThread(
   };
 }
 
+const MAX_DESCENDANT_DEPTH = 100;
+
 /**
  * Converts Mastodon's flat `context.descendants` array into a proper parent-child
  * conversation tree anchored at `root`, preserving chronological order among siblings.
@@ -302,8 +311,11 @@ export function extractUnrolledThread(
 export function buildDescendantTree(root: Status, descendants: Status[]): ThreadNode[] {
   const byId = new Map<string, Status>();
   byId.set(root.id, root);
+  const uniqueDescendants: Status[] = [];
   for (const st of descendants) {
+    if (st.id === root.id || byId.has(st.id)) continue;
     byId.set(st.id, st);
+    uniqueDescendants.push(st);
   }
 
   const childrenByParent = new Map<string, Status[]>();
@@ -313,9 +325,11 @@ export function buildDescendantTree(root: Status, descendants: Status[]): Thread
     else childrenByParent.set(parentId, [child]);
   };
 
-  for (const st of descendants) {
+  for (const st of uniqueDescendants) {
     const parentId =
-      st.in_reply_to_id && byId.has(st.in_reply_to_id) ? st.in_reply_to_id : root.id;
+      st.in_reply_to_id && st.in_reply_to_id !== st.id && byId.has(st.in_reply_to_id)
+        ? st.in_reply_to_id
+        : root.id;
     addChild(parentId, st);
   }
 
@@ -324,15 +338,27 @@ export function buildDescendantTree(root: Status, descendants: Status[]): Thread
     list.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }
 
-  const buildBranch = (parentStatus: Status, depth: number): ThreadNode[] => {
-    const kids = childrenByParent.get(parentStatus.id) ?? [];
-    return kids.map((child, idx) => {
+  const buildBranch = (
+    parentStatus: Status,
+    depth: number,
+    visited: Set<string>,
+    recursionDepth: number,
+  ): ThreadNode[] => {
+    if (recursionDepth >= MAX_DESCENDANT_DEPTH) return [];
+    const kids = (childrenByParent.get(parentStatus.id) ?? []).filter(
+      (child) => !visited.has(child.id),
+    );
+    const result: ThreadNode[] = [];
+    for (let idx = 0; idx < kids.length; idx += 1) {
+      const child = kids[idx];
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
       const isSelfContinuation =
         kids.length === 1 && sameAuthor(child.account, parentStatus.account) && depth > 1;
       const nextDepth = isSelfContinuation ? depth : depth + 1;
-      const subChildren = buildBranch(child, nextDepth);
+      const subChildren = buildBranch(child, nextDepth, visited, recursionDepth + 1);
       const descendantCount = subChildren.reduce((acc, n) => acc + 1 + n.descendantCount, 0);
-      return {
+      result.push({
         status: child,
         parent: parentStatus,
         depth,
@@ -341,9 +367,10 @@ export function buildDescendantTree(root: Status, descendants: Status[]): Thread
         needsExplicitParentCue: depth > 1 || idx > 0 || kids.length > 1,
         descendantCount,
         children: subChildren,
-      };
-    });
+      });
+    }
+    return result;
   };
 
-  return buildBranch(root, 1);
+  return buildBranch(root, 1, new Set([root.id]), 0);
 }

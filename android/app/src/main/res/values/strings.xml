@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Solarium</string>
+    <string name="host_name" translatable="false">solarium.social</string>
+    <string name="launch_url" translatable="false">https://solarium.social/</string>
+    <string name="provider_authority" translatable="false">social.solarium.android.fileprovider</string>
+    <string name="asset_statements" translatable="false">[{
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {
+            \"namespace\": \"web\",
+            \"site\": \"https://solarium.social\"
+        }
+    }]</string>
+</resources>

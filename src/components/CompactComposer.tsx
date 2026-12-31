@@ -14,16 +14,19 @@ import {
   ChevronDown,
   Film,
   Image as ImageIcon,
-  Loader2,
   Send,
   Smile,
   Trash2,
   Volume2,
 } from 'lucide-react';
-import type { MediaAttachment, QuoteApprovalPolicy, Status, Visibility } from '../api/types';
+import type { QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility';
 import { useAppActions, useAppCore } from '../state/AppContext';
 import { useDraftAutosave } from '../state/useDraftAutosave';
+import {
+  insertOrderedBatchMedia,
+  useComposerMediaUpload,
+} from '../state/useComposerMediaUpload';
 import {
   isExpiredMediaError,
   toDraftTargetMeta,
@@ -38,6 +41,8 @@ import {
   formatMediaMetadataFailureSummary,
   syncMediaMetadata,
 } from '../utils/mediaMetadataSync';
+import { ComposerErrorBanner } from './ComposerErrorBanner';
+import { ComposerUploadItemRow } from './ComposerUploadItemRow';
 import { FileUploadButton } from './FileUploadButton';
 import { MentionTextarea } from './MentionTextarea';
 
@@ -124,8 +129,8 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
     const [showCW, setShowCW] = useState<boolean>(Boolean(defaultSpoilerText));
     const [spoilerText, setSpoilerText] = useState<string>(defaultSpoilerText);
     const [media, setMedia] = useState<DraftMediaItem[]>([]);
-    const [uploadingCount, setUploadingCount] = useState(0);
     const [sending, setSending] = useState(false);
+    const [submitError, setSubmitError] = useState<string | null>(null);
     const [emojiOpen, setEmojiOpen] = useState(false);
     const [mediaSyncFailure, setMediaSyncFailure] = useState<{
       failedMediaIds: string[];
@@ -141,9 +146,44 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
     const emojiTriggerRef = useRef<HTMLButtonElement>(null);
     const emojiPopoverId = useId();
     const syncedMediaRef = useRef<Map<string, string>>(new Map());
+    const errorBannerId = useId();
+    const mediaCountRef = useRef(0);
+
+    useEffect(() => {
+      mediaCountRef.current = media.length;
+    }, [media]);
 
     const prevContextKeyRef = useRef<string>(`${draftId ?? ''}|${defaultVisibility}|${defaultSpoilerText}`);
     const hydratedFromDraftRef = useRef(false);
+
+    const markUserEditedRef = useRef<() => void>(() => {});
+
+    const {
+      items: uploadItems,
+      hasInFlightUploads: uploading,
+      getInFlightCount,
+      enqueueFiles,
+      retryUpload,
+      cancelUpload,
+      removeUpload,
+      resetAll: resetAllUploads,
+    } = useComposerMediaUpload({
+      client,
+      maxMediaAttachments: capabilities.maxMediaAttachments,
+      getCommittedCount: () => mediaCountRef.current,
+      onUploaded: (_segmentId, draftItem, slotIndex, slotMap) => {
+        mediaCountRef.current += 1;
+        markUserEditedRef.current();
+        setMedia((prev) => insertOrderedBatchMedia(prev, draftItem, slotIndex, slotMap));
+      },
+      onUploadError: (item, detail) => {
+        announce(`Failed to upload ${item.filename}: ${detail}`);
+      },
+      onValidationError: (message) => {
+        setSubmitError(message);
+        announce(message);
+      },
+    });
 
     // Sync defaults when switching target status / session
     useEffect(() => {
@@ -151,6 +191,8 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       if (prevContextKeyRef.current !== nextKey) {
         prevContextKeyRef.current = nextKey;
         hydratedFromDraftRef.current = false;
+        resetAllUploads();
+        setSubmitError(null);
         setVisibility(defaultVisibility);
         setShowCW(Boolean(defaultSpoilerText));
         setSpoilerText(defaultSpoilerText);
@@ -161,7 +203,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
         setExpiredMediaNotice(null);
         syncedMediaRef.current.clear();
       }
-    }, [draftId, defaultVisibility, defaultSpoilerText]);
+    }, [draftId, defaultVisibility, defaultSpoilerText, resetAllUploads]);
 
     const applyDraftExtras = useCallback(
       (draft: DraftRecord) => {
@@ -183,6 +225,8 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
 
     const resetExtrasToDefaults = useCallback(() => {
       hydratedFromDraftRef.current = false;
+      resetAllUploads();
+      setSubmitError(null);
       setVisibility(defaultVisibility);
       setShowCW(Boolean(defaultSpoilerText));
       setSpoilerText(defaultSpoilerText);
@@ -192,7 +236,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       setExpiredMediaIds(new Set());
       setExpiredMediaNotice(null);
       syncedMediaRef.current.clear();
-    }, [defaultVisibility, defaultSpoilerText]);
+    }, [defaultVisibility, defaultSpoilerText, resetAllUploads]);
 
     const hasNonTextContent = Boolean(
       media.length > 0 || (showCW && spoilerText.trim().length > 0),
@@ -274,6 +318,8 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       },
     });
 
+    markUserEditedRef.current = markUserEdited;
+
     const isContentMeaningful = useCallback(() => {
       if (hasNonTextContent) return true;
       return isTextMeaningful ? isTextMeaningful(text) : text.trim().length > 0;
@@ -320,7 +366,6 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       countMastodonCharacters(text, capabilities.charactersReservedPerUrl) +
       (showCW ? Array.from(spoilerText).length : 0);
     const remaining = capabilities.maxCharacters - usedChars;
-    const uploading = uploadingCount > 0;
     const canSubmit =
       Boolean(client?.isAuthenticated) &&
       (text.trim().length > 0 || media.length > 0) &&
@@ -349,51 +394,9 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       setVisibility(nextVis);
     };
 
-    const handleFilesSelected = async (files: File[]) => {
+    const handleFilesSelected = (files: File[]) => {
       if (!client?.isAuthenticated || files.length === 0) return;
-      const maxAllowed = capabilities.maxMediaAttachments;
-      const availableSlots = Math.max(0, maxAllowed - media.length - uploadingCount);
-      if (availableSlots <= 0) {
-        announce(`Up to ${maxAllowed} media attachments allowed`);
-        return;
-      }
-      const batch = files.slice(0, availableSlots);
-      if (files.length > batch.length) {
-        announce(`Only uploading the first ${batch.length} of ${files.length} files (limit ${maxAllowed})`);
-      }
-
-      setUploadingCount((c) => c + batch.length);
-      try {
-        const results = await Promise.allSettled(
-          batch.map((file) => client.uploadMedia(file)),
-        );
-        const uploadedItems: DraftMediaItem[] = [];
-        let firstError: string | null = null;
-        for (const res of results) {
-          if (res.status === 'fulfilled') {
-            const att: MediaAttachment = res.value;
-            uploadedItems.push({
-              id: att.id,
-              type: att.type,
-              previewUrl: att.preview_url || att.url || null,
-              description: att.description ?? '',
-              focus: att.meta?.focus ?? null,
-              uploadedAt: Date.now(),
-            });
-          } else if (!firstError) {
-            firstError = res.reason instanceof Error ? res.reason.message : 'Media upload failed';
-          }
-        }
-        if (uploadedItems.length > 0) {
-          markUserEdited();
-          setMedia((prev) => [...prev, ...uploadedItems]);
-        }
-        if (firstError) {
-          announce(firstError);
-        }
-      } finally {
-        setUploadingCount((c) => Math.max(0, c - batch.length));
-      }
+      enqueueFiles(files, 'compact');
     };
 
     const handleRemoveMedia = (id: string) => {
@@ -407,6 +410,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
         if (next.size === 0) setExpiredMediaNotice(null);
         return next;
       });
+      mediaCountRef.current = Math.max(0, mediaCountRef.current - 1);
       setMedia((prev) => prev.filter((m) => m.id !== id));
       void client?.deleteMedia(id).catch(() => {});
     };
@@ -445,6 +449,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       if (!client?.isAuthenticated || !canSubmit) return;
       setSending(true);
       setMediaSyncFailure(null);
+      setSubmitError(null);
       try {
         if (!options?.skipMediaMetadataSync) {
           const syncResult = await syncMediaMetadata(client, media, syncedMediaRef.current);
@@ -491,7 +496,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
           setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
           announce(EXPIRED_MEDIA_SYNC_NOTICE);
         } else {
-          announce(err instanceof Error ? err.message : 'Could not publish post');
+          setSubmitError(err instanceof Error ? err.message : 'Could not publish post');
         }
       } finally {
         setSending(false);
@@ -503,7 +508,7 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
       void submitPost();
     };
 
-    const canAttachMore = media.length + uploadingCount < capabilities.maxMediaAttachments;
+    const canAttachMore = media.length + getInFlightCount('compact') < capabilities.maxMediaAttachments;
 
     return (
       <form
@@ -542,12 +547,22 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
           inputRef={textareaRef}
           className="textarea"
           style={{ minHeight }}
+          ariaDescribedBy={submitError ? errorBannerId : undefined}
           placeholder={placeholder}
           value={text}
           onChange={handleUserChange}
         />
 
-        {(media.length > 0 || uploading) && (
+        {submitError && (
+          <ComposerErrorBanner
+            id={errorBannerId}
+            message={submitError}
+            onDismiss={() => setSubmitError(null)}
+            className="is-compact"
+          />
+        )}
+
+        {(media.length > 0 || uploadItems.length > 0) && (
           <div className="compact-composer-media-list" aria-label="Attached media">
             {media.map((m, idx) => (
               <div key={m.id} className="compact-composer-media-item">
@@ -581,14 +596,16 @@ export const CompactComposer = forwardRef<CompactComposerHandle, CompactComposer
                 </button>
               </div>
             ))}
-            {uploading && (
-              <div className="compact-composer-media-uploading" role="status">
-                <Loader2 size={14} className="spin-icon" aria-hidden="true" />
-                <span>
-                  Uploading {uploadingCount} {uploadingCount === 1 ? 'file' : 'files'}…
-                </span>
-              </div>
-            )}
+            {uploadItems.map((item) => (
+              <ComposerUploadItemRow
+                key={item.tempId}
+                item={item}
+                compact
+                onCancel={cancelUpload}
+                onRetry={retryUpload}
+                onRemove={removeUpload}
+              />
+            ))}
           </div>
         )}
 
