@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowDown, Bookmark, Check, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
@@ -23,6 +23,7 @@ import {
   type TimelineEntry,
 } from '../utils/timeline';
 import { buildTimelineCacheKey } from '../utils/timelineCache';
+import { isNewerStatusId, resolveHomeResumeTarget } from '../utils/homeMarker';
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -33,11 +34,31 @@ import { OfflineBanner } from './OfflineBanner';
 import { WindowedChunk } from './WindowedChunk';
 
 export const MAX_QUEUED_NEW_STATUSES = 250;
+export const HOME_MARKER_DEBOUNCE_MS = 2000;
+export const MAX_HOME_JUMP_PAGES = 5;
+
+const UnreadDivider: React.FC<{ dividerRef?: React.RefObject<HTMLDivElement | null> }> = ({
+  dividerRef,
+}) => (
+  <div
+    ref={dividerRef}
+    id="last-read-divider"
+    className="unread-divider"
+    role="separator"
+    aria-label="New posts above, last read"
+  >
+    <span className="unread-divider-line" aria-hidden="true" />
+    <span className="unread-divider-pill">New posts above · Last read</span>
+    <span className="unread-divider-line" aria-hidden="true" />
+  </div>
+);
 
 interface TimelinePageSectionProps {
   entries: TimelineEntry[];
   selectedStatusId: string | null;
   inspectedStatusId: string | null;
+  unreadDividerStatusId?: string | null;
+  unreadDividerRef?: React.RefObject<HTMLDivElement | null>;
   registerCardRef: (statusId: string, el: HTMLElement | null) => void;
   onSelect: () => void;
   onStatusChange: (updated: Status) => void;
@@ -50,6 +71,8 @@ const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
     entries,
     selectedStatusId,
     inspectedStatusId,
+    unreadDividerStatusId,
+    unreadDividerRef,
     registerCardRef,
     onSelect,
     onStatusChange,
@@ -59,32 +82,40 @@ const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
     <>
       {entries.map((entry) => {
         if (entry.type === 'boosts-carousel') {
+          const showDivider = Boolean(
+            unreadDividerStatusId && entry.items.some((item) => item.id === unreadDividerStatusId),
+          );
           return (
-            <BoostsCarousel
-              key={entry.key}
-              items={entry.items}
-              onStatusChange={onStatusChange}
-            />
+            <React.Fragment key={entry.key}>
+              {showDivider && <UnreadDivider dividerRef={unreadDividerRef} />}
+              <BoostsCarousel
+                items={entry.items}
+                onStatusChange={onStatusChange}
+              />
+            </React.Fragment>
           );
         }
         const actualId = (entry.status.reblog ?? entry.status).id;
         const isHighlighted =
           entry.status.id === selectedStatusId ||
           (inspectedStatusId !== null && inspectedStatusId === actualId);
+        const showDivider = Boolean(
+          unreadDividerStatusId && entry.status.id === unreadDividerStatusId,
+        );
         return (
-          <div
-            key={entry.key}
-            ref={(el) => registerCardRef(entry.status.id, el)}
-          >
-            <StatusCard
-              status={entry.status}
-              selected={isHighlighted}
-              onSelect={onSelect}
-              onStatusChange={onStatusChange}
-              onStatusDelete={onStatusDelete}
-              onAccountHidden={onAccountHidden}
-            />
-          </div>
+          <React.Fragment key={entry.key}>
+            {showDivider && <UnreadDivider dividerRef={unreadDividerRef} />}
+            <div ref={(el) => registerCardRef(entry.status.id, el)}>
+              <StatusCard
+                status={entry.status}
+                selected={isHighlighted}
+                onSelect={onSelect}
+                onStatusChange={onStatusChange}
+                onStatusDelete={onStatusDelete}
+                onAccountHidden={onAccountHidden}
+              />
+            </div>
+          </React.Fragment>
         );
       })}
     </>
@@ -101,10 +132,20 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitle, listId, tag }) => {
-  const { activeSession, client, capabilities, capabilitiesReady, currentAccount, prefs, timelineVersion, isOnline } =
-    useAppCore();
+  const {
+    activeSession,
+    client,
+    capabilities,
+    capabilitiesReady,
+    currentAccount,
+    homeLastReadId,
+    prefs,
+    timelineVersion,
+    isOnline,
+  } = useAppCore();
   const {
     updatePrefs,
+    saveHomeMarker,
     openInspector,
     openComposer,
     subscribeUserStream,
@@ -115,6 +156,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     timelineCache,
   } = useAppActions();
   const { inspector } = useAppOverlays();
+
+  const isHomeMarkerEnabled = kind === 'home' && Boolean(client?.isAuthenticated);
 
   const isSavedCollection = kind === 'bookmarks' || kind === 'favourites';
   const effectiveHideBoosts = !isSavedCollection && prefs.hideBoosts;
@@ -202,9 +245,40 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
   );
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pendingScrollIdRef = useRef<string | null>(null);
+  const homeObserverRef = useRef<IntersectionObserver | null>(null);
+  const cardElementToIdRef = useRef<Map<Element, string>>(new Map());
+  const visibleStatusIdsRef = useRef<Set<string>>(new Set());
+  const unreadDividerRef = useRef<HTMLDivElement | null>(null);
+  const [resumeMarkerId, setResumeMarkerId] = useState<string | null>(() =>
+    isHomeMarkerEnabled ? (homeLastReadId ?? null) : null,
+  );
+  const [resumeBannerDismissed, setResumeBannerDismissed] = useState(false);
+  const [jumpingToLastRead, setJumpingToLastRead] = useState(false);
+  const [pendingJumpTargetId, setPendingJumpTargetId] = useState<string | null>(null);
+  const homeMarkerSessionRef = useRef<string>(sessionId);
+  const userAdvancedMarkerRef = useRef(false);
+  const hasUserScrolledRef = useRef(false);
+  const latestKnownMarkerRef = useRef<string | null>(
+    isHomeMarkerEnabled ? (homeLastReadId ?? null) : null,
+  );
+  const pendingHomeMarkerRef = useRef<string | null>(null);
+  const homeMarkerTimerRef = useRef<number | null>(null);
+
   const registerCardRef = useCallback((statusId: string, el: HTMLElement | null) => {
-    if (el) cardRefs.current.set(statusId, el);
-    else cardRefs.current.delete(statusId);
+    const prevEl = cardRefs.current.get(statusId);
+    if (prevEl && prevEl !== el) {
+      homeObserverRef.current?.unobserve(prevEl);
+      cardElementToIdRef.current.delete(prevEl);
+      visibleStatusIdsRef.current.delete(statusId);
+    }
+    if (el) {
+      cardRefs.current.set(statusId, el);
+      cardElementToIdRef.current.set(el, statusId);
+      homeObserverRef.current?.observe(el);
+    } else {
+      cardRefs.current.delete(statusId);
+      visibleStatusIdsRef.current.delete(statusId);
+    }
   }, []);
   const filterOptsRef = useRef({
     hideBoosts: effectiveHideBoosts,
@@ -391,12 +465,329 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
     timelineVersion,
   ]);
 
+  const flatStatuses = useMemo(() => pages.flat(), [pages]);
+  const orderedStatusIds = useMemo(() => flatStatuses.map((s) => s.id), [flatStatuses]);
+  const orderedStatusIdsRef = useRef<string[]>(orderedStatusIds);
+  orderedStatusIdsRef.current = orderedStatusIds;
+
+  const resumeTarget = useMemo(
+    () =>
+      isHomeMarkerEnabled
+        ? resolveHomeResumeTarget(flatStatuses, resumeMarkerId)
+        : {
+            unreadCount: 0,
+            dividerAnchorId: null,
+            exactMatch: false,
+            isMarkerOlderThanLoaded: false,
+            oldestUnreadId: null,
+          },
+    [isHomeMarkerEnabled, flatStatuses, resumeMarkerId],
+  );
+
+  const showResumeBanner =
+    isHomeMarkerEnabled && !loading && !resumeBannerDismissed && resumeTarget.unreadCount > 0;
+  const showResumeBannerRef = useRef(showResumeBanner);
+  showResumeBannerRef.current = showResumeBanner;
+  const unreadDividerStatusId =
+    isHomeMarkerEnabled && !loading ? resumeTarget.dividerAnchorId : null;
+
+  const flushPendingHomeMarker = useCallback(() => {
+    if (homeMarkerTimerRef.current !== null) {
+      window.clearTimeout(homeMarkerTimerRef.current);
+      homeMarkerTimerRef.current = null;
+    }
+    const pendingId = pendingHomeMarkerRef.current;
+    if (!pendingId || !isHomeMarkerEnabled) return;
+    pendingHomeMarkerRef.current = null;
+    saveHomeMarker?.(pendingId);
+  }, [isHomeMarkerEnabled, saveHomeMarker]);
+
+  const scheduleHomeMarkerUpdate = useCallback(
+    (candidateId: string) => {
+      if (!isHomeMarkerEnabled || !candidateId) return;
+      const baseline = pendingHomeMarkerRef.current ?? latestKnownMarkerRef.current;
+      if (!isNewerStatusId(candidateId, baseline, orderedStatusIdsRef.current)) {
+        return;
+      }
+      latestKnownMarkerRef.current = candidateId;
+      pendingHomeMarkerRef.current = candidateId;
+      userAdvancedMarkerRef.current = true;
+      if (homeMarkerTimerRef.current !== null) {
+        window.clearTimeout(homeMarkerTimerRef.current);
+      }
+      homeMarkerTimerRef.current = window.setTimeout(() => {
+        homeMarkerTimerRef.current = null;
+        const toFlush = pendingHomeMarkerRef.current;
+        if (!toFlush) return;
+        pendingHomeMarkerRef.current = null;
+        saveHomeMarker?.(toFlush);
+      }, HOME_MARKER_DEBOUNCE_MS);
+    },
+    [isHomeMarkerEnabled, saveHomeMarker],
+  );
+
+  const evaluateVisibleHomeMarker = useCallback(() => {
+    if (!isHomeMarkerEnabled) return;
+    if (showResumeBannerRef.current && !hasUserScrolledRef.current) return;
+    const visible = visibleStatusIdsRef.current;
+    if (visible.size === 0) return;
+    for (const id of orderedStatusIdsRef.current) {
+      if (visible.has(id)) {
+        scheduleHomeMarkerUpdate(id);
+        return;
+      }
+    }
+  }, [isHomeMarkerEnabled, scheduleHomeMarkerUpdate]);
+
+  // Keep Home resume anchor in sync with session changes and async server marker hydration
+  useEffect(() => {
+    if (!isHomeMarkerEnabled) {
+      setResumeMarkerId(null);
+      setResumeBannerDismissed(false);
+      setPendingJumpTargetId(null);
+      latestKnownMarkerRef.current = null;
+      pendingHomeMarkerRef.current = null;
+      if (homeMarkerTimerRef.current !== null) {
+        window.clearTimeout(homeMarkerTimerRef.current);
+        homeMarkerTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (homeMarkerSessionRef.current !== sessionId) {
+      homeMarkerSessionRef.current = sessionId;
+      userAdvancedMarkerRef.current = false;
+      hasUserScrolledRef.current = false;
+      pendingHomeMarkerRef.current = null;
+      if (homeMarkerTimerRef.current !== null) {
+        window.clearTimeout(homeMarkerTimerRef.current);
+        homeMarkerTimerRef.current = null;
+      }
+      latestKnownMarkerRef.current = homeLastReadId ?? null;
+      setResumeMarkerId(homeLastReadId ?? null);
+      setResumeBannerDismissed(false);
+      setPendingJumpTargetId(null);
+      return;
+    }
+
+    if (
+      homeLastReadId &&
+      isNewerStatusId(homeLastReadId, latestKnownMarkerRef.current, orderedStatusIdsRef.current)
+    ) {
+      latestKnownMarkerRef.current = homeLastReadId;
+    }
+
+    if (!userAdvancedMarkerRef.current) {
+      setResumeMarkerId(homeLastReadId ?? null);
+    }
+  }, [isHomeMarkerEnabled, sessionId, homeLastReadId]);
+
+  // Observe visible status cards for debounced monotonic Home marker updates
+  useEffect(() => {
+    if (!isHomeMarkerEnabled || typeof IntersectionObserver === 'undefined') {
+      homeObserverRef.current?.disconnect();
+      homeObserverRef.current = null;
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const statusId = cardElementToIdRef.current.get(entry.target);
+          if (!statusId) continue;
+          if (entry.isIntersecting) {
+            if (!visibleStatusIdsRef.current.has(statusId)) {
+              visibleStatusIdsRef.current.add(statusId);
+              changed = true;
+            }
+          } else if (visibleStatusIdsRef.current.delete(statusId)) {
+            changed = true;
+          }
+        }
+        if (changed) {
+          evaluateVisibleHomeMarker();
+        }
+      },
+      { threshold: 0.1 },
+    );
+
+    homeObserverRef.current = observer;
+    for (const [statusId, el] of cardRefs.current.entries()) {
+      cardElementToIdRef.current.set(el, statusId);
+      observer.observe(el);
+    }
+
+    const onScroll = () => {
+      if (!hasUserScrolledRef.current) {
+        hasUserScrolledRef.current = true;
+        evaluateVisibleHomeMarker();
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+      if (homeObserverRef.current === observer) {
+        homeObserverRef.current = null;
+      }
+      visibleStatusIdsRef.current.clear();
+    };
+  }, [isHomeMarkerEnabled, evaluateVisibleHomeMarker]);
+
+  // Flush pending Home marker updates when tab becomes hidden or component unmounts
+  useEffect(() => {
+    if (!isHomeMarkerEnabled) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingHomeMarker();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushPendingHomeMarker();
+    };
+  }, [isHomeMarkerEnabled, flushPendingHomeMarker]);
+
+  // Execute pending smooth scroll after Jump to last read mounts target chunk / divider
+  useEffect(() => {
+    if (!pendingJumpTargetId) return;
+    const dividerEl =
+      pendingJumpTargetId === '__divider__' ? unreadDividerRef.current : null;
+    const targetEl =
+      dividerEl ??
+      (pendingJumpTargetId !== '__divider__' ? cardRefs.current.get(pendingJumpTargetId) : null);
+    if (targetEl) {
+      setPendingJumpTargetId(null);
+      targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [pendingJumpTargetId, pages, unreadDividerStatusId]);
+
+  const handleMarkAllRead = useCallback(() => {
+    if (!isHomeMarkerEnabled) return;
+    if (homeMarkerTimerRef.current !== null) {
+      window.clearTimeout(homeMarkerTimerRef.current);
+      homeMarkerTimerRef.current = null;
+    }
+    pendingHomeMarkerRef.current = null;
+    const newestId = orderedStatusIdsRef.current[0];
+    userAdvancedMarkerRef.current = true;
+    hasUserScrolledRef.current = true;
+    setResumeBannerDismissed(true);
+    setResumeMarkerId(null);
+    setPendingJumpTargetId(null);
+    if (newestId) {
+      latestKnownMarkerRef.current = newestId;
+      saveHomeMarker?.(newestId);
+    }
+    announce('Marked all Home posts as read');
+  }, [isHomeMarkerEnabled, saveHomeMarker, announce]);
+
+  const handleJumpToLastRead = useCallback(async () => {
+    if (!isHomeMarkerEnabled || !client || jumpingToLastRead || !resumeMarkerId) return;
+    hasUserScrolledRef.current = true;
+    userAdvancedMarkerRef.current = true;
+
+    const currentFlat = pagesRef.current.flat();
+    let target = resolveHomeResumeTarget(currentFlat, resumeMarkerId);
+
+    if (target.dividerAnchorId) {
+      setResumeBannerDismissed(true);
+      if (unreadDividerRef.current) {
+        unreadDividerRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } else {
+        setPendingJumpTargetId('__divider__');
+      }
+      return;
+    }
+
+    if (!target.isMarkerOlderThanLoaded || !nextMaxId) {
+      setResumeBannerDismissed(true);
+      if (target.oldestUnreadId) {
+        const el = cardRefs.current.get(target.oldestUnreadId);
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } else {
+          setPendingJumpTargetId(target.oldestUnreadId);
+        }
+      }
+      return;
+    }
+
+    setJumpingToLastRead(true);
+    let cursorMaxId: string | null = nextMaxId;
+    let accumulated = [...currentFlat];
+    let fetchedPages = 0;
+
+    try {
+      while (cursorMaxId && fetchedPages < MAX_HOME_JUMP_PAGES) {
+        fetchedPages += 1;
+        const page = await client.getTimelinePage('home', {
+          max_id: cursorMaxId,
+          limit: 30,
+          exclude_reblogs: serverExcludeReblogs ? true : undefined,
+          exclude_replies: serverExcludeReplies ? true : undefined,
+          only_media: effectiveOnlyMedia ? true : undefined,
+        });
+        cursorMaxId = page.nextMaxId;
+        setNextMaxId(page.nextMaxId);
+        const fresh = page.items.filter((s) => !loadedIndexRef.current.statusIds.has(s.id));
+        if (fresh.length > 0) {
+          addStatusesToLoadedIndex(loadedIndexRef.current, fresh);
+          syncLoadedIndexSnapshot();
+          setPages((prev) => [...prev, fresh]);
+          accumulated = [...accumulated, ...fresh];
+        }
+        target = resolveHomeResumeTarget(accumulated, resumeMarkerId);
+        if (target.dividerAnchorId || !target.isMarkerOlderThanLoaded || page.items.length === 0) {
+          break;
+        }
+      }
+    } catch {
+      // Stop intermediate page fetches on error and fall back to oldest loaded post
+    } finally {
+      setJumpingToLastRead(false);
+    }
+
+    setResumeBannerDismissed(true);
+    if (target.dividerAnchorId && target.exactMatch) {
+      setPendingJumpTargetId('__divider__');
+    } else if (target.oldestUnreadId) {
+      // Saved status was deleted or falls beyond the 5-page cap: scroll to oldest loaded post above it
+      setPendingJumpTargetId(target.oldestUnreadId);
+      if (!target.exactMatch) {
+        announce('Last read post is no longer available; scrolled to the oldest loaded unread post');
+      }
+    }
+  }, [
+    isHomeMarkerEnabled,
+    client,
+    jumpingToLastRead,
+    resumeMarkerId,
+    nextMaxId,
+    serverExcludeReblogs,
+    serverExcludeReplies,
+    effectiveOnlyMedia,
+    syncLoadedIndexSnapshot,
+    announce,
+  ]);
+
   const handleRefresh = useCallback(() => {
+    if (isHomeMarkerEnabled) {
+      flushPendingHomeMarker();
+      userAdvancedMarkerRef.current = false;
+      hasUserScrolledRef.current = false;
+      setResumeBannerDismissed(false);
+      setResumeMarkerId(latestKnownMarkerRef.current);
+      setPendingJumpTargetId(null);
+    }
     hydratedCacheRef.current = null;
     timelineCache?.delete(cacheKey);
     window.scrollTo({ top: 0, behavior: 'auto' });
     void load();
-  }, [timelineCache, cacheKey, load]);
+  }, [isHomeMarkerEnabled, flushPendingHomeMarker, timelineCache, cacheKey, load]);
 
   // Load follow state when viewing a #hashtag timeline
   useEffect(() => {
@@ -957,6 +1348,45 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
         </div>
       )}
 
+      {showResumeBanner && (
+        <div
+          className="home-resume-banner"
+          role="region"
+          aria-label="Unread posts since your last visit"
+        >
+          <div className="home-resume-banner-info">
+            <Bookmark size={16} aria-hidden="true" className="home-resume-banner-icon" />
+            <span className="home-resume-banner-text">
+              {resumeTarget.unreadCount}
+              {resumeTarget.isMarkerOlderThanLoaded && nextMaxId ? '+' : ''} unread{' '}
+              {resumeTarget.unreadCount === 1 && !resumeTarget.isMarkerOlderThanLoaded
+                ? 'post'
+                : 'posts'}{' '}
+              since your last visit
+            </span>
+          </div>
+          <div className="home-resume-banner-actions">
+            <button
+              type="button"
+              className="home-resume-jump-btn"
+              disabled={jumpingToLastRead}
+              onClick={() => void handleJumpToLastRead()}
+            >
+              <span>{jumpingToLastRead ? 'Finding last read…' : 'Jump to last read'}</span>
+              <ArrowDown size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="home-resume-mark-btn"
+              disabled={jumpingToLastRead}
+              onClick={handleMarkAllRead}
+            >
+              Mark all read
+            </button>
+          </div>
+        </div>
+      )}
+
       {visibleQueued.length > 0 && (
         <div className="new-posts-bar">
           <button type="button" className="btn btn-primary btn-sm" onClick={flushQueued}>
@@ -1024,18 +1454,31 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ kind, title, subtitl
               kbdSelectedId && chunk.statusIds.has(kbdSelectedId) ? kbdSelectedId : null;
             const chunkInspectedId =
               inspectedId && chunk.actualStatusIds.has(inspectedId) ? inspectedId : null;
+            const chunkDividerId =
+              unreadDividerStatusId && chunk.statusIds.has(unreadDividerStatusId)
+                ? unreadDividerStatusId
+                : null;
+            const chunkPendingJump = Boolean(
+              pendingJumpTargetId &&
+                pendingJumpTargetId !== '__divider__' &&
+                chunk.statusIds.has(pendingJumpTargetId),
+            );
             return (
               <WindowedChunk
                 key={chunk.key}
                 chunkId={chunk.key}
                 itemCount={chunk.entries.length}
                 estimatedItemHeight={220}
-                forceMounted={Boolean(chunkSelectedId || chunkInspectedId)}
+                forceMounted={Boolean(
+                  chunkSelectedId || chunkInspectedId || chunkDividerId || chunkPendingJump,
+                )}
               >
                 <TimelinePageSection
                   entries={chunk.entries}
                   selectedStatusId={chunkSelectedId}
                   inspectedStatusId={chunkInspectedId}
+                  unreadDividerStatusId={chunkDividerId}
+                  unreadDividerRef={chunkDividerId ? unreadDividerRef : undefined}
                   registerCardRef={registerCardRef}
                   onSelect={handleSelect}
                   onStatusChange={handleUpdate}

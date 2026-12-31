@@ -58,6 +58,75 @@ function loadSavedDefaultTags(sessionId: string | null): string[] | null {
   }
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildFollowedTagDisplayMap(
+  followedTags: ReadonlyArray<Pick<Tag, 'name'>>,
+): Map<string, string> {
+  const displayMap = new Map<string, string>();
+  for (const ft of followedTags) {
+    const lower = ft.name.toLowerCase();
+    if (!displayMap.has(lower)) {
+      displayMap.set(lower, ft.name);
+    }
+  }
+  return displayMap;
+}
+
+export function buildEnabledTagsMatcher(enabledTags: ReadonlyArray<string>): RegExp | null {
+  const uniqueLower = Array.from(
+    new Set(enabledTags.map((tag) => tag.toLowerCase()).filter(Boolean)),
+  );
+  if (uniqueLower.length === 0) return null;
+  const alternation = uniqueLower
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
+  return new RegExp(`#(${alternation})\\b`, 'gi');
+}
+
+export function computeTopicTagsById(
+  statuses: ReadonlyArray<Status>,
+  enabledTagSet: ReadonlySet<string>,
+  combinedTagRe: RegExp | null,
+  followedTagDisplayMap: ReadonlyMap<string, string>,
+): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  if (enabledTagSet.size === 0) return map;
+
+  for (const st of statuses) {
+    const actual = st.reblog ?? st;
+    const matched: string[] = [];
+    const seen = new Set<string>();
+    for (const t of actual.tags) {
+      const lower = t.name.toLowerCase();
+      if (enabledTagSet.has(lower) && !seen.has(lower)) {
+        seen.add(lower);
+        matched.push(t.name);
+      }
+    }
+    if (matched.length === 0 && combinedTagRe && actual.content.includes('#')) {
+      // Fallback: scan content for enabled #hashtags if server omitted tags array
+      const text = actual.content.replace(/<[^>]+>/g, ' ');
+      combinedTagRe.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = combinedTagRe.exec(text)) !== null) {
+        const lower = match[1].toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          matched.push(followedTagDisplayMap.get(lower) ?? lower);
+        }
+      }
+    }
+    if (matched.length > 0) {
+      map.set(actual.id, matched);
+    }
+  }
+  return map;
+}
+
 export const TopicsView: React.FC = () => {
   const { client, activeSession, prefs, timelineVersion } = useAppCore();
   const { updatePrefs, subscribeStatusMutation, announce, navigate } = useAppActions();
@@ -259,38 +328,16 @@ export const TopicsView: React.FC = () => {
   }, [filtersOpen]);
 
   const enabledTagSet = useMemo(() => new Set(enabledTags), [enabledTags]);
+  const followedTagDisplayMap = useMemo(
+    () => buildFollowedTagDisplayMap(followedTags),
+    [followedTags],
+  );
+  const combinedTagRe = useMemo(() => buildEnabledTagsMatcher(enabledTags), [enabledTags]);
 
-  const topicTagsById = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const st of statuses) {
-      const actual = st.reblog ?? st;
-      const matched: string[] = [];
-      const seen = new Set<string>();
-      for (const t of actual.tags) {
-        const lower = t.name.toLowerCase();
-        if (enabledTagSet.has(lower) && !seen.has(lower)) {
-          seen.add(lower);
-          matched.push(t.name);
-        }
-      }
-      if (matched.length === 0) {
-        // Fallback: scan content for enabled #hashtags if server omitted tags array
-        const text = actual.content.replace(/<[^>]+>/g, ' ');
-        for (const tag of enabledTags) {
-          const re = new RegExp(`#${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-          if (re.test(text) && !seen.has(tag)) {
-            seen.add(tag);
-            const display = followedTags.find((ft) => ft.name.toLowerCase() === tag)?.name ?? tag;
-            matched.push(display);
-          }
-        }
-      }
-      if (matched.length > 0) {
-        map.set(actual.id, matched);
-      }
-    }
-    return map;
-  }, [statuses, enabledTagSet, enabledTags, followedTags]);
+  const topicTagsById = useMemo(
+    () => computeTopicTagsById(statuses, enabledTagSet, combinedTagRe, followedTagDisplayMap),
+    [statuses, enabledTagSet, combinedTagRe, followedTagDisplayMap],
+  );
 
   const entries = useMemo(
     () =>
