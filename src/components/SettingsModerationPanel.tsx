@@ -6,6 +6,7 @@ import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate } from '../utils/html';
 import { AccountName } from './RichText';
+import { Avatar } from './Avatar';
 import { ViewErrorState } from './ViewErrorState';
 
 export const SettingsModerationPanel: React.FC = () => {
@@ -252,7 +253,7 @@ export const SettingsModerationPanel: React.FC = () => {
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: 0, textAlign: 'left', flex: 1, minWidth: 0 }}
                   onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                 >
-                  <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 28, height: 28 }} />
+                  <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 28, height: 28 }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
                       <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
@@ -325,7 +326,7 @@ export const SettingsModerationPanel: React.FC = () => {
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: 0, textAlign: 'left', flex: 1, minWidth: 0 }}
                   onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                 >
-                  <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 28, height: 28 }} />
+                  <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 28, height: 28 }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
                       <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
@@ -375,7 +376,7 @@ export const SettingsModerationPanel: React.FC = () => {
           <span>Blocked Domains ({domains.length})</span>
           <Globe size={14} aria-hidden="true" />
         </h2>
-        <form onSubmit={handleBlockDomain} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <form onSubmit={handleBlockDomain} className="inline-action-row" style={{ marginBottom: 10 }}>
           <input
             type="text"
             className="input"
@@ -407,8 +408,8 @@ export const SettingsModerationPanel: React.FC = () => {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {domains.map((dom) => (
-              <div key={dom} className="profile-field-row">
-                <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>{dom}</span>
+              <div key={dom} className="moderation-domain-row">
+                <span className="moderation-domain-name">{dom}</span>
                 <button
                   type="button"
                   className={`btn btn-sm ${pending.isPending(`unblock-domain:${dom}`) ? 'is-pending' : ''}`.trim()}

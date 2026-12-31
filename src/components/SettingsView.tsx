@@ -523,7 +523,7 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+              <div className="form-grid-2col" style={{ marginTop: 12 }}>
                 <div>
                   <label htmlFor="pref-time-format" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                     Timestamp format
@@ -607,7 +607,7 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+              <div className="form-grid-2col" style={{ marginTop: 12 }}>
                 <div>
                   <label htmlFor="pref-boost-vis" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                     Default boost visibility
@@ -860,7 +860,7 @@ export const SettingsView: React.FC = () => {
                 <span>Notifications &amp; Muting Defaults</span>
                 <Bell size={14} aria-hidden="true" />
               </h2>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+              <div className="form-grid-2col" style={{ marginBottom: 10 }}>
                 <div>
                   <label htmlFor="pref-notif-tab" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
                     Default Notifications tab
@@ -990,7 +990,7 @@ export const SettingsView: React.FC = () => {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="form-grid-2col">
                 <div>
                   <label htmlFor="set-default-privacy" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
                     Default post privacy

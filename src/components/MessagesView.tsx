@@ -6,6 +6,7 @@ import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { Avatar } from './Avatar';
 import { OfflineBanner } from './OfflineBanner';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
@@ -234,7 +235,7 @@ export const MessagesView: React.FC = () => {
                             openInspector({ kind: 'profile', accountId: acc.id });
                           }}
                         >
-                          <img
+                          <Avatar
                             src={acc.avatar_static || acc.avatar}
                             alt=""
                             className="avatar"
