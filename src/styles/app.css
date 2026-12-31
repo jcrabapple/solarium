@@ -2690,6 +2690,25 @@ button {
   padding: 2px 4px;
 }
 
+.compact-composer-alert {
+  padding: 8px 10px;
+  font-size: 0.78rem;
+}
+
+.compact-composer-alert-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.compact-composer-alert-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
 .compact-composer-toolbar {
   display: flex;
   align-items: center;
