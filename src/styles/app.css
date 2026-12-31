@@ -1366,6 +1366,11 @@ button {
   z-index: 1;
 }
 
+.stretched-card-interactive {
+  min-width: 24px;
+  min-height: 24px;
+}
+
 /* ===========================
    Status Card & Post Elements
    =========================== */
@@ -1414,6 +1419,10 @@ button {
 }
 
 .status-author-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 24px;
+  min-height: 24px;
   font-weight: 700;
   font-size: 0.95rem;
   color: var(--text-primary);
@@ -2217,7 +2226,9 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--badge-bg);
   color: var(--text-secondary);
@@ -4660,7 +4671,9 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 9px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 3px 9px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
@@ -4904,7 +4917,9 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 7px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 3px 7px;
   border-radius: var(--radius-xs);
   font-size: 0.78rem;
   font-weight: 600;
