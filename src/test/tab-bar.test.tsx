@@ -508,4 +508,96 @@ describe('TabBar overflow cues, scroll buttons, and keyboard navigation', () => 
     );
     expect(spy.counts.scrollWidth).toBe(1);
   });
+
+  it('transfers focus between scroll buttons when activating them with Enter and Space at scroll edges', async () => {
+    const user = userEvent.setup();
+    render(<StatefulTabBar />);
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+
+    tablist.scrollBy = vi.fn(({ left }: ScrollToOptions) => {
+      tablist.scrollLeft = Math.max(0, Math.min(203, tablist.scrollLeft + (left ?? 0)));
+      fireEvent.scroll(tablist);
+    }) as unknown as typeof tablist.scrollBy;
+
+    setScrollMetrics(tablist, { clientWidth: 500, scrollWidth: 703, scrollLeft: 0 });
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+
+    scrollIntoViewSpy.mockClear();
+
+    const rightBtn = screen.getByRole('button', { name: 'Scroll tabs right' });
+    rightBtn.focus();
+    expect(rightBtn).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    flushAnimationFrames();
+
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).not.toBeInTheDocument();
+    const leftBtn = screen.getByRole('button', { name: 'Scroll tabs left' });
+    expect(leftBtn).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    await user.keyboard(' ');
+    flushAnimationFrames();
+
+    expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).not.toBeInTheDocument();
+    const restoredRightBtn = screen.getByRole('button', { name: 'Scroll tabs right' });
+    expect(restoredRightBtn).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+  });
+
+  it('transfers focus to the active tab when a resize removes overflow while a scroll button holds focus', () => {
+    render(<StatefulTabBar initialActive="filters" />);
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+
+    setScrollMetrics(tablist, { clientWidth: 500, scrollWidth: 703, scrollLeft: 0 });
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+
+    const rightBtn = screen.getByRole('button', { name: 'Scroll tabs right' });
+    rightBtn.focus();
+    expect(rightBtn).toHaveFocus();
+
+    // Widen container so all tabs fit without overflow on either side
+    setScrollMetrics(tablist, { clientWidth: 800, scrollWidth: 703, scrollLeft: 0 });
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Filters' })).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('does not steal focus on resize when a scroll button unmounts without holding focus', () => {
+    render(
+      <div>
+        <button type="button">Outside control</button>
+        <StatefulTabBar />
+      </div>,
+    );
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+
+    setScrollMetrics(tablist, { clientWidth: 500, scrollWidth: 703, scrollLeft: 0 });
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+
+    const outsideBtn = screen.getByRole('button', { name: 'Outside control' });
+    outsideBtn.focus();
+    expect(outsideBtn).toHaveFocus();
+
+    setScrollMetrics(tablist, { clientWidth: 800, scrollWidth: 703, scrollLeft: 0 });
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).not.toBeInTheDocument();
+    expect(outsideBtn).toHaveFocus();
+  });
 });

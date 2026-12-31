@@ -1,16 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flag, X } from 'lucide-react';
+import { Flag } from 'lucide-react';
 import type { InstanceRule, ReportCategory } from '../api/types';
 import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
-import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { ModalShell } from './ModalShell';
 import { AccountName } from './RichText';
 
 export const ReportModal: React.FC = () => {
   const { client } = useAppCore();
   const { closeReportModal, announce } = useAppActions();
-  const { reportTarget, confirmDialog } = useAppOverlays();
-  const cardRef = useRef<HTMLDivElement>(null);
+  const { reportTarget } = useAppOverlays();
   const selectRef = useRef<HTMLSelectElement>(null);
 
   const [category, setCategory] = useState<ReportCategory>('spam');
@@ -19,9 +18,6 @@ export const ReportModal: React.FC = () => {
   const [comment, setComment] = useState('');
   const [forward, setForward] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const open = Boolean(reportTarget);
-  useDialogFocusTrap(open, cardRef, selectRef);
 
   useEffect(() => {
     if (!reportTarget) return;
@@ -36,20 +32,6 @@ export const ReportModal: React.FC = () => {
         .catch(() => setRules([]));
     }
   }, [reportTarget, client]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (confirmDialog) return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeReportModal();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, confirmDialog, closeReportModal]);
 
   if (!reportTarget || !client?.isAuthenticated) return null;
 
@@ -91,126 +73,108 @@ export const ReportModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="report-modal-title"
-      onClick={closeReportModal}
-    >
-      <div
-        ref={cardRef}
-        className="modal-card"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <h2 id="report-modal-title" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Flag size={18} color="var(--danger-color)" aria-hidden="true" />
-            <span>
-              Report <AccountName name={account.display_name || `@${account.username}`} emojis={account.emojis} />
-            </span>
-          </h2>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Close report dialog" onClick={closeReportModal}>
-            <X size={18} aria-hidden="true" />
+    <ModalShell
+      onClose={closeReportModal}
+      titleId="report-modal-title"
+      icon={<Flag size={18} color="var(--danger-color)" aria-hidden="true" />}
+      title={
+        <span>
+          Report <AccountName name={account.display_name || `@${account.username}`} emojis={account.emojis} />
+        </span>
+      }
+      subtitle={`@${account.acct}`}
+      closeLabel="Close report dialog"
+      initialFocusRef={selectRef}
+      onSubmit={handleSubmit}
+      footer={
+        <div className="modal-footer-actions">
+          <button type="button" className="btn btn-sm" onClick={closeReportModal}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+            {submitting ? 'Submitting…' : 'Submit report'}
           </button>
         </div>
-
-        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-          @{account.acct}
+      }
+    >
+      {status && (
+        <div
+          style={{
+            padding: 10,
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-surface-elevated)',
+            border: '1px solid var(--border-subtle)',
+            fontSize: '0.84rem',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {htmlToPlainText(status.content).slice(0, 200) || '(Media or poll post)'}
         </div>
+      )}
 
-        {status && (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-              fontSize: '0.84rem',
-              color: 'var(--text-secondary)',
-              marginBottom: 14,
-            }}
-          >
-            {htmlToPlainText(status.content).slice(0, 200) || '(Media or poll post)'}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div>
-            <label htmlFor="report-category" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
-              Reason for report
-            </label>
-            <select
-              ref={selectRef}
-              id="report-category"
-              className="select"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ReportCategory)}
-            >
-              <option value="spam">Spam or unsolicited promotion</option>
-              <option value="violation">Breaks server rules</option>
-              <option value="legal">Illegal content</option>
-              <option value="other">Other issue</option>
-            </select>
-          </div>
-
-          {category === 'violation' && rules.length > 0 && (
-            <fieldset style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: 10, margin: 0 }}>
-              <legend style={{ fontSize: '0.8rem', fontWeight: 600, padding: '0 4px' }}>
-                Which server rules were broken?
-              </legend>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
-                {rules.map((rule) => (
-                  <label key={rule.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.82rem', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedRuleIds.has(rule.id)}
-                      onChange={() => toggleRule(rule.id)}
-                      style={{ marginTop: 3 }}
-                    />
-                    <span>{rule.text}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-
-          <div>
-            <label htmlFor="report-comment" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
-              Additional context for moderators (optional)
-            </label>
-            <textarea
-              id="report-comment"
-              className="textarea"
-              style={{ minHeight: 84 }}
-              placeholder="Explain what happened or include links…"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-            />
-          </div>
-
-          {isRemote && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
-              <input
-                type="checkbox"
-                checked={forward}
-                onChange={(e) => setForward(e.target.checked)}
-              />
-              <span>Forward an anonymized copy of this report to {account.acct.split('@')[1]}</span>
-            </label>
-          )}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <button type="button" className="btn btn-sm" onClick={closeReportModal}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
-              {submitting ? 'Submitting…' : 'Submit report'}
-            </button>
-          </div>
-        </form>
+      <div>
+        <label htmlFor="report-category" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+          Reason for report
+        </label>
+        <select
+          ref={selectRef}
+          id="report-category"
+          className="select"
+          value={category}
+          onChange={(e) => setCategory(e.target.value as ReportCategory)}
+        >
+          <option value="spam">Spam or unsolicited promotion</option>
+          <option value="violation">Breaks server rules</option>
+          <option value="legal">Illegal content</option>
+          <option value="other">Other issue</option>
+        </select>
       </div>
-    </div>
+
+      {category === 'violation' && rules.length > 0 && (
+        <fieldset style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: 10, margin: 0 }}>
+          <legend style={{ fontSize: '0.8rem', fontWeight: 600, padding: '0 4px' }}>
+            Which server rules were broken?
+          </legend>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {rules.map((rule) => (
+              <label key={rule.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={selectedRuleIds.has(rule.id)}
+                  onChange={() => toggleRule(rule.id)}
+                  style={{ marginTop: 3 }}
+                />
+                <span>{rule.text}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      <div>
+        <label htmlFor="report-comment" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 }}>
+          Additional context for moderators (optional)
+        </label>
+        <textarea
+          id="report-comment"
+          className="textarea"
+          style={{ minHeight: 84 }}
+          placeholder="Explain what happened or include links…"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+        />
+      </div>
+
+      {isRemote && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
+          <input
+            type="checkbox"
+            checked={forward}
+            onChange={(e) => setForward(e.target.checked)}
+          />
+          <span>Forward an anonymized copy of this report to {account.acct.split('@')[1]}</span>
+        </label>
+      )}
+    </ModalShell>
   );
 };
