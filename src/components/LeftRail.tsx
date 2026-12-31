@@ -36,7 +36,6 @@ import {
   useAppSession,
   useAppUnread,
 } from '../state/AppContext';
-import { countDrafts } from '../utils/drafts';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -663,6 +662,7 @@ export const LeftRail: React.FC = React.memo(() => {
                     aria-label={isDemoSession ? 'Exit demo workspace' : `Sign out of ${fullHandle}`}
                     title={isDemoSession ? 'Exit demo workspace' : `Sign out of ${fullHandle}`}
                     onClick={async () => {
+                      const { countDrafts } = await import('../utils/drafts');
                       const savedDraftCount = await countDrafts(s.id);
                       if (isDemoSession) {
                         const description =

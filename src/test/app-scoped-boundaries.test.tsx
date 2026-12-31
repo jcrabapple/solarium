@@ -74,7 +74,7 @@ describe('App scoped error boundaries integration', () => {
     });
 
     // Type draft text in Quick Compose in RightRail
-    const quickCompose = screen.getByPlaceholderText(/Share something thoughtful/i) as HTMLTextAreaElement;
+    const quickCompose = (await screen.findByPlaceholderText(/Share something thoughtful/i)) as HTMLTextAreaElement;
     await user.type(quickCompose, 'Drafting notes on our Fediverse design tokens...');
     expect(quickCompose.value).toBe('Drafting notes on our Fediverse design tokens...');
 

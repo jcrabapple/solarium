@@ -26,18 +26,9 @@ import { createTimelineCache, type TimelineCache } from '../utils/timelineCache'
 import { homeReadStorageKey, mergeHomeMarkerIds } from '../utils/homeMarker';
 import { clearRecentSearches } from '../utils/recentSearches';
 import { saveExploreSource } from '../utils/exploreSource';
-import {
-  countDrafts,
-  deleteDraftsForSession,
-  subscribeDraftChanges,
-  type DraftMediaItem,
-  type DraftRecord,
-} from '../utils/drafts';
+import type { DraftMediaItem, DraftRecord } from '../utils/drafts';
 import { deleteCatchupSnapshotsForSession } from '../utils/catchupStorage';
-import {
-  buildHashtagDirectory,
-  type HashtagCandidate,
-} from '../utils/hashtagAutocomplete';
+import type { HashtagCandidate } from '../utils/hashtagAutocomplete';
 import type {
   Account,
   AuthSession,
@@ -1194,29 +1185,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDraftCount(0);
       return;
     }
+    const { countDrafts } = await import('../utils/drafts');
     const next = await countDrafts(sessionKey);
     setDraftCount(next);
   }, [sessionKey, sessionMode]);
 
   useEffect(() => {
     let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
     if (!sessionKey || sessionMode === 'public') {
       setDraftCount(0);
       return;
     }
-    void countDrafts(sessionKey).then((n) => {
-      if (!cancelled) setDraftCount(n);
-    });
-    const unsubscribe = subscribeDraftChanges((ev) => {
-      if (ev.sessionId === sessionKey) {
+    void import('../utils/drafts')
+      .then(({ countDrafts, subscribeDraftChanges }) => {
+        if (cancelled) return;
         void countDrafts(sessionKey).then((n) => {
           if (!cancelled) setDraftCount(n);
         });
-      }
-    });
+        const unsub = subscribeDraftChanges((ev) => {
+          if (ev.sessionId === sessionKey) {
+            void countDrafts(sessionKey).then((n) => {
+              if (!cancelled) setDraftCount(n);
+            });
+          }
+        });
+        if (cancelled) {
+          unsub();
+        } else {
+          unsubscribe = unsub;
+        }
+      })
+      .catch(() => {
+        // Ignore transient dynamic import failures
+      });
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [sessionKey, sessionMode]);
 
@@ -1576,20 +1581,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const sessionGen = sessionGenRef.current;
     const req = (async () => {
       try {
-        const [followedResult, trendingResult] = await Promise.allSettled([
+        const [followedResult, trendingResult, hashtagModule] = await Promise.allSettled([
           client.isAuthenticated
             ? client.getFollowedTags()
             : Promise.resolve([] as Tag[]),
           client.getTrendingTags(),
+          import('../utils/hashtagAutocomplete'),
         ]);
         if (sessionGenRef.current !== sessionGen) {
+          return [] as HashtagCandidate[];
+        }
+        if (hashtagModule.status !== 'fulfilled') {
           return [] as HashtagCandidate[];
         }
         const followed =
           followedResult.status === 'fulfilled' ? followedResult.value : ([] as Tag[]);
         const trending =
           trendingResult.status === 'fulfilled' ? trendingResult.value : ([] as Tag[]);
-        const merged = buildHashtagDirectory(followed, trending);
+        const merged = hashtagModule.value.buildHashtagDirectory(followed, trending);
         // Only cache a real result: an empty/failed directory must stay retryable.
         if (merged.length > 0) {
           tagDirectoryCacheRef.current.set(key, merged);
@@ -1917,7 +1926,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tagDirectoryCacheRef.current.delete(sessionId);
       tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
-      void deleteDraftsForSession(sessionId);
+      void import('../utils/drafts')
+        .then(({ deleteDraftsForSession }) => deleteDraftsForSession(sessionId))
+        .catch(() => {
+          // Ignore transient dynamic import failures
+        });
       void deleteCatchupSnapshotsForSession(sessionId);
       mentionDirectoryCacheRef.current.delete(sessionId);
       mentionDirectoryInFlightRef.current.delete(sessionId);
