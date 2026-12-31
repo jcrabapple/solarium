@@ -3,6 +3,7 @@ import { Lock, Quote as QuoteIcon, ShieldAlert } from 'lucide-react';
 import type { Quote } from '../api/types';
 import { formatRelativeTime } from '../utils/html';
 import { AccountName, RichText } from './RichText';
+import { Avatar } from './Avatar';
 import { useAppActions } from '../state/AppContext';
 
 const STATE_MESSAGES: Record<string, string> = {
@@ -61,7 +62,7 @@ export const QuoteCard: React.FC<QuoteCardProps> = ({ quote }) => {
           openQuoted();
         }}
       >
-        <img
+        <Avatar
           src={target.account.avatar_static || target.account.avatar}
           alt=""
           className="avatar avatar-sm"
