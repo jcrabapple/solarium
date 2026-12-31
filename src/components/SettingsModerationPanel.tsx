@@ -375,7 +375,7 @@ export const SettingsModerationPanel: React.FC = () => {
           <span>Blocked Domains ({domains.length})</span>
           <Globe size={14} aria-hidden="true" />
         </h2>
-        <form onSubmit={handleBlockDomain} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <form onSubmit={handleBlockDomain} className="inline-action-row" style={{ marginBottom: 10 }}>
           <input
             type="text"
             className="input"
@@ -407,8 +407,8 @@ export const SettingsModerationPanel: React.FC = () => {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {domains.map((dom) => (
-              <div key={dom} className="profile-field-row">
-                <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>{dom}</span>
+              <div key={dom} className="moderation-domain-row">
+                <span className="moderation-domain-name">{dom}</span>
                 <button
                   type="button"
                   className={`btn btn-sm ${pending.isPending(`unblock-domain:${dom}`) ? 'is-pending' : ''}`.trim()}
