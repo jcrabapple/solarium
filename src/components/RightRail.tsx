@@ -402,7 +402,7 @@ export const RightRail: React.FC = () => {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {mobileSearchOpen && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
+              <div className="mobile-search-drawer-header">
                 <strong style={{ fontSize: '0.96rem' }}>Search &amp; Discover</strong>
                 <button
                   type="button"
