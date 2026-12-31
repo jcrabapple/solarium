@@ -289,6 +289,13 @@ export const RightRail: React.FC = () => {
   const isDrawerOpen = Boolean(inspector) || mobileSearchOpen;
   const isCompactViewport = useCompactViewport();
   const isDrawerDialogActive = isDrawerOpen && isCompactViewport;
+  const isMobileSearchDrawer = mobileSearchOpen && !inspector && isCompactViewport;
+
+  useEffect(() => {
+    if (isMobileSearchDrawer) {
+      setTrendingOpen(true);
+    }
+  }, [isMobileSearchDrawer]);
 
   // Track mobile/tablet visualViewport so the right-rail drawer stays cleanly above the on-screen keyboard
   useEffect(() => {
@@ -435,7 +442,11 @@ export const RightRail: React.FC = () => {
                 id="solarium-search"
                 type="search"
                 className="input"
-                placeholder="Search people, #tags, posts (/)"
+                placeholder={
+                  isMobileSearchDrawer
+                    ? 'Search people, #tags, posts'
+                    : 'Search people, #tags, posts (/)'
+                }
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -592,7 +603,7 @@ export const RightRail: React.FC = () => {
           </div>
 
           {/* Right-Rail Quick Composer */}
-          {client?.isAuthenticated && (
+          {client?.isAuthenticated && !isMobileSearchDrawer && (
             <section className="rail-section" style={{ marginTop: 0 }} aria-label="Quick post composer">
               <div className="rail-section-title">
                 <span>Quick Compose</span>
@@ -891,14 +902,16 @@ export const RightRail: React.FC = () => {
                 )}
               </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShortcutsOpen(true)}
-            >
-              <Keyboard size={14} aria-hidden="true" />
-              Shortcuts (?)
-            </button>
+            {!isMobileSearchDrawer && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShortcutsOpen(true)}
+              >
+                <Keyboard size={14} aria-hidden="true" />
+                Shortcuts (?)
+              </button>
+            )}
           </div>
           </div>
         )}
