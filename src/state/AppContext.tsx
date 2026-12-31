@@ -23,6 +23,7 @@ import {
 import { detectCapabilities } from '../api/capabilities';
 import { areRoutesEqual, pathToRoute, routeToKey, routeToPath } from '../utils/routing';
 import { createTimelineCache, type TimelineCache } from '../utils/timelineCache';
+import { homeReadStorageKey, mergeHomeMarkerIds } from '../utils/homeMarker';
 import { clearRecentSearches } from '../utils/recentSearches';
 import { saveExploreSource } from '../utils/exploreSource';
 import {
@@ -317,6 +318,7 @@ export interface AppSessionContextValue {
   capabilitiesReady: boolean;
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
+  homeLastReadId: string | null;
   authError: string | null;
 }
 
@@ -349,6 +351,7 @@ export interface AppCoreContextValue {
   capabilitiesReady: boolean;
   currentAccount: CredentialAccount | null;
   serverPreferences: UserAccountPreferences | null;
+  homeLastReadId: string | null;
   lists: List[];
   collections: Collection[];
   customEmojis: CustomEmoji[];
@@ -366,6 +369,7 @@ export interface AppActionsContextValue {
   syncCurrentAccount: (acc: CredentialAccount) => void;
   setUnreadMessagesCount: React.Dispatch<React.SetStateAction<number>>;
   markNotificationsRead: (latestId?: string) => void;
+  saveHomeMarker: (lastReadId: string) => void;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
   setServerPrefOverrideEnabled: (enabled: boolean) => void;
   exportPrefsJson: () => string;
@@ -576,6 +580,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [tagDirectory, setTagDirectory] = useState<HashtagCandidate[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [homeMarkerState, setHomeMarkerState] = useState<{
+    sessionId: string | null;
+    lastReadId: string | null;
+  }>(() => ({ sessionId: null, lastReadId: null }));
   const [timelineVersion, setTimelineVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
@@ -1090,6 +1098,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTagDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
+      setHomeMarkerState({ sessionId: null, lastReadId: null });
       recentNotifActorsRef.current = null;
       return;
     }
@@ -1121,6 +1130,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMentionDirectory([]);
       setUnreadNotifCount(0);
       setUnreadMessagesCount(0);
+      setHomeMarkerState({ sessionId: sessionKey, lastReadId: null });
       recentNotifActorsRef.current = null;
       const info = await instancePromise;
       if (!isStale() && info) {
@@ -1159,6 +1169,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const groupedNotifsPromise = client.getGroupedNotifications({ limit: 20 }).catch(() => null);
     const serverMarkerPromise = client.getNotificationMarker().catch(() => null);
+    const homeMarkerPromise =
+      typeof client.getHomeMarker === 'function'
+        ? client
+            .getHomeMarker()
+            .catch(() => null)
+            .then((serverHomeMarker) => {
+              if (isStale()) return;
+              let localHomeMarker: string | null = null;
+              try {
+                localHomeMarker = localStorage.getItem(homeReadStorageKey(sessionKey));
+              } catch {
+                localHomeMarker = null;
+              }
+              const merged = mergeHomeMarkerIds(serverHomeMarker, localHomeMarker);
+              if (merged && merged !== localHomeMarker) {
+                try {
+                  localStorage.setItem(homeReadStorageKey(sessionKey), merged);
+                } catch {
+                  // ignore storage errors
+                }
+              }
+              setHomeMarkerState((prev) => {
+                const prevId = prev.sessionId === sessionKey ? prev.lastReadId : null;
+                return {
+                  sessionId: sessionKey,
+                  lastReadId: mergeHomeMarkerIds(merged, prevId),
+                };
+              });
+            })
+        : Promise.resolve();
 
     const unreadNotifsPromise = Promise.all([groupedNotifsPromise, serverMarkerPromise]).then(
       ([groupedNotifs, serverMarker]) => {
@@ -1215,6 +1255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prefsPromise,
       listsPromise,
       unreadNotifsPromise,
+      homeMarkerPromise,
       collectionsPromise,
     ]);
   }, [client, sessionKey, announce]);
@@ -1729,6 +1770,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       clearRecentSearches(sessionId);
+      try {
+        localStorage.removeItem(homeReadStorageKey(sessionId));
+      } catch {
+        // ignore storage errors
+      }
       tagDirectoryCacheRef.current.delete(sessionId);
       tagDirectoryInFlightRef.current.delete(sessionId);
       saveExploreSource(sessionId, null);
@@ -1865,6 +1911,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (sessionKey && latestId) {
         localStorage.setItem(notifReadStorageKey(sessionKey), latestId);
         void client?.setNotificationMarker(latestId);
+      }
+    },
+    [client, sessionKey],
+  );
+
+  const saveHomeMarker = useCallback(
+    (lastReadId: string) => {
+      if (!sessionKey || !client?.isAuthenticated || !lastReadId) return;
+      try {
+        localStorage.setItem(homeReadStorageKey(sessionKey), lastReadId);
+      } catch {
+        // ignore storage errors
+      }
+      setHomeMarkerState({ sessionId: sessionKey, lastReadId });
+      if (typeof client.setHomeMarker === 'function') {
+        void client.setHomeMarker(lastReadId);
       }
     },
     [client, sessionKey],
@@ -2166,6 +2228,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return ids;
   }, [mentionDirectory]);
 
+  const homeLastReadId = useMemo(() => {
+    if (!sessionKey || !client?.isAuthenticated) return null;
+    if (homeMarkerState.sessionId === sessionKey) {
+      return homeMarkerState.lastReadId;
+    }
+    try {
+      return localStorage.getItem(homeReadStorageKey(sessionKey));
+    } catch {
+      return null;
+    }
+  }, [sessionKey, client, homeMarkerState]);
+
   const sessionValue = useMemo<AppSessionContextValue>(
     () => ({
       sessions,
@@ -2176,6 +2250,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+      homeLastReadId,
 
       authError,
     }),
@@ -2188,6 +2263,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capabilitiesReady,
       currentAccount,
       serverPreferences,
+      homeLastReadId,
       authError,
     ],
   );
@@ -2226,6 +2302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCurrentAccount,
       setUnreadMessagesCount,
       markNotificationsRead,
+      saveHomeMarker,
       updatePrefs,
       setServerPrefOverrideEnabled,
       exportPrefsJson,
@@ -2280,6 +2357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCurrentAccount,
       setUnreadMessagesCount,
       markNotificationsRead,
+      saveHomeMarker,
       updatePrefs,
       setServerPrefOverrideEnabled,
       exportPrefsJson,

@@ -258,6 +258,8 @@ export interface IMastodonClient {
   clearNotifications(): Promise<void>;
   getNotificationMarker(): Promise<string | null>;
   setNotificationMarker(lastReadId: string): Promise<void>;
+  getHomeMarker(): Promise<string | null>;
+  setHomeMarker(lastReadId: string): Promise<void>;
 
   getPushSubscription(): Promise<WebPushSubscription | null>;
   createPushSubscription(params: CreatePushSubscriptionParams): Promise<WebPushSubscription>;
@@ -1726,6 +1728,30 @@ export class RestMastodonClient implements IMastodonClient {
       await this.request('/api/v1/markers', {
         method: 'POST',
         body: JSON.stringify({ notifications: { last_read_id: lastReadId } }),
+      });
+    } catch {
+      // marker endpoint optional on some forks
+    }
+  }
+
+  async getHomeMarker(): Promise<string | null> {
+    if (!this.isAuthenticated) return null;
+    try {
+      const res = await this.request<{ home?: { last_read_id?: string } }>(
+        '/api/v1/markers?timeline[]=home',
+      );
+      return res?.home?.last_read_id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setHomeMarker(lastReadId: string): Promise<void> {
+    if (!this.isAuthenticated || !lastReadId) return;
+    try {
+      await this.request('/api/v1/markers', {
+        method: 'POST',
+        body: JSON.stringify({ home: { last_read_id: lastReadId } }),
       });
     } catch {
       // marker endpoint optional on some forks
