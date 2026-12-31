@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAppActions, useAppCore, type UserPreferences } from '../state/AppContext';
+import { useAppActions, useAppPrefs, type UserPreferences } from '../state/AppContext';
 
 export type LensFilterKey = 'hideBoosts' | 'hideReplies' | 'onlyMedia';
 
@@ -33,12 +33,12 @@ interface ActiveFilterBarProps {
   ariaLabel?: string;
 }
 
-export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
+export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = React.memo(({
   leadingChips,
   trailingAction,
   ariaLabel = 'Active timeline filters',
 }) => {
-  const { prefs } = useAppCore();
+  const { prefs } = useAppPrefs();
   const { updatePrefs, announce } = useAppActions();
 
   const activeFilters = getActiveLensFilters(prefs);
@@ -90,4 +90,5 @@ export const ActiveFilterBar: React.FC<ActiveFilterBarProps> = ({
       </div>
     </div>
   );
-};
+});
+ActiveFilterBar.displayName = 'ActiveFilterBar';

@@ -283,12 +283,14 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
     const client = new RestMastodonClient('mastodon.example', 'token-123');
     const ensureTagDirectory = vi.fn().mockResolvedValue([]);
 
-    vi.spyOn(AppContextModule, 'useAppCore').mockReturnValue({
+    vi.spyOn(AppContextModule, 'useAppSession').mockReturnValue({
       client: client as IMastodonClient,
+    } as unknown as ReturnType<typeof AppContextModule.useAppSession>);
+    vi.spyOn(AppContextModule, 'useAppDirectory').mockReturnValue({
       mentionDirectory: [],
       customEmojis: [],
       tagDirectory: [] as HashtagCandidate[],
-    } as unknown as ReturnType<typeof AppContextModule.useAppCore>);
+    } as unknown as ReturnType<typeof AppContextModule.useAppDirectory>);
     vi.spyOn(AppContextModule, 'useAppActions').mockReturnValue({
       ensureCustomEmojis: vi.fn().mockResolvedValue([]),
       ensureTagDirectory,
@@ -400,12 +402,14 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
       emojis: [],
     } as unknown as Account;
 
-    vi.spyOn(AppContextModule, 'useAppCore').mockReturnValue({
+    vi.spyOn(AppContextModule, 'useAppSession').mockReturnValue({
       client: client as IMastodonClient,
+    } as unknown as ReturnType<typeof AppContextModule.useAppSession>);
+    vi.spyOn(AppContextModule, 'useAppDirectory').mockReturnValue({
       mentionDirectory: [{ account: elena, following: true, followedBy: false }],
       customEmojis: [],
       tagDirectory: [] as HashtagCandidate[],
-    } as unknown as ReturnType<typeof AppContextModule.useAppCore>);
+    } as unknown as ReturnType<typeof AppContextModule.useAppDirectory>);
     vi.spyOn(AppContextModule, 'useAppActions').mockReturnValue({
       ensureCustomEmojis: vi.fn().mockResolvedValue([]),
       ensureTagDirectory: vi.fn().mockResolvedValue([]),
@@ -449,12 +453,14 @@ describe('MentionTextarea hashtag autocomplete integration', () => {
     vi.useFakeTimers();
     const client = new RestMastodonClient('mastodon.example', 'token-123');
 
-    vi.spyOn(AppContextModule, 'useAppCore').mockReturnValue({
+    vi.spyOn(AppContextModule, 'useAppSession').mockReturnValue({
       client: client as IMastodonClient,
+    } as unknown as ReturnType<typeof AppContextModule.useAppSession>);
+    vi.spyOn(AppContextModule, 'useAppDirectory').mockReturnValue({
       mentionDirectory: [],
       customEmojis: [],
       tagDirectory: [] as HashtagCandidate[],
-    } as unknown as ReturnType<typeof AppContextModule.useAppCore>);
+    } as unknown as ReturnType<typeof AppContextModule.useAppDirectory>);
     vi.spyOn(AppContextModule, 'useAppActions').mockReturnValue({
       ensureCustomEmojis: vi.fn().mockResolvedValue([]),
       ensureTagDirectory: vi.fn().mockResolvedValue([]),

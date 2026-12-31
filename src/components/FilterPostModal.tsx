@@ -7,7 +7,7 @@ import type {
   FilterV2,
   Status,
 } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -67,9 +67,9 @@ function buildUpdatedStatusWithFilter(status: Status, filter: FilterV2): Status 
 }
 
 export const FilterPostModal: React.FC = () => {
-  const { client } = useAppCore();
+  const { client } = useAppSession();
   const { closeFilterPostModal, bumpTimeline, announce } = useAppActions();
-  const { filterPostTarget, confirmDialog } = useAppOverlays();
+  const { filterPostTarget, confirmDialog } = useAppModals();
   const cardRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useRef<HTMLButtonElement>(null);
   const newNameInputRef = useRef<HTMLInputElement>(null);

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -24,7 +24,14 @@ import {
 } from '../api/client';
 import type { SearchResult, Tag, TrendLink, Visibility } from '../api/types';
 import { THEME_OPTIONS, getThemeOption } from '../constants/themes';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppDraftCount,
+  useAppDrawers,
+  useAppInspector,
+  useAppPrefs,
+  useAppSession,
+} from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
 import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
@@ -88,7 +95,7 @@ const InspectorLoadingFallback: React.FC = () => (
 );
 
 const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
-  const { draftCount } = useAppOverlays();
+  const { draftCount } = useAppDraftCount();
 
   return (
     <button
@@ -109,8 +116,9 @@ const RightRailDraftsButton: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
   );
 };
 
-export const RightRail: React.FC = () => {
-  const { activeSession, client, currentAccount, serverPreferences, prefs } = useAppCore();
+export const RightRail: React.FC = React.memo(() => {
+  const { activeSession, client, currentAccount, serverPreferences } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     updatePrefs,
     openInspector,
@@ -124,7 +132,13 @@ export const RightRail: React.FC = () => {
     setDraftsModalOpen,
     setScheduledModalOpen,
   } = useAppActions();
-  const { inspector, mobileSearchOpen } = useAppOverlays();
+  const { inspector } = useAppInspector();
+  const { mobileSearchOpen } = useAppDrawers();
+
+  const handleQuickPublished = useCallback(() => {
+    bumpTimeline();
+    announce('Post published');
+  }, [bumpTimeline, announce]);
 
   const activeSessionId = activeSession?.id ?? null;
   const railRef = useRef<HTMLElement>(null);
@@ -702,10 +716,7 @@ export const RightRail: React.FC = () => {
                     minHeight={74}
                     clearTextOnContextChange
                     compactVisibilityIcon={false}
-                    onPublished={() => {
-                      bumpTimeline();
-                      announce('Post published');
-                    }}
+                    onPublished={handleQuickPublished}
                   />
                 </Suspense>
               )}
@@ -940,4 +951,5 @@ export const RightRail: React.FC = () => {
       </aside>
     </>
   );
-};
+});
+RightRail.displayName = 'RightRail';

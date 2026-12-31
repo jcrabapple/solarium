@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
-import { useAppCore } from '../state/AppContext';
+import { useAppPrefs } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
 import {
   ProfilePrimaryActions,
@@ -162,7 +162,7 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
   topActions,
   children,
 }) => {
-  const { prefs } = useAppCore();
+  const { prefs } = useAppPrefs();
   const joinDate = formatJoinDate(account.created_at);
   const movedTarget = account.moved ?? null;
   const hasNoticeBanner = Boolean(movedTarget || account.suspended);

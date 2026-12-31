@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AlertTriangle, ExternalLink, Globe, LogIn, Sun, UserPlus, X } from 'lucide-react';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppSession } from '../state/AppContext';
 import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { OfflineBanner } from './OfflineBanner';
@@ -13,7 +13,7 @@ interface AuthScreenProps {
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ isModal = false }) => {
-  const { authError } = useAppCore();
+  const { authError } = useAppSession();
   const { startDemoSession, startPublicSession, startOAuthFlow, setAuthModalOpen, clearAuthError } =
     useAppActions();
 

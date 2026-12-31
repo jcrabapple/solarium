@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCheck, Mail, MessageCircle, PenSquare, RefreshCw, Trash2 } from 'lucide-react';
 import type { Conversation } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppNavigation, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatFullDate, formatRelativeTime, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { Avatar } from './Avatar';
 import { OfflineBanner } from './OfflineBanner';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
 export const MessagesView: React.FC = () => {
-  const { client, timelineVersion } = useAppCore();
+  const { client } = useAppSession();
+  const { timelineVersion } = useAppNavigation();
   const {
     openInspector,
     openComposer,
@@ -234,7 +236,7 @@ export const MessagesView: React.FC = () => {
                             openInspector({ kind: 'profile', accountId: acc.id });
                           }}
                         >
-                          <img
+                          <Avatar
                             src={acc.avatar_static || acc.avatar}
                             alt=""
                             className="avatar"

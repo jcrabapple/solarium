@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, List as ListIcon, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { Account, List } from '../api/types';
-import { useAppActions, useAppCore } from '../state/AppContext';
+import { useAppActions, useAppDirectory, useAppNavigation, useAppSession } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { CollectionsView } from './CollectionsView';
 import { OfflineBanner } from './OfflineBanner';
 import { AccountName } from './RichText';
+import { Avatar } from './Avatar';
 import { ViewErrorState } from './ViewErrorState';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
@@ -16,7 +17,9 @@ const REPLIES_LABELS: Record<List['replies_policy'], string> = {
 };
 
 export const ListsView: React.FC = () => {
-  const { client, lists, collections, capabilities, route } = useAppCore();
+  const { client, capabilities } = useAppSession();
+  const { lists, collections } = useAppDirectory();
+  const { route } = useAppNavigation();
   const {
     navigate,
     openInspector,
@@ -559,7 +562,7 @@ export const ListsView: React.FC = () => {
                             .map((acc) => (
                               <div key={acc.id} className="profile-field-row" style={{ padding: '6px 10px' }}>
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                                  <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
+                                  <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
                                   <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>
                                     <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
                                   </span>
@@ -601,7 +604,7 @@ export const ListsView: React.FC = () => {
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, textAlign: 'left', padding: 0 }}
                                 onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                               >
-                                <img src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
+                                <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar avatar-sm" style={{ width: 24, height: 24 }} />
                                 <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
                                   <AccountName name={acc.display_name || acc.username} emojis={acc.emojis} />
                                 </span>

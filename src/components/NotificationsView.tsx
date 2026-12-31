@@ -28,11 +28,12 @@ import type {
   Status,
 } from '../api/types';
 import { CardSkeleton } from './Skeleton';
-import { useAppActions, useAppCore, type StatusMutationEvent } from '../state/AppContext';
+import { useAppActions, useAppPrefs, useAppSession, type StatusMutationEvent } from '../state/AppContext';
 import { extractErrorMessage, useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { formatPostTimestamp, htmlToPlainText } from '../utils/html';
 import { AccountName } from './RichText';
+import { Avatar } from './Avatar';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 import { WindowedChunk } from './WindowedChunk';
@@ -518,7 +519,7 @@ const NotificationRow: React.FC<NotificationRowProps> = React.memo(
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="notif-avatars">
             {actors.slice(0, 4).map((a) => (
-              <img
+              <Avatar
                 key={a.id}
                 src={a.avatar_static || a.avatar}
                 alt=""
@@ -650,7 +651,8 @@ const NotificationPageSection: React.FC<NotificationPageSectionProps> = React.me
 NotificationPageSection.displayName = 'NotificationPageSection';
 
 export const NotificationsView: React.FC = () => {
-  const { client, capabilities, prefs } = useAppCore();
+  const { client, capabilities } = useAppSession();
+  const { prefs } = useAppPrefs();
   const {
     navigate,
     openInspector,
@@ -1070,7 +1072,7 @@ export const NotificationsView: React.FC = () => {
                         onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                         aria-label={`View profile of @${acc.username}`}
                       >
-                        <img src={acc.avatar_static || acc.avatar} alt="" className="avatar" />
+                        <Avatar src={acc.avatar_static || acc.avatar} alt="" className="avatar" />
                       </button>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700 }}>
@@ -1126,7 +1128,7 @@ export const NotificationsView: React.FC = () => {
                   )}
                   {requests.map((req) => (
                     <div key={req.id} className="notif-row" style={{ alignItems: 'center' }}>
-                      <img src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
+                      <Avatar src={req.account.avatar_static || req.account.avatar} alt="" className="avatar" />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700 }}>
                           <AccountName name={req.account.display_name || req.account.username} emojis={req.account.emojis} />

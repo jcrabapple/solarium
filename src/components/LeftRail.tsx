@@ -27,7 +27,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useAppActions, useAppCore, useAppOverlays, useAppUnread } from '../state/AppContext';
+import {
+  useAppActions,
+  useAppDirectory,
+  useAppDrawers,
+  useAppNavigation,
+  useAppPrefs,
+  useAppSession,
+  useAppUnread,
+} from '../state/AppContext';
 import { useCompactViewport } from '../utils/useCompactViewport';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
@@ -47,22 +55,103 @@ const LeftRailUnreadBadge: React.FC<{ kind: 'notifications' | 'messages' }> = ({
   );
 };
 
-export const LeftRail: React.FC = () => {
-  const {
-    sessions,
-    activeSession,
-    currentAccount,
-    lists,
-    collections,
-    prefs,
-    route,
-  } = useAppCore();
+const LeftRailSpacesSection: React.FC = React.memo(() => {
+  const { lists, collections } = useAppDirectory();
+  const { route } = useAppNavigation();
+  const { navigate, openInspector } = useAppActions();
+  const [spacesOpenOverride, setSpacesOpenOverride] = useState<boolean | null>(null);
+
+  const totalSpaces = lists.length + collections.length;
+  const spacesOpen = spacesOpenOverride ?? totalSpaces === 0;
+
+  return (
+    <section className="rail-section is-collapsible" aria-label="Lists & Collections">
+      <button
+        type="button"
+        className="rail-collapse-btn"
+        aria-expanded={spacesOpen}
+        aria-controls="left-rail-spaces"
+        onClick={() => setSpacesOpenOverride(!spacesOpen)}
+      >
+        <span className="rail-collapse-label">
+          <ListIcon size={13} aria-hidden="true" />
+          <span>Lists &amp; Collections</span>
+        </span>
+        <span className="rail-collapse-meta">
+          {totalSpaces > 0 && <span className="rail-count-pill">{totalSpaces}</span>}
+          {spacesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        </span>
+      </button>
+
+      {spacesOpen && (
+        <div id="left-rail-spaces" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {totalSpaces === 0 ? (
+            <div className="rail-spaces-empty">
+              <p className="rail-spaces-empty-text">No lists or collections yet</p>
+              <div className="rail-spaces-empty-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => navigate({ view: 'lists', createList: true })}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  New List
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {lists.slice(0, 6).map((list) => (
+                <button
+                  key={list.id}
+                  type="button"
+                  className="nav-item-btn"
+                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                  title="Open list timeline"
+                  aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
+                  onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
+                >
+                  <ListIcon size={14} aria-hidden="true" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {list.title}
+                  </span>
+                </button>
+              ))}
+              {collections.slice(0, 4).map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  className="nav-item-btn"
+                  style={{ padding: '6px 9px', fontSize: '0.85rem' }}
+                  title="Opens in right inspector"
+                  onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
+                >
+                  <FolderHeart size={14} aria-hidden="true" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {col.name}
+                  </span>
+                  <span className="sr-only"> (opens in inspector)</span>
+                  <PanelRight size={13} className="space-inspector-cue" aria-hidden="true" />
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+});
+LeftRailSpacesSection.displayName = 'LeftRailSpacesSection';
+
+export const LeftRail: React.FC = React.memo(() => {
+  const { sessions, activeSession, currentAccount } = useAppSession();
+  const { prefs } = useAppPrefs();
+  const { route } = useAppNavigation();
   const {
     updatePrefs,
     navigate,
     openComposer,
     openGuestInteraction,
-    openInspector,
     switchSession,
     removeSession,
     setAuthModalOpen,
@@ -70,7 +159,7 @@ export const LeftRail: React.FC = () => {
     setMobileSearchOpen,
     confirm,
   } = useAppActions();
-  const { mobileMenuOpen } = useAppOverlays();
+  const { mobileMenuOpen } = useAppDrawers();
 
   const railRef = useRef<HTMLElement>(null);
   const lensTriggerRef = useRef<HTMLButtonElement>(null);
@@ -83,7 +172,6 @@ export const LeftRail: React.FC = () => {
   const restoreSwitcherFocusRef = useRef(false);
   const [lensOpen, setLensOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [spacesOpenOverride, setSpacesOpenOverride] = useState<boolean | null>(null);
 
   // Restore focus to the switcher toggle after the session switch/close has committed,
   // so the toggle is not unmounted out from under the focused element.
@@ -110,8 +198,6 @@ export const LeftRail: React.FC = () => {
   }, []);
   const authed = Boolean(activeSession?.mode !== 'public');
   const activeLensCount = [prefs.hideBoosts, prefs.hideReplies, prefs.onlyMedia].filter(Boolean).length;
-  const totalSpaces = lists.length + collections.length;
-  const spacesOpen = spacesOpenOverride ?? totalSpaces === 0;
   const libraryRouteActive =
     route.view === 'topics' || route.view === 'bookmarks' || route.view === 'favourites';
 
@@ -379,82 +465,7 @@ export const LeftRail: React.FC = () => {
       )}
 
       {/* Pinned Lists & Collections (permanently visible for signed-in users, expanded when empty) */}
-      {authed && (
-        <section className="rail-section is-collapsible" aria-label="Lists & Collections">
-          <button
-            type="button"
-            className="rail-collapse-btn"
-            aria-expanded={spacesOpen}
-            aria-controls="left-rail-spaces"
-            onClick={() => setSpacesOpenOverride(!spacesOpen)}
-          >
-            <span className="rail-collapse-label">
-              <ListIcon size={13} aria-hidden="true" />
-              <span>Lists &amp; Collections</span>
-            </span>
-            <span className="rail-collapse-meta">
-              {totalSpaces > 0 && <span className="rail-count-pill">{totalSpaces}</span>}
-              {spacesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-            </span>
-          </button>
-
-          {spacesOpen && (
-            <div id="left-rail-spaces" className="rail-collapse-body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {totalSpaces === 0 ? (
-                <div className="rail-spaces-empty">
-                  <p className="rail-spaces-empty-text">No lists or collections yet</p>
-                  <div className="rail-spaces-empty-actions">
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => navigate({ view: 'lists', createList: true })}
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                      New List
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {lists.slice(0, 6).map((list) => (
-                    <button
-                      key={list.id}
-                      type="button"
-                      className="nav-item-btn"
-                      style={{ padding: '6px 9px', fontSize: '0.85rem' }}
-                      title="Open list timeline"
-                      aria-current={route.view === 'list' && route.listId === list.id ? 'page' : undefined}
-                      onClick={() => navigate({ view: 'list', listId: list.id, title: list.title })}
-                    >
-                      <ListIcon size={14} aria-hidden="true" />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {list.title}
-                      </span>
-                    </button>
-                  ))}
-                  {collections.slice(0, 4).map((col) => (
-                    <button
-                      key={col.id}
-                      type="button"
-                      className="nav-item-btn"
-                      style={{ padding: '6px 9px', fontSize: '0.85rem' }}
-                      title="Opens in right inspector"
-                      onClick={() => openInspector({ kind: 'collection', collectionId: col.id })}
-                    >
-                      <FolderHeart size={14} aria-hidden="true" />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {col.name}
-                      </span>
-                      <span className="sr-only"> (opens in inspector)</span>
-                      <PanelRight size={13} className="space-inspector-cue" aria-hidden="true" />
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-          )}
-        </section>
-      )}
+      {authed && <LeftRailSpacesSection />}
 
       {/* Multi-Account Switcher */}
       <div className={`account-card${activeSession?.mode === 'demo' ? ' is-demo' : ''}`}>
@@ -732,4 +743,5 @@ export const LeftRail: React.FC = () => {
     </aside>
     </>
   );
-};
+});
+LeftRail.displayName = 'LeftRail';

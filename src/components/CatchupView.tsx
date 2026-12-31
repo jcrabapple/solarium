@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Loader2, RefreshCw, X } from 'lucide-react';
 import type { Status } from '../api/types';
-import { useAppActions, useAppCore, useAppOverlays } from '../state/AppContext';
+import { useAppActions, useAppInspector, useAppSession } from '../state/AppContext';
 import {
   CATCHUP_CATEGORY_OPTIONS,
   CATCHUP_SORT_OPTIONS,
@@ -36,9 +36,9 @@ import { StatusCard } from './StatusCard';
 import { ViewErrorState } from './ViewErrorState';
 
 export const CatchupView: React.FC = () => {
-  const { activeSession, client } = useAppCore();
+  const { activeSession, client } = useAppSession();
   const { openInspector, announce } = useAppActions();
-  const { inspector } = useAppOverlays();
+  const { inspector } = useAppInspector();
 
   const sessionId = activeSession?.id ?? '';
   const instance = activeSession?.instance ?? '';
