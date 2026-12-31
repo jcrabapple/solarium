@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -21,6 +25,7 @@ type PanOffset = { readonly x: number; readonly y: number };
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.5;
+const PAN_STEP = 60;
 const ZERO_PAN: PanOffset = { x: 0, y: 0 };
 const WHEEL_ZOOM_THRESHOLD = 80;
 const WHEEL_LINE_PX = 40;
@@ -49,8 +54,11 @@ export const MediaLightbox: React.FC = () => {
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [pan, setPan] = useState<PanOffset>(ZERO_PAN);
   const [isPanning, setIsPanning] = useState(false);
+  const [zoomAnnouncement, setZoomAnnouncement] = useState('');
   const shellRef = useRef<HTMLDivElement>(null);
   const fullImgRef = useRef<HTMLImageElement>(null);
+  const panControlsRef = useRef<HTMLDivElement>(null);
+  const zoomInBtnRef = useRef<HTMLButtonElement>(null);
   const touchStartXRef = useRef<number | null>(null);
   const panRef = useRef<PanOffset>(ZERO_PAN);
   const zoomRef = useRef(MIN_ZOOM);
@@ -90,6 +98,22 @@ export const MediaLightbox: React.FC = () => {
     }
   }, []);
 
+  const clampPan = useCallback((nextPan: PanOffset, nextZoom: number): PanOffset => {
+    if (nextZoom <= MIN_ZOOM) return ZERO_PAN;
+    const img = fullImgRef.current;
+    if (!img) return nextPan;
+    const currentZoom = Math.max(zoomRef.current, MIN_ZOOM);
+    const width = img.offsetWidth || img.getBoundingClientRect().width / currentZoom;
+    const height = img.offsetHeight || img.getBoundingClientRect().height / currentZoom;
+    if (width <= 0 || height <= 0) return nextPan;
+    const maxX = Math.max(0, (width * (nextZoom - MIN_ZOOM)) / 2);
+    const maxY = Math.max(0, (height * (nextZoom - MIN_ZOOM)) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, nextPan.x)),
+      y: Math.min(maxY, Math.max(-maxY, nextPan.y)),
+    };
+  }, []);
+
   const resetPanIfNeeded = useCallback(() => {
     const hadPan = panRef.current.x !== 0 || panRef.current.y !== 0;
     const wasDragging = dragRef.current !== null;
@@ -99,28 +123,74 @@ export const MediaLightbox: React.FC = () => {
     }
   }, []);
 
+  const panBy = useCallback(
+    (dx: number, dy: number) => {
+      const currentZoom = zoomRef.current;
+      if (currentZoom <= MIN_ZOOM) return;
+      cancelPendingPanFrame();
+      const nextPan = clampPan(
+        { x: panRef.current.x + dx, y: panRef.current.y + dy },
+        currentZoom,
+      );
+      if (nextPan.x === panRef.current.x && nextPan.y === panRef.current.y) return;
+      panRef.current = nextPan;
+      applyImageTransform(nextPan, currentZoom);
+      setPan((prev) => (prev.x === nextPan.x && prev.y === nextPan.y ? prev : nextPan));
+    },
+    [applyImageTransform, cancelPendingPanFrame, clampPan],
+  );
+
   const applyZoom = useCallback(
     (nextZoom: number) => {
       cancelPendingPanFrame();
       wheelDeltaRef.current = 0;
       const clamped = clampZoom(nextZoom);
+      const wasZoomed = zoomRef.current > MIN_ZOOM;
+      const isNowZoomed = clamped > MIN_ZOOM;
       if (clamped !== zoomRef.current) {
         zoomRef.current = clamped;
         setZoom(clamped);
+        if (!wasZoomed && isNowZoomed) {
+          setZoomAnnouncement(
+            `Zoomed to ${Math.round(clamped * 100)}%. Use arrow keys or pan buttons to pan, or press 0 to reset zoom.`,
+          );
+        } else if (wasZoomed && !isNowZoomed) {
+          setZoomAnnouncement('Zoom reset to 100%.');
+        }
       }
-      if (clamped <= MIN_ZOOM) {
+      if (!isNowZoomed) {
+        if (
+          wasZoomed &&
+          panControlsRef.current &&
+          document.activeElement instanceof Node &&
+          panControlsRef.current.contains(document.activeElement)
+        ) {
+          const fallbackTarget =
+            zoomInBtnRef.current && !zoomInBtnRef.current.disabled
+              ? zoomInBtnRef.current
+              : shellRef.current;
+          fallbackTarget?.focus();
+        }
         const wasDragging = dragRef.current !== null;
         resetPanIfNeeded();
         dragRef.current = null;
         if (wasDragging) {
           setIsPanning(false);
         }
-      } else if (dragRef.current !== null) {
-        const livePan = panRef.current;
-        setPan((prev) => (prev.x === livePan.x && prev.y === livePan.y ? prev : livePan));
+      } else {
+        const clampedPan = clampPan(panRef.current, clamped);
+        const panChanged = clampedPan.x !== panRef.current.x || clampedPan.y !== panRef.current.y;
+        if (panChanged) {
+          panRef.current = clampedPan;
+          applyImageTransform(clampedPan, clamped);
+          setPan((prev) => (prev.x === clampedPan.x && prev.y === clampedPan.y ? prev : clampedPan));
+        } else if (dragRef.current !== null) {
+          const livePan = panRef.current;
+          setPan((prev) => (prev.x === livePan.x && prev.y === livePan.y ? prev : livePan));
+        }
       }
     },
-    [cancelPendingPanFrame, resetPanIfNeeded],
+    [applyImageTransform, cancelPendingPanFrame, clampPan, resetPanIfNeeded],
   );
 
   const zoomIn = useCallback(() => {
@@ -152,6 +222,7 @@ export const MediaLightbox: React.FC = () => {
     setZoom((prev) => (prev === MIN_ZOOM ? prev : MIN_ZOOM));
     setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : ZERO_PAN));
     setIsPanning((prev) => (prev ? false : prev));
+    setZoomAnnouncement((prev) => (prev ? '' : prev));
 
     return cancelPendingPanFrame;
   }, [lightbox, idx, item?.id, item?.url, isImage, cancelPendingPanFrame]);
@@ -174,6 +245,28 @@ export const MediaLightbox: React.FC = () => {
       ) {
         return;
       }
+      if (isImage && loadStatus !== 'error' && zoomRef.current > MIN_ZOOM) {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          panBy(0, PAN_STEP);
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          panBy(0, -PAN_STEP);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          panBy(PAN_STEP, 0);
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          panBy(-PAN_STEP, 0);
+          return;
+        }
+      }
       if (e.key === 'ArrowRight') {
         setIdx((i) => (i + 1) % lightbox.media.length);
       } else if (e.key === 'ArrowLeft') {
@@ -193,7 +286,7 @@ export const MediaLightbox: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightbox, isImage, loadStatus, zoomIn, zoomOut, resetZoom]);
+  }, [lightbox, isImage, loadStatus, panBy, zoomIn, zoomOut, resetZoom]);
 
   if (!lightbox || !item) return null;
 
@@ -271,7 +364,10 @@ export const MediaLightbox: React.FC = () => {
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
       drag.moved = true;
     }
-    panRef.current = { x: drag.originX + dx, y: drag.originY + dy };
+    panRef.current = clampPan(
+      { x: drag.originX + dx, y: drag.originY + dy },
+      zoomRef.current,
+    );
     if (panRafRef.current === null) {
       panRafRef.current = requestAnimationFrame(() => {
         panRafRef.current = null;
@@ -368,6 +464,7 @@ export const MediaLightbox: React.FC = () => {
                   <span>{zoomPercent}%</span>
                 </button>
                 <button
+                  ref={zoomInBtnRef}
                   type="button"
                   className="btn btn-icon lightbox-ctrl-btn"
                   aria-label="Zoom in"
@@ -550,6 +647,68 @@ export const MediaLightbox: React.FC = () => {
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           )}
+          {showZoomControls && isZoomed && (
+            <div
+              ref={panControlsRef}
+              className="lightbox-pan-controls"
+              role="group"
+              aria-label="Pan zoomed image"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="btn btn-icon lightbox-ctrl-btn"
+                aria-label="Pan left"
+                title="Pan left (ArrowLeft)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  panBy(PAN_STEP, 0);
+                }}
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon lightbox-ctrl-btn"
+                aria-label="Pan up"
+                title="Pan up (ArrowUp)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  panBy(0, PAN_STEP);
+                }}
+              >
+                <ArrowUp size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon lightbox-ctrl-btn"
+                aria-label="Pan down"
+                title="Pan down (ArrowDown)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  panBy(0, -PAN_STEP);
+                }}
+              >
+                <ArrowDown size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon lightbox-ctrl-btn"
+                aria-label="Pan right"
+                title="Pan right (ArrowRight)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  panBy(-PAN_STEP, 0);
+                }}
+              >
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {zoomAnnouncement}
         </div>
 
         {item.description && (
