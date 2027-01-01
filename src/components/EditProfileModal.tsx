@@ -5,6 +5,7 @@ import { useAppActions, useAppModals, useAppSession } from '../state/AppContext'
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { FileUploadButton } from './FileUploadButton';
+import { FormField } from './FormField';
 
 interface ProfileFieldDraft {
   name: string;
@@ -499,14 +500,18 @@ export const EditProfileModal: React.FC = () => {
                   )}
                 </div>
 
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Avatar ALT description"
-                  aria-label="Avatar ALT description"
-                  value={avatarDescription}
-                  onChange={(e) => setAvatarDescription(e.target.value)}
-                />
+                <FormField compact label="Avatar ALT description">
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      className="input"
+                      placeholder="Avatar ALT description"
+                      value={avatarDescription}
+                      onChange={(e) => setAvatarDescription(e.target.value)}
+                    />
+                  )}
+                </FormField>
               </div>
 
               <div className="profile-note-box edit-profile-media-card" data-media-card="header">
@@ -581,14 +586,18 @@ export const EditProfileModal: React.FC = () => {
                   )}
                 </div>
 
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Header ALT description"
-                  aria-label="Header ALT description"
-                  value={headerDescription}
-                  onChange={(e) => setHeaderDescription(e.target.value)}
-                />
+                <FormField compact label="Header ALT description">
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      className="input"
+                      placeholder="Header ALT description"
+                      value={headerDescription}
+                      onChange={(e) => setHeaderDescription(e.target.value)}
+                    />
+                  )}
+                </FormField>
               </div>
             </div>
 
@@ -611,30 +620,38 @@ export const EditProfileModal: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {fields.map((f, idx) => (
                   <div key={idx} className="form-grid-field-row">
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Label"
-                      aria-label={`Field ${idx + 1} label`}
-                      value={f.name}
-                      onChange={(e) =>
-                        setFields((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
-                        )
-                      }
-                    />
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Content or https:// link"
-                      aria-label={`Field ${idx + 1} value`}
-                      value={f.value}
-                      onChange={(e) =>
-                        setFields((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
-                        )
-                      }
-                    />
+                    <FormField compact label={`Field ${idx + 1} label`}>
+                      {({ id }) => (
+                        <input
+                          id={id}
+                          type="text"
+                          className="input"
+                          placeholder="Label"
+                          value={f.name}
+                          onChange={(e) =>
+                            setFields((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                            )
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField compact label={`Field ${idx + 1} value`}>
+                      {({ id }) => (
+                        <input
+                          id={id}
+                          type="text"
+                          className="input"
+                          placeholder="Content or https:// link"
+                          value={f.value}
+                          onChange={(e) =>
+                            setFields((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
+                            )
+                          }
+                        />
+                      )}
+                    </FormField>
                     <button
                       type="button"
                       className="btn btn-ghost btn-icon"

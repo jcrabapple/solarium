@@ -457,7 +457,7 @@ describe('Plain-language surfaces and LanguagePicker adoption', () => {
 
     // Edit collection form uses LanguagePicker and normalizes initial EN-US -> English -> Japanese (ja)
     await user.click(screen.getByRole('button', { name: /Edit collection Designers/i }));
-    const editLangTrigger = screen.getByRole('button', { name: /Collection language: English/i });
+    const editLangTrigger = screen.getByRole('button', { name: /Collection language English/i });
     await user.click(editLangTrigger);
     const editLangDialog = await screen.findByRole('dialog', { name: /Select collection language/i });
     await user.type(within(editLangDialog).getByPlaceholderText(/Search languages or codes/i), 'ja');

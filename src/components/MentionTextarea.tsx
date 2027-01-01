@@ -97,6 +97,7 @@ interface MentionTextareaProps {
   onChange: (next: string) => void;
   ariaLabel?: string;
   ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
 }
 
 export const MentionTextarea: React.FC<MentionTextareaProps> = ({
@@ -110,6 +111,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
   onChange,
   ariaLabel,
   ariaDescribedBy,
+  ariaInvalid,
 }) => {
   const { client } = useAppSession();
   const { mentionDirectory, customEmojis = [], tagDirectory = [] } = useAppDirectory();
@@ -579,6 +581,7 @@ export const MentionTextarea: React.FC<MentionTextareaProps> = ({
         role="combobox"
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy || undefined}
+        aria-invalid={ariaInvalid || undefined}
         aria-expanded={showMenu}
         aria-haspopup="listbox"
         aria-autocomplete="list"

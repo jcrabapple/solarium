@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type {
   FilterAction,
@@ -10,6 +10,7 @@ import type {
 import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { FieldError, FormField } from './FormField';
 import { LiveStatus } from './LiveStatus';
 import { AccountName } from './RichText';
 
@@ -74,6 +75,7 @@ export const FilterPostModal: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useRef<HTMLButtonElement>(null);
   const newNameInputRef = useRef<HTMLInputElement>(null);
+  const actionErrorId = useId();
 
   const [filters, setFilters] = useState<FilterV2[]>([]);
   const [loading, setLoading] = useState(false);
@@ -306,11 +308,11 @@ export const FilterPostModal: React.FC = () => {
               </div>
             )}
 
-            {actionError && (
-              <div className="filter-modal-error" role="alert">
-                {actionError}
-              </div>
-            )}
+            <FieldError
+              id={actionErrorId}
+              message={actionError}
+              className="filter-modal-error"
+            />
 
             <LiveStatus
               srOnly={!loading}
@@ -390,21 +392,29 @@ export const FilterPostModal: React.FC = () => {
 
               {createMode && (
                 <div id="inline-create-filter-form" className="filter-inline-create-form">
-                  <div>
-                    <label htmlFor="filter-new-name" className="filter-field-label">
-                      Filter name
-                    </label>
-                    <input
-                      ref={newNameInputRef}
-                      id="filter-new-name"
-                      type="text"
-                      className="input"
-                      placeholder="e.g., Quiet Weekends"
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      required={createMode}
-                    />
-                  </div>
+                  <FormField
+                    id="filter-new-name"
+                    label="Filter name"
+                    labelClassName="filter-field-label"
+                  >
+                    {({ id }) => (
+                      <input
+                        ref={newNameInputRef}
+                        id={id}
+                        type="text"
+                        className="input"
+                        placeholder="e.g., Quiet Weekends"
+                        aria-invalid={Boolean(createMode && actionError) || undefined}
+                        aria-describedby={createMode && actionError ? actionErrorId : undefined}
+                        value={newTitle}
+                        onChange={(e) => {
+                          setNewTitle(e.target.value);
+                          if (actionError) setActionError(null);
+                        }}
+                        required={createMode}
+                      />
+                    )}
+                  </FormField>
                   <div className="filter-inline-grid">
                     <div>
                       <label htmlFor="filter-new-action" className="filter-field-label">

@@ -19,6 +19,7 @@ import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { SuggestionCard } from './SuggestionCard';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
+import { FieldError } from './FormField';
 
 type TrendingSection = 'posts' | 'tags' | 'links';
 
@@ -553,6 +554,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ initialTab }) => {
           type="text"
           className="input"
           placeholder="Or enter a server (e.g. dmv.community)"
+          aria-invalid={Boolean(serverInputError) || undefined}
+          aria-describedby={serverInputError ? `${idPrefix}-server-input-error` : undefined}
           value={serverInput}
           onChange={(e) => {
             setServerInput(e.target.value);
@@ -563,11 +566,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ initialTab }) => {
           Explore server
         </button>
       </form>
-      {serverInputError && (
-        <div role="alert" style={{ fontSize: '0.8rem', color: 'var(--danger-color)' }}>
-          {serverInputError}
-        </div>
-      )}
+      <FieldError id={`${idPrefix}-server-input-error`} message={serverInputError} />
     </div>
   );
 

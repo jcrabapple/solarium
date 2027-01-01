@@ -65,6 +65,7 @@ import { FileUploadButton } from './FileUploadButton';
 import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './FocalPointPicker';
 import { ComposerErrorBanner } from './ComposerErrorBanner';
 import { ComposerUploadItemRow } from './ComposerUploadItemRow';
+import { FieldError, FormField, mergeDescribedBy } from './FormField';
 
 export { pointerToMastodonFocus, MEDIA_UPLOAD_CONCURRENCY };
 
@@ -253,6 +254,8 @@ export const ComposerModal: React.FC = () => {
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
   const emojiPopoverId = useId();
   const submitErrorId = useId();
+  const scheduleErrorId = useId();
+  const singleOverflowErrorId = useId();
   const threadFailureId = useId();
   const expiredMediaId = useId();
 
@@ -293,6 +296,7 @@ export const ComposerModal: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [publishProgress, setPublishProgress] = useState<{ current: number; total: number } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [altConfirmOpen, setAltConfirmOpen] = useState(false);
@@ -635,6 +639,7 @@ export const ComposerModal: React.FC = () => {
     if (!composer.open) {
       resetAllUploads();
       setSubmitError(null);
+      setScheduleError(null);
       dragDepthRef.current = 0;
       setIsDragActive(false);
       composerReadyRef.current = false;
@@ -649,6 +654,7 @@ export const ComposerModal: React.FC = () => {
     let cancelled = false;
     resetAllUploads();
     setSubmitError(null);
+    setScheduleError(null);
     segmentsMediaCountRef.current.clear();
     composerReadyRef.current = false;
     if (draftDebounceRef.current) {
@@ -1165,6 +1171,7 @@ export const ComposerModal: React.FC = () => {
     setSubmitting(true);
     setAltConfirmOpen(false);
     setSubmitError(null);
+    setScheduleError(null);
     setThreadFailureNotice(null);
     setMediaSyncFailure(null);
 
@@ -1230,7 +1237,7 @@ export const ComposerModal: React.FC = () => {
       try {
         const targetTime = new Date(scheduledAt);
         if (!scheduledAt || Number.isNaN(targetTime.getTime()) || targetTime.getTime() < Date.now() + 5 * 60_000) {
-          setSubmitError('Scheduled time must be at least 5 minutes in the future.');
+          setScheduleError('Scheduled time must be at least 5 minutes in the future.');
           setSubmitting(false);
           return;
         }
@@ -1692,20 +1699,24 @@ export const ComposerModal: React.FC = () => {
       <div className="poll-card" style={{ marginTop: 0 }}>
         <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>Poll options</div>
         {seg.pollOptions.map((opt, idx) => (
-          <input
-            key={idx}
-            type="text"
-            className="input"
-            placeholder={`Option ${idx + 1}`}
-            value={opt}
-            onFocus={() => setFocusedSegmentId(seg.id)}
-            onChange={(e) =>
-              updateSegment(seg.id, (current) => ({
-                ...current,
-                pollOptions: current.pollOptions.map((v, i) => (i === idx ? e.target.value : v)),
-              }))
-            }
-          />
+          <FormField key={idx} compact label={`Option ${idx + 1}`}>
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                className="input"
+                placeholder={`Option ${idx + 1}`}
+                value={opt}
+                onFocus={() => setFocusedSegmentId(seg.id)}
+                onChange={(e) =>
+                  updateSegment(seg.id, (current) => ({
+                    ...current,
+                    pollOptions: current.pollOptions.map((v, i) => (i === idx ? e.target.value : v)),
+                  }))
+                }
+              />
+            )}
+          </FormField>
         ))}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {seg.pollOptions.length < capabilities.maxPollOptions && (
@@ -1775,13 +1786,17 @@ export const ComposerModal: React.FC = () => {
   };
 
   const singleRemaining = segmentRemainings[0] ?? capabilities.maxCharacters;
-  const activeAlertIds = [
+  const singleOverLimit = singleRemaining < 0;
+  const singleOverBy = singleOverLimit ? Math.abs(singleRemaining) : 0;
+  const singleOverflowMessage = singleOverLimit
+    ? `Post exceeds the ${capabilities.maxCharacters}-character limit by ${singleOverBy} ${singleOverBy === 1 ? 'character' : 'characters'}.`
+    : null;
+  const activeAlertIds = mergeDescribedBy(
     submitError ? submitErrorId : null,
+    scheduleError ? scheduleErrorId : null,
     threadFailureNotice ? threadFailureId : null,
     expiredMediaNotice ? expiredMediaId : null,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  );
 
   return (
     <div
@@ -2107,7 +2122,11 @@ export const ComposerModal: React.FC = () => {
                     id="composer-body"
                     className="textarea"
                     style={{ minHeight: 130 }}
-                    ariaDescribedBy={activeAlertIds || undefined}
+                    ariaInvalid={Boolean(submitError || scheduleError || singleOverLimit)}
+                    ariaDescribedBy={mergeDescribedBy(
+                      activeAlertIds,
+                      singleOverLimit ? singleOverflowErrorId : null,
+                    )}
                     placeholder={
                       loadingSource
                         ? 'Loading post text…'
@@ -2115,6 +2134,11 @@ export const ComposerModal: React.FC = () => {
                     }
                     value={firstSegment.text}
                     onChange={(val) => updateSegment(firstSegment.id, (seg) => ({ ...seg, text: val }))}
+                  />
+                  <FieldError
+                    id={singleOverflowErrorId}
+                    message={singleOverflowMessage}
+                    className="composer-overflow-error"
                   />
                 </div>
 
@@ -2158,6 +2182,12 @@ export const ComposerModal: React.FC = () => {
                 const isSegUploading = segInFlightCount > 0;
                 const bodyId = segIndex === 0 ? 'composer-body' : `composer-body-${segIndex + 1}`;
                 const cwId = segIndex === 0 ? 'cw-input' : `cw-input-${segIndex + 1}`;
+                const segOverLimit = segRemaining < 0;
+                const segOverBy = segOverLimit ? Math.abs(segRemaining) : 0;
+                const segOverflowErrorId = `${bodyId}-overflow-error`;
+                const segOverflowMessage = segOverLimit
+                  ? `Post ${segIndex + 1} exceeds the ${capabilities.maxCharacters}-character limit by ${segOverBy} ${segOverBy === 1 ? 'character' : 'characters'}.`
+                  : null;
 
                 return (
                   <div
@@ -2247,7 +2277,11 @@ export const ComposerModal: React.FC = () => {
                           id={bodyId}
                           className="textarea"
                           style={{ minHeight: 88 }}
-                          ariaDescribedBy={activeAlertIds || undefined}
+                          ariaInvalid={Boolean(submitError || segOverLimit)}
+                          ariaDescribedBy={mergeDescribedBy(
+                            activeAlertIds,
+                            segOverLimit ? segOverflowErrorId : null,
+                          )}
                           placeholder={
                             segIndex === 0
                               ? 'What’s on your mind? Type @ to mention or # for tags… (Ctrl+Enter to post)'
@@ -2257,6 +2291,11 @@ export const ComposerModal: React.FC = () => {
                           onChange={(val) =>
                             updateSegment(seg.id, (current) => ({ ...current, text: val }))
                           }
+                        />
+                        <FieldError
+                          id={segOverflowErrorId}
+                          message={segOverflowMessage}
+                          className="composer-overflow-error"
                         />
                       </div>
 
@@ -2401,30 +2440,44 @@ export const ComposerModal: React.FC = () => {
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                flexWrap: 'wrap',
+                flexDirection: 'column',
+                gap: 6,
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
                 border: '1px solid var(--border-subtle)',
                 background: 'var(--bg-surface-elevated)',
               }}
             >
-              <CalendarClock size={15} color="var(--accent-text)" aria-hidden="true" />
-              <label htmlFor="composer-schedule-at" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                Publish at:
-              </label>
-              <input
-                id="composer-schedule-at"
-                type="datetime-local"
-                className="input"
-                style={{ width: 'auto', flex: 1 }}
-                value={scheduledAt}
-                onChange={(e) => setScheduledAt(e.target.value)}
-              />
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Must be &ge; 5 min ahead
-              </span>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <CalendarClock size={15} color="var(--accent-text)" aria-hidden="true" />
+                <label htmlFor="composer-schedule-at" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Publish at:
+                </label>
+                <input
+                  id="composer-schedule-at"
+                  type="datetime-local"
+                  className="input"
+                  style={{ width: 'auto', flex: 1 }}
+                  aria-invalid={Boolean(scheduleError) || undefined}
+                  aria-describedby={scheduleError ? scheduleErrorId : undefined}
+                  value={scheduledAt}
+                  onChange={(e) => {
+                    setScheduledAt(e.target.value);
+                    if (scheduleError) setScheduleError(null);
+                  }}
+                />
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  Must be &ge; 5 min ahead
+                </span>
+              </div>
+              <FieldError id={scheduleErrorId} message={scheduleError} />
             </div>
           )}
 
@@ -2500,7 +2553,10 @@ export const ComposerModal: React.FC = () => {
                   aria-pressed={scheduleOpen}
                   aria-describedby={isThread ? 'composer-thread-schedule-note' : undefined}
                   disabled={isThread}
-                  onClick={() => setScheduleOpen((v) => !v)}
+                  onClick={() => {
+                    setScheduleOpen((v) => !v);
+                    setScheduleError(null);
+                  }}
                   title={
                     isThread
                       ? 'Scheduling is unavailable for multi-post threads'

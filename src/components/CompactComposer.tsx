@@ -45,6 +45,7 @@ import {
 import { ComposerErrorBanner } from './ComposerErrorBanner';
 import { ComposerUploadItemRow } from './ComposerUploadItemRow';
 import { FileUploadButton } from './FileUploadButton';
+import { FieldError, mergeDescribedBy } from './FormField';
 import { MentionTextarea } from './MentionTextarea';
 
 const QuickEmojiPickerPopover = lazy(() =>
@@ -149,6 +150,7 @@ export const CompactComposer = React.memo(
     const emojiPopoverId = useId();
     const syncedMediaRef = useRef<Map<string, string>>(new Map());
     const errorBannerId = useId();
+    const overflowErrorId = useId();
     const mediaCountRef = useRef(0);
 
     useEffect(() => {
@@ -368,6 +370,15 @@ export const CompactComposer = React.memo(
       countMastodonCharacters(text, capabilities.charactersReservedPerUrl) +
       (showCW ? Array.from(spoilerText).length : 0);
     const remaining = capabilities.maxCharacters - usedChars;
+    const isOverLimit = remaining < 0;
+    const overBy = isOverLimit ? Math.abs(remaining) : 0;
+    const overflowErrorMessage = isOverLimit
+      ? `Post exceeds the ${capabilities.maxCharacters}-character limit by ${overBy} ${overBy === 1 ? 'character' : 'characters'}.`
+      : null;
+    const textareaDescribedBy = mergeDescribedBy(
+      submitError ? errorBannerId : null,
+      isOverLimit ? overflowErrorId : null,
+    );
     const canSubmit =
       Boolean(client?.isAuthenticated) &&
       (text.trim().length > 0 || media.length > 0) &&
@@ -549,10 +560,17 @@ export const CompactComposer = React.memo(
           inputRef={textareaRef}
           className="textarea"
           style={{ minHeight }}
-          ariaDescribedBy={submitError ? errorBannerId : undefined}
+          ariaInvalid={Boolean(submitError) || isOverLimit}
+          ariaDescribedBy={textareaDescribedBy}
           placeholder={placeholder}
           value={text}
           onChange={handleUserChange}
+        />
+
+        <FieldError
+          id={overflowErrorId}
+          message={overflowErrorMessage}
+          className="composer-overflow-error"
         />
 
         {submitError && (
