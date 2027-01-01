@@ -78,6 +78,7 @@ const GifvVideo: React.FC<GifvVideoProps> = ({ attachment, autoplayGifs }) => {
 interface MediaGridProps {
   attachments: MediaAttachment[];
   sensitive?: boolean;
+  toggleRevealSeq?: number;
 }
 
 function focalPosition(att: MediaAttachment): string | undefined {
@@ -88,12 +89,25 @@ function focalPosition(att: MediaAttachment): string | undefined {
   return `${x}% ${y}%`;
 }
 
-export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = false }) => {
+export const MediaGrid: React.FC<MediaGridProps> = ({
+  attachments,
+  sensitive = false,
+  toggleRevealSeq = 0,
+}) => {
   const { prefs } = useAppPrefs();
   const { openLightbox } = useAppActions();
   const [revealed, setRevealed] = useState(!sensitive);
+  const lastToggleSeqRef = useRef(toggleRevealSeq);
   const [activeAltId, setActiveAltId] = useState<string | null>(null);
   const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (toggleRevealSeq === lastToggleSeqRef.current) return;
+    lastToggleSeqRef.current = toggleRevealSeq;
+    if (sensitive) {
+      setRevealed((prev) => !prev);
+    }
+  }, [toggleRevealSeq, sensitive]);
 
   if (!attachments.length) return null;
 

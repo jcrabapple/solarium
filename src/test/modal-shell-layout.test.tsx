@@ -390,7 +390,7 @@ describe('Modal card flex-column shell with pinned header and footer', () => {
     });
   });
 
-  it('structures ShortcutsModal via ModalShell with 480px max width and Escape dismissal', async () => {
+  it('structures ShortcutsModal via ModalShell with 740px max width and Escape dismissal', async () => {
     const user = userEvent.setup();
     render(
       <AppProvider>
@@ -402,7 +402,7 @@ describe('Modal card flex-column shell with pinned header and footer', () => {
     const shortcutsDialog = await screen.findByRole('dialog', { name: /keyboard shortcuts/i });
     const shortcutsCard = shortcutsDialog.querySelector('.modal-card') as HTMLElement | null;
     expect(shortcutsCard).toBeTruthy();
-    expect(shortcutsCard!.style.maxWidth).toBe('480px');
+    expect(shortcutsCard!.style.maxWidth).toBe('740px');
     expect(shortcutsCard!.querySelector('.modal-header')).toBeTruthy();
     expect(shortcutsCard!.querySelector('.modal-body')).toBeTruthy();
     expect(shortcutsCard!.querySelector('.modal-footer')).toBeNull();

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { Bell, Compass, Home, Mail, Menu, PenSquare, Search, Settings, Sun } from 'lucide-react';
 import {
   AppProvider,
@@ -20,7 +20,11 @@ import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
 import { TimelineView } from './components/TimelineView';
 import { formatDocumentTitle, routeToPath, routeToTitle } from './utils/routing';
-import { useCharacterShortcut } from './utils/useCharacterShortcut';
+import {
+  setNavigationChordPending,
+  setOverlayModalOpen,
+  useCharacterShortcut,
+} from './utils/useCharacterShortcut';
 import { useChromeScrollOffsets } from './utils/useChromeScrollOffsets';
 import { useCompactViewport } from './utils/useCompactViewport';
 import { capturePendingDialogTrigger } from './utils/useDialogFocusTrap';
@@ -88,8 +92,11 @@ const ModalLoadingFallback: React.FC = () => (
   </div>
 );
 
+const NAV_CHORD_TIMEOUT_MS = 1000;
+
 const GlobalKeyboardShortcuts: React.FC = () => {
-  const { activeSession } = useAppSession();
+  const { activeSession, currentAccount } = useAppSession();
+  const { prefs } = useAppPrefs();
   const { inspector } = useAppInspector();
   const { mobileMenuOpen, mobileSearchOpen } = useAppDrawers();
   const {
@@ -106,6 +113,7 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     draftsModalOpen,
   } = useAppModals();
   const {
+    navigate,
     closeInspector,
     openComposer,
     openGuestInteraction,
@@ -116,6 +124,46 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     setMobileSearchOpen,
     resolveConfirm,
   } = useAppActions();
+
+  const pendingChordRef = useRef(false);
+  const chordTimerRef = useRef<number | null>(null);
+
+  const clearPendingChord = useCallback(() => {
+    if (chordTimerRef.current !== null) {
+      window.clearTimeout(chordTimerRef.current);
+      chordTimerRef.current = null;
+    }
+    pendingChordRef.current = false;
+    setNavigationChordPending(false);
+  }, []);
+
+  const hasNonShortcutsOverlayModal =
+    composer.open ||
+    editProfileOpen ||
+    Boolean(reportTarget) ||
+    Boolean(filterPostTarget) ||
+    Boolean(guestInteraction) ||
+    scheduledModalOpen ||
+    draftsModalOpen ||
+    Boolean(lightbox) ||
+    authModalOpen;
+  const hasOverlayModal = hasNonShortcutsOverlayModal || shortcutsOpen;
+  const hasAnyModal = hasOverlayModal || Boolean(confirmDialog);
+
+  useEffect(() => {
+    setOverlayModalOpen(hasAnyModal);
+    if (hasAnyModal || !prefs.enableKeyboardShortcuts || !activeSession) {
+      clearPendingChord();
+    }
+  }, [hasAnyModal, prefs.enableKeyboardShortcuts, activeSession, clearPendingChord]);
+
+  useEffect(
+    () => () => {
+      clearPendingChord();
+      setOverlayModalOpen(false);
+    },
+    [clearPendingChord],
+  );
 
   // Global Escape handler (always active even when character shortcuts are disabled)
   useEffect(() => {
@@ -177,21 +225,79 @@ const GlobalKeyboardShortcuts: React.FC = () => {
     draftsModalOpen,
   ]);
 
-  // Global single-character shortcuts (n, ?)
-  useCharacterShortcut((e) => {
-    if (confirmDialog) return;
-    if (e.key === 'n' && activeSession) {
-      e.preventDefault();
-      if (activeSession.mode !== 'public') {
-        openComposer();
-      } else {
-        openGuestInteraction({ action: 'compose' });
+  // Global single-character shortcuts (g chords, n, ?)
+  useCharacterShortcut(
+    (e) => {
+      if (pendingChordRef.current) {
+        if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') {
+          return;
+        }
+        clearPendingChord();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.key === 'Escape' || !activeSession || hasAnyModal) {
+          return;
+        }
+        const authed = activeSession.mode !== 'public';
+        switch (e.key) {
+          case 'h':
+            navigate(authed ? { view: 'home' } : { view: 'local' });
+            break;
+          case 'n':
+            if (authed) navigate({ view: 'notifications' });
+            break;
+          case 'e':
+            navigate({ view: 'explore' });
+            break;
+          case 'p':
+            if (authed && currentAccount) {
+              navigate({ view: 'profile', accountId: currentAccount.id });
+            }
+            break;
+          case 'b':
+            if (authed) navigate({ view: 'bookmarks' });
+            break;
+          case 'f':
+            if (authed) navigate({ view: 'favourites' });
+            break;
+          case 'l':
+            navigate({ view: 'local' });
+            break;
+          default:
+            break;
+        }
+        return;
       }
-    } else if (e.key === '?') {
-      e.preventDefault();
-      setShortcutsOpen(!shortcutsOpen);
-    }
-  });
+
+      if (confirmDialog) return;
+
+      if (e.key === '?' && !hasNonShortcutsOverlayModal) {
+        e.preventDefault();
+        setShortcutsOpen(!shortcutsOpen);
+        return;
+      }
+
+      if (hasAnyModal || !activeSession) return;
+
+      if (e.key === 'g') {
+        e.preventDefault();
+        pendingChordRef.current = true;
+        setNavigationChordPending(true);
+        chordTimerRef.current = window.setTimeout(() => {
+          clearPendingChord();
+        }, NAV_CHORD_TIMEOUT_MS);
+      } else if (e.key === 'n') {
+        e.preventDefault();
+        if (activeSession.mode !== 'public') {
+          openComposer();
+        } else {
+          openGuestInteraction({ action: 'compose' });
+        }
+      }
+    },
+    true,
+    { capture: true },
+  );
 
   return null;
 };
