@@ -52,6 +52,52 @@ function setScrollMetrics(
   }
 }
 
+function makeRect(left: number, width: number): DOMRect {
+  return {
+    x: left,
+    y: 0,
+    left,
+    right: left + width,
+    top: 0,
+    bottom: 44,
+    width,
+    height: 44,
+    toJSON() {
+      return this;
+    },
+  } as DOMRect;
+}
+
+function mockHorizontalLayout(
+  tablist: HTMLElement,
+  tabs: HTMLElement[],
+  {
+    clientWidth,
+    tabWidths,
+    scrollLeft = 0,
+    containerLeft = 0,
+  }: {
+    clientWidth: number;
+    tabWidths: number[];
+    scrollLeft?: number;
+    containerLeft?: number;
+  },
+) {
+  const scrollWidth = tabWidths.reduce((sum, w) => sum + w, 0);
+  setScrollMetrics(tablist, { clientWidth, scrollWidth, scrollLeft });
+  tablist.getBoundingClientRect = () => makeRect(containerLeft, clientWidth);
+
+  let offset = 0;
+  tabs.forEach((tab, index) => {
+    const start = offset;
+    const width = tabWidths[index] ?? 100;
+    offset += width;
+    tab.getBoundingClientRect = () => makeRect(containerLeft + start - tablist.scrollLeft, width);
+  });
+
+  return { scrollWidth, maxScroll: Math.max(0, scrollWidth - clientWidth) };
+}
+
 function StatefulTabBar({
   items = SETTINGS_ITEMS,
   initialActive = items[0].id,
@@ -195,7 +241,7 @@ describe('TabBar overflow cues, scroll buttons, and keyboard navigation', () => 
     expect(scrollByMock).toHaveBeenCalledWith({ left: -375, behavior: 'auto' });
   });
 
-  it('preserves WAI-ARIA tablist semantics, keyboard navigation, and scrolls active tab into view', async () => {
+  it('preserves WAI-ARIA tablist semantics, keyboard navigation, and scrolls active tab horizontally without scrollIntoView', async () => {
     const user = userEvent.setup();
     render(<StatefulTabBar />);
 
@@ -203,40 +249,177 @@ describe('TabBar overflow cues, scroll buttons, and keyboard navigation', () => 
     const tabs = within(tablist).getAllByRole('tab');
     expect(tabs).toHaveLength(6);
 
+    // 6 tabs totaling 709px inside a 506px container (maxScroll = 203)
+    const { maxScroll } = mockHorizontalLayout(tablist, tabs, {
+      clientWidth: 506,
+      tabWidths: [100, 110, 130, 80, 110, 179],
+      scrollLeft: 0,
+    });
+    const scrollToMock = vi.fn(({ left }: ScrollToOptions) => {
+      tablist.scrollLeft = Math.max(0, Math.min(maxScroll, left ?? 0));
+      fireEvent.scroll(tablist);
+    });
+    tablist.scrollTo = scrollToMock as unknown as typeof tablist.scrollTo;
+
     // Scroll buttons are never placed inside role="tablist"
-    setScrollMetrics(tablist, { clientWidth: 506, scrollWidth: 709, scrollLeft: 0 });
     act(() => {
       MockResizeObserver.instances[0]?.trigger();
     });
     expect(within(tablist).queryByRole('button', { name: 'Scroll tabs right' })).not.toBeInTheDocument();
 
     scrollIntoViewSpy.mockClear();
+    scrollToMock.mockClear();
     tabs[0].focus();
+    expect(scrollToMock).not.toHaveBeenCalled();
+
     await user.keyboard('{End}');
 
     const aboutTab = screen.getByRole('tab', { name: 'About & Diagnostics' });
     expect(aboutTab).toHaveFocus();
     expect(aboutTab).toHaveAttribute('aria-selected', 'true');
     expect(aboutTab).toHaveAttribute('tabindex', '0');
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: 'nearest',
-      inline: 'nearest',
+    expect(scrollToMock).toHaveBeenCalledWith({
+      left: maxScroll,
       behavior: 'smooth',
     });
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
 
     // Respect reduced motion on keyboard navigation
     document.documentElement.dataset.reduceMotion = 'true';
-    scrollIntoViewSpy.mockClear();
+    scrollToMock.mockClear();
     await user.keyboard('{Home}');
 
     const prefsTab = screen.getByRole('tab', { name: 'Preferences' });
     expect(prefsTab).toHaveFocus();
     expect(prefsTab).toHaveAttribute('aria-selected', 'true');
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: 'nearest',
-      inline: 'nearest',
+    expect(scrollToMock).toHaveBeenCalledWith({
+      left: 0,
       behavior: 'auto',
     });
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+  });
+
+  it('reveals an off-screen initial activeId on mount with behavior auto without scrolling window', () => {
+    const windowScrollToSpy = vi.spyOn(window, 'scrollTo');
+    const scrollerScrollToMock = vi.fn();
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const originalScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    const originalScrollTo = HTMLElement.prototype.scrollTo;
+
+    const tabOffsets: Record<string, { left: number; width: number }> = {
+      'settings-tab-preferences': { left: 0, width: 120 },
+      'settings-tab-notifications': { left: 120, width: 120 },
+      'settings-tab-account': { left: 240, width: 160 },
+      'settings-tab-filters': { left: 400, width: 100 },
+      'settings-tab-moderation': { left: 500, width: 120 },
+      'settings-tab-about': { left: 620, width: 180 },
+    };
+
+    try {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get() {
+          return this.getAttribute?.('role') === 'tablist' ? 390 : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+        configurable: true,
+        get() {
+          return this.getAttribute?.('role') === 'tablist' ? 800 : 0;
+        },
+      });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this.getAttribute?.('role') === 'tablist') {
+          return makeRect(0, 390);
+        }
+        const entry = tabOffsets[this.id];
+        if (entry) {
+          const parentScrollLeft = this.parentElement?.scrollLeft ?? 0;
+          return makeRect(entry.left - parentScrollLeft, entry.width);
+        }
+        return makeRect(0, 0);
+      };
+      HTMLElement.prototype.scrollTo = scrollerScrollToMock as unknown as typeof HTMLElement.prototype.scrollTo;
+
+      render(<StatefulTabBar initialActive="moderation" />);
+
+      // moderation tab spans [500, 620]; with 390px viewport + 44px inline padding:
+      // target = 620 - 390 + 44 = 274 (clamped within [0, 410])
+      expect(scrollerScrollToMock).toHaveBeenCalledTimes(1);
+      expect(scrollerScrollToMock).toHaveBeenCalledWith({
+        left: 274,
+        behavior: 'auto',
+      });
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+      expect(windowScrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      windowScrollToSpy.mockRestore();
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+      HTMLElement.prototype.scrollTo = originalScrollTo;
+      if (originalClientWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth);
+      } else {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+      }
+      if (originalScrollWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollWidth', originalScrollWidth);
+      } else {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollWidth;
+      }
+    }
+  });
+
+  it('applies 44px inline scroll padding on both edges, skips scrolling visible tabs, and falls back to scrollLeft', async () => {
+    const user = userEvent.setup();
+    render(<StatefulTabBar />);
+
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    const tabs = within(tablist).getAllByRole('tab');
+
+    // 6 tabs: [0..120], [120..240], [240..380], [380..480], [480..600], [600..760] => scrollWidth = 760, clientWidth = 400, maxScroll = 360
+    mockHorizontalLayout(tablist, tabs, {
+      clientWidth: 400,
+      tabWidths: [120, 120, 140, 100, 120, 160],
+      scrollLeft: 0,
+    });
+    const scrollToMock = vi.fn(({ left }: ScrollToOptions) => {
+      tablist.scrollLeft = Math.max(0, Math.min(360, left ?? 0));
+      fireEvent.scroll(tablist);
+    });
+    tablist.scrollTo = scrollToMock as unknown as typeof tablist.scrollTo;
+
+    act(() => {
+      MockResizeObserver.instances[0]?.trigger();
+    });
+    scrollToMock.mockClear();
+
+    // Selecting tab 1 ([120..240]) is fully within [0..356] -> no scroll
+    await user.click(tabs[1]);
+    expect(scrollToMock).not.toHaveBeenCalled();
+
+    // Selecting tab 3 ([380..480]) exceeds right visible edge (400 - 44 = 356) -> scroll to 480 - 400 + 44 = 124
+    await user.click(tabs[3]);
+    expect(scrollToMock).toHaveBeenCalledWith({ left: 124, behavior: 'smooth' });
+    flushAnimationFrames();
+
+    // Scroll far right (scrollLeft = 300), then select tab 2 ([240..380]) which is behind left edge (300 + 44 = 344)
+    tablist.scrollLeft = 300;
+    fireEvent.scroll(tablist);
+    flushAnimationFrames();
+    scrollToMock.mockClear();
+
+    await user.click(tabs[2]);
+    // target = 240 - 44 = 196
+    expect(scrollToMock).toHaveBeenCalledWith({ left: 196, behavior: 'smooth' });
+
+    // Remove scrollTo to verify scrollLeft fallback + overflow cue update
+    tablist.scrollTo = undefined as unknown as typeof tablist.scrollTo;
+    await user.click(tabs[5]);
+    expect(tablist.scrollLeft).toBe(360);
+    expect(screen.getByRole('button', { name: 'Scroll tabs left' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).not.toBeInTheDocument();
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
   });
 
   function spyLayoutReads(

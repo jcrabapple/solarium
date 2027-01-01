@@ -18,8 +18,25 @@ export interface TabBarProps<T extends string = string> {
 }
 
 const EDGE_EPSILON = 2;
+const DEFAULT_SCROLL_PADDING_INLINE = 44;
 
 type PendingScrollButtonFocus = 'left' | 'right' | 'active-tab' | null;
+
+function parseScrollPadding(value: string | undefined): number {
+  if (!value) return DEFAULT_SCROLL_PADDING_INLINE;
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_SCROLL_PADDING_INLINE;
+}
+
+function getInlineScrollPadding(scroller: HTMLElement): { start: number; end: number } {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return { start: DEFAULT_SCROLL_PADDING_INLINE, end: DEFAULT_SCROLL_PADDING_INLINE };
+  }
+  const style = window.getComputedStyle(scroller);
+  const start = parseScrollPadding(style.scrollPaddingLeft || style.scrollPaddingInlineStart);
+  const end = parseScrollPadding(style.scrollPaddingRight || style.scrollPaddingInlineEnd);
+  return { start, end };
+}
 
 function prefersReducedMotion(): boolean {
   if (typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true') {
@@ -91,12 +108,61 @@ export function TabBar<T extends string>({
     setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
 
-  const scrollTabIntoView = useCallback((id: T, instant = false) => {
-    const el = tabRefs.current[id];
-    if (!el || typeof el.scrollIntoView !== 'function') return;
-    const behavior: ScrollBehavior = instant || prefersReducedMotion() ? 'auto' : 'smooth';
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
-  }, []);
+  const scrollTabIntoView = useCallback(
+    (id: T, instant = false) => {
+      const scroller = scrollerRef.current;
+      const tab = tabRefs.current[id];
+      if (!scroller || !tab) return;
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const tabRect = tab.getBoundingClientRect();
+      const scrollerWidth = scrollerRect.width || scrollerRect.right - scrollerRect.left;
+      const tabWidth = tabRect.width || tabRect.right - tabRect.left;
+      if (scrollerWidth <= 0 || tabWidth <= 0) return;
+
+      const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      if (maxScroll <= 0) return;
+
+      const currentScrollLeft = scroller.scrollLeft;
+      const tabLeft = tabRect.left - scrollerRect.left + currentScrollLeft;
+      const tabRight = tabRect.right - scrollerRect.left + currentScrollLeft;
+
+      const { start: padStart, end: padEnd } = getInlineScrollPadding(scroller);
+      const visibleStart = currentScrollLeft + (currentScrollLeft > EDGE_EPSILON ? padStart : 0);
+      const visibleEnd =
+        currentScrollLeft +
+        scroller.clientWidth -
+        (maxScroll - currentScrollLeft > EDGE_EPSILON ? padEnd : 0);
+
+      if (tabLeft >= visibleStart && tabRight <= visibleEnd) {
+        return;
+      }
+
+      let targetScrollLeft = currentScrollLeft;
+      if (tabLeft < visibleStart) {
+        targetScrollLeft = tabLeft - padStart;
+      } else if (tabRight > visibleEnd) {
+        targetScrollLeft = Math.min(tabRight - scroller.clientWidth + padEnd, tabLeft - padStart);
+      }
+
+      const clampedTarget = Math.max(0, Math.min(maxScroll, Math.round(targetScrollLeft)));
+      if (clampedTarget === Math.round(currentScrollLeft)) {
+        return;
+      }
+
+      const behavior: ScrollBehavior = instant || prefersReducedMotion() ? 'auto' : 'smooth';
+      if (typeof scroller.scrollTo === 'function') {
+        scroller.scrollTo({
+          left: clampedTarget,
+          behavior,
+        });
+      } else {
+        scroller.scrollLeft = clampedTarget;
+        updateOverflow();
+      }
+    },
+    [updateOverflow],
+  );
 
   useLayoutEffect(() => {
     updateOverflow();
