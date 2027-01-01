@@ -441,17 +441,19 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
 
     await user.click(await screen.findByRole('button', { name: /Try interactive demo/i }));
 
-    // Demo mode triggers a global toast and populates the polite live region
+    // Demo mode triggers a decorative visual toast and populates the single polite live region
     let initialToast: Element | null = null;
     await waitFor(() => {
-      initialToast = document.querySelector('.toast[role="status"]');
+      initialToast = document.querySelector('.toast');
       expect(initialToast).not.toBeNull();
     });
+    expect(initialToast).toHaveAttribute('aria-hidden', 'true');
+    expect(initialToast).not.toHaveAttribute('role');
     const toastText = initialToast!.textContent ?? '';
     expect(toastText).toContain('Launched interactive Mastodon 5.0 demo workspace');
 
     const getFeedbackLiveRegion = () =>
-      Array.from(document.querySelectorAll('.sr-only[aria-live="polite"][aria-atomic="true"]')).find(
+      Array.from(document.querySelectorAll('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]')).find(
         (el) => el.textContent === toastText,
       ) ?? null;
 

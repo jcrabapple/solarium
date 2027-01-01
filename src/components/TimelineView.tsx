@@ -36,6 +36,7 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar } from './ActiveFilterBar';
+import { LiveStatus } from './LiveStatus';
 import { OfflineBanner } from './OfflineBanner';
 import { WindowedChunk } from './WindowedChunk';
 
@@ -1405,6 +1406,20 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
           </div>
         </div>
       )}
+
+      <LiveStatus srOnly>
+        {visibleQueued.length > 0
+          ? `${visibleQueued.length} new ${
+              queuedOnlyBoosts
+                ? visibleQueued.length === 1
+                  ? 'boost'
+                  : 'boosts'
+                : visibleQueued.length === 1
+                  ? 'post'
+                  : 'posts'
+            } available.`
+          : ''}
+      </LiveStatus>
 
       {visibleQueued.length > 0 && (
         <div className="new-posts-bar">

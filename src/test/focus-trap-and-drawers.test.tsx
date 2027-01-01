@@ -293,7 +293,7 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
     expect(isElementInert(document.querySelector('.skip-link'))).toBe(true);
     expect(isElementInert(leftDialog)).toBe(false);
     const announcer = document.querySelector<HTMLElement>(
-      '.sr-only[aria-live="polite"][aria-atomic="true"]:not([role])',
+      '[data-feedback-announcer].sr-only[role="status"][aria-live="polite"][aria-atomic="true"]',
     );
     expect(announcer).not.toBeNull();
     expect(isElementInert(announcer)).toBe(false);
@@ -363,7 +363,7 @@ describe('Drawer dialog semantics, reactive breakpoints, background inertness, a
     expect(isElementInert(document.querySelector('.app-shell'))).toBe(true);
     expect(isElementInert(document.querySelector('nav.mobile-nav'))).toBe(true);
     const announcer = document.querySelector<HTMLElement>(
-      '.sr-only[aria-live="polite"][aria-atomic="true"]:not([role])',
+      '[data-feedback-announcer].sr-only[role="status"][aria-live="polite"][aria-atomic="true"]',
     );
     expect(announcer).not.toBeNull();
     expect(isElementInert(announcer)).toBe(false);

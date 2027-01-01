@@ -368,9 +368,11 @@ describe('OAuth callback error handling and global auth alerts', () => {
       'Sign-in was canceled on fosstodon.org. Click Sign in below to try again.',
     );
 
-    // Toast is also shown
+    // Toast is also shown (decorative) and announced via the single polite live region
     await waitFor(() => {
-      const toast = document.querySelector('.toast[role="status"]');
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
       expect(toast).toHaveTextContent('Sign-in canceled on fosstodon.org');
     });
 
@@ -409,9 +411,11 @@ describe('OAuth callback error handling and global auth alerts', () => {
     const alert = within(dialog).getByRole('alert');
     expect(alert).toHaveTextContent(/Token exchange failed on mastodon\.social \(HTTP 400\)/i);
 
-    // Toast announces the failure
+    // Toast shows the failure visually (decorative) while LiveStatus announces it once
     await waitFor(() => {
-      const toast = document.querySelector('.toast[role="status"]');
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
       expect(toast).toHaveTextContent(/Token exchange failed on mastodon\.social \(HTTP 400\)/i);
     });
 

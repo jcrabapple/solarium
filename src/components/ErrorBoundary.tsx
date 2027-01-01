@@ -238,8 +238,8 @@ export class ErrorBoundary extends React.Component<
         : 'error-boundary-panel';
 
       return (
-        <Container className={containerClass} role="alert">
-          <div className="error-boundary-card">
+        <Container className={containerClass}>
+          <div className="error-boundary-card" role="alert">
             <ErrorCardContent
               title={this.props.title ?? 'This view could not load'}
               description={
@@ -256,8 +256,8 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <main className="auth-page" role="alert">
-        <div className="modal-card error-boundary-card" style={{ maxWidth: 480 }}>
+      <main className="auth-page">
+        <div className="modal-card error-boundary-card" role="alert" style={{ maxWidth: 480 }}>
           <ErrorCardContent
             isRoot
             title={this.props.title ?? 'Something went wrong'}

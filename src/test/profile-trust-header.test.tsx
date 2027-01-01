@@ -369,8 +369,10 @@ describe('ProfileView and ContextualInspector trust header & discovery bar', () 
     // Resolving familiar_followers populates up to 3 overlapping avatars + summary
     resolveFamiliar([{ id: 'elena', accounts: mutuals }]);
     const summaryText = 'Followed by Kai Takahashi, Mira Lindqvist, and 2 others you follow';
-    const familiarRow = await screen.findByLabelText(summaryText);
+    const familiarText = await screen.findByText(summaryText);
+    const familiarRow = familiarText.closest('.profile-familiar-followers') as HTMLElement;
     expect(familiarRow).toBeInTheDocument();
+    expect(familiarRow).not.toHaveAttribute('aria-label');
     expect(familiarRow.querySelectorAll('img.profile-familiar-avatar')).toHaveLength(3);
   });
 

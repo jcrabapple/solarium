@@ -11,6 +11,7 @@ import {
   formatFilterContexts,
   formatScheduledTimestamp,
 } from '../utils/labels';
+import { LiveStatus } from './LiveStatus';
 import { ViewErrorState } from './ViewErrorState';
 
 const EXPIRATION_OPTIONS: Array<[string, string]> = [
@@ -374,20 +375,30 @@ export const SettingsFiltersPanel: React.FC = () => {
 
       {formOpen && !editingId && renderForm()}
 
-      {loading ? (
-        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Loading filters…</div>
-      ) : loadError ? (
+      {(() => {
+        const statusMessage = loading
+          ? 'Loading filters…'
+          : !loadError && filters.length === 0
+            ? 'No content filters configured yet.'
+            : '';
+        return (
+          <LiveStatus
+            srOnly={!statusMessage}
+            style={statusMessage ? { fontSize: '0.84rem', color: 'var(--text-muted)' } : undefined}
+          >
+            {statusMessage}
+          </LiveStatus>
+        );
+      })()}
+
+      {loading ? null : loadError ? (
         <ViewErrorState
           variant="banner"
           compact
           message={loadError}
           onRetry={filtersState.retry}
         />
-      ) : filters.length === 0 ? (
-        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-          No content filters configured yet.
-        </div>
-      ) : (
+      ) : filters.length === 0 ? null : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {filters.map((f) =>
             formOpen && editingId === f.id ? (

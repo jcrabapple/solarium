@@ -15,6 +15,7 @@ import {
 } from './state/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LeftRail } from './components/LeftRail';
+import { LiveStatus } from './components/LiveStatus';
 import { OfflineBanner } from './components/OfflineBanner';
 import { RightRail } from './components/RightRail';
 import { CardSkeleton, StatusSkeleton } from './components/Skeleton';
@@ -301,21 +302,21 @@ const OverlayModalsHost: React.FC = () => {
   );
 };
 
-const FeedbackAnnouncer: React.FC = () => {
+export const FeedbackAnnouncer: React.FC = () => {
   const { toast, liveMessage } = useAppFeedback();
   const { lightbox } = useAppModals();
 
   return (
     <>
       {toast && !lightbox && (
-        <div className="toast" role="status">
+        <div className="toast" aria-hidden="true">
           {toast}
         </div>
       )}
 
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
+      <LiveStatus srOnly data-feedback-announcer="true">
         {liveMessage}
-      </div>
+      </LiveStatus>
     </>
   );
 };
