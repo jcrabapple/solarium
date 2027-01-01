@@ -147,6 +147,10 @@ export interface IMastodonClient {
     id: string,
     opts?: { max_id?: string; limit?: number },
   ): Promise<PaginatedResult<Account>>;
+  getStatusQuotes(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Status>>;
   fetchRemoteContext(
     host: string,
     remoteStatusId: string,
@@ -1130,6 +1134,17 @@ export class RestMastodonClient implements IMastodonClient {
     const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
     const { data, link } = await this.requestWithMeta<Account[]>(
       `/api/v1/statuses/${encodeURIComponent(id)}/favourited_by${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async getStatusQuotes(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Status>> {
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Status[]>(
+      `/api/v1/statuses/${encodeURIComponent(id)}/quotes${query}`,
     );
     return { items: data, nextMaxId: parseNextMaxId(link) };
   }

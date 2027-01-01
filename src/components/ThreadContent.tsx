@@ -13,6 +13,7 @@ import {
   GitBranch,
   Globe,
   MessageCircle,
+  Quote,
   RefreshCw,
   Repeat2,
   Star,
@@ -84,7 +85,7 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
   onBack,
   backLabel = 'Home',
 }) => {
-  const { client, currentAccount } = useAppSession();
+  const { client, capabilities, currentAccount } = useAppSession();
   const { prefs } = useAppPrefs();
   const {
     openInspector,
@@ -1281,6 +1282,19 @@ export const ThreadContent: React.FC<ThreadContentProps> = ({
                 <strong>{threadStatus.favourites_count}</strong>
                 <span>{threadStatus.favourites_count === 1 ? 'Favorite' : 'Favorites'}</span>
               </button>
+              {capabilities?.quoteAuthoring && (
+                <button
+                  type="button"
+                  className="thread-reaction-stat-btn"
+                  onClick={() =>
+                    openInspector({ kind: 'reactions', statusId: threadStatus.id, tab: 'quotes' })
+                  }
+                >
+                  <Quote size={14} aria-hidden="true" />
+                  <strong>{threadStatus.quotes_count ?? 0}</strong>
+                  <span>{(threadStatus.quotes_count ?? 0) === 1 ? 'Quote' : 'Quotes'}</span>
+                </button>
+              )}
             </div>
           </div>
 
