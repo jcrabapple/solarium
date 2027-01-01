@@ -4478,6 +4478,34 @@ button {
 .profile-stat-value {
   color: var(--text-primary);
 }
+.profile-stat-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.profile-stat-btn:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.profile-stat-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.profile-stat-btn.is-active,
+.profile-stat-btn.is-active .profile-stat-value {
+  color: var(--accent-text);
+  font-weight: 600;
+}
 .profile-joined {
   display: inline-flex;
   align-items: center;

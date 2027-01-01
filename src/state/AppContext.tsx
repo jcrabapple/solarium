@@ -174,6 +174,7 @@ export function resolveRouteForSessionSwitch(
 }
 
 export type ReactionsTab = 'reblogs' | 'favourites' | 'quotes';
+export type SocialGraphTab = 'following' | 'followers';
 
 export type InspectorTarget =
   | {
@@ -184,6 +185,7 @@ export type InspectorTarget =
       focusNonce?: number;
     }
   | { kind: 'profile'; accountId: string }
+  | { kind: 'socialGraph'; accountId: string; tab?: SocialGraphTab }
   | { kind: 'history'; statusId: string }
   | { kind: 'reactions'; statusId: string; tab?: ReactionsTab }
   | { kind: 'collection'; collectionId: string };
@@ -2333,6 +2335,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       top.kind === target.kind &&
       ((top.kind === 'thread' && target.kind === 'thread' && top.statusId === target.statusId) ||
         (top.kind === 'profile' && target.kind === 'profile' && top.accountId === target.accountId) ||
+        (top.kind === 'socialGraph' &&
+          target.kind === 'socialGraph' &&
+          top.accountId === target.accountId) ||
         (top.kind === 'history' && target.kind === 'history' && top.statusId === target.statusId) ||
         (top.kind === 'reactions' && target.kind === 'reactions' && top.statusId === target.statusId) ||
         (top.kind === 'collection' && target.kind === 'collection' && top.collectionId === target.collectionId));
@@ -2355,6 +2360,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (top.kind === 'reactions' && target.kind === 'reactions') {
         const prevTab = top.tab ?? 'reblogs';
         const nextTab = target.tab ?? 'reblogs';
+        if (prevTab !== nextTab) {
+          const next = [...prev.slice(0, -1), { ...top, tab: nextTab }];
+          inspectorStackRef.current = next;
+          setInspectorStack(next);
+        }
+      }
+      if (top.kind === 'socialGraph' && target.kind === 'socialGraph') {
+        const prevTab = top.tab ?? 'followers';
+        const nextTab = target.tab ?? 'followers';
         if (prevTab !== nextTab) {
           const next = [...prev.slice(0, -1), { ...top, tab: nextTab }];
           inspectorStackRef.current = next;

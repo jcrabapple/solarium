@@ -190,6 +190,14 @@ export interface IMastodonClient {
   getAccount(id: string): Promise<Account>;
   getFollowing(id: string, limit?: number): Promise<Account[]>;
   getFollowers(id: string, limit?: number): Promise<Account[]>;
+  getFollowingPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>>;
+  getFollowersPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>>;
   searchAccounts(
     q: string,
     opts?: { following?: boolean; limit?: number } & RequestOptions,
@@ -1414,6 +1422,28 @@ export class RestMastodonClient implements IMastodonClient {
     } catch {
       return [];
     }
+  }
+
+  async getFollowingPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(
+      `/api/v1/accounts/${encodeURIComponent(id)}/following${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
+  }
+
+  async getFollowersPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const query = buildQuery({ max_id: opts?.max_id, limit: opts?.limit ?? 40 });
+    const { data, link } = await this.requestWithMeta<Account[]>(
+      `/api/v1/accounts/${encodeURIComponent(id)}/followers${query}`,
+    );
+    return { items: data, nextMaxId: parseNextMaxId(link) };
   }
 
   async searchAccounts(
