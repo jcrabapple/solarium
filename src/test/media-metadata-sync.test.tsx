@@ -7,7 +7,6 @@ import { ComposerModal } from '../components/ComposerModal';
 import { CompactComposer } from '../components/CompactComposer';
 import {
   getDraft,
-  listDrafts,
   QUICK_DRAFT_ID,
   resetDraftStoreForTests,
 } from '../utils/drafts';
@@ -414,8 +413,8 @@ describe('ComposerModal media update failure handling', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('preserves remaining posts as a reply draft when updateMedia fails mid-thread and allows retry', async () => {
-    const sessionId = seedDemoSession();
+  it('blocks thread publish before post 1 when a later segment fails updateMedia and publishes all chained posts on retry', async () => {
+    seedDemoSession();
     const user = userEvent.setup();
     const { getCtx } = renderComposerHarness();
 
@@ -465,31 +464,24 @@ describe('ComposerModal media update failure handling', () => {
 
     await user.click(within(dialog).getByRole('button', { name: /Publish thread \(3\)/i }));
 
-    // Post 1 published; post 2 blocked before createStatus
-    await waitFor(() => {
-      expect(createSpy).toHaveBeenCalledTimes(1);
-    });
-    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ status: 'Thread post 1' }));
-
-    // Remaining 2 posts are preserved in the modal and saved as a reply draft to st-thread-1
-    await waitFor(() => {
-      expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
-    });
-    const savedDrafts = await listDrafts(sessionId);
-    expect(savedDrafts).toHaveLength(1);
-    expect(savedDrafts[0].replyTo?.id).toBe('st-thread-1');
-    expect(savedDrafts[0].threadItems).toHaveLength(2);
-
     // Inline media failure banner offers Retry and Publish without alt text
     const retryBtn = await within(dialog).findByRole('button', { name: /^Retry$/i });
     expect(within(dialog).getByRole('button', { name: /^Publish without alt text$/i })).toBeInTheDocument();
 
-    // Clicking Retry updates m-seg2 and publishes posts 2 and 3 chained to st-thread-1
+    // Zero posts published; all 3 posts remain in the composer
+    expect(createSpy).toHaveBeenCalledTimes(0);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+
+    // Clicking Retry updates m-seg2 and publishes all 3 posts chained together
     await user.click(retryBtn);
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledTimes(3);
     });
     expect(updateSpy).toHaveBeenCalledTimes(2);
+    expect(createSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ status: 'Thread post 1', in_reply_to_id: undefined }),
+    );
     expect(createSpy).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ status: 'Thread post 2', in_reply_to_id: 'st-thread-1' }),
@@ -497,6 +489,193 @@ describe('ComposerModal media update failure handling', () => {
     expect(createSpy).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({ status: 'Thread post 3', in_reply_to_id: 'st-thread-2' }),
+    );
+  });
+
+  it('pre-syncs media metadata across all 3 thread segments in parallel before creating any status (4 phases instead of 6)', async () => {
+    seedDemoSession();
+    const user = userEvent.setup();
+    const { getCtx } = renderComposerHarness();
+
+    await waitFor(() => {
+      expect(getCtx()?.client?.isAuthenticated).toBe(true);
+    });
+    const client = getCtx().client!;
+
+    let uploadCounter = 0;
+    vi.spyOn(client, 'uploadMedia').mockImplementation(async () => {
+      uploadCounter += 1;
+      return makeMediaAttachment(`m-t${uploadCounter}`);
+    });
+
+    const events: string[] = [];
+    const deferredUpdates: Array<{ id: string; resolve: () => void }> = [];
+    const updateSpy = vi.spyOn(client, 'updateMedia').mockImplementation((id) => {
+      events.push(`update:start:${id}`);
+      return new Promise<MediaAttachment>((resolve) => {
+        deferredUpdates.push({
+          id,
+          resolve: () => {
+            events.push(`update:end:${id}`);
+            resolve(makeMediaAttachment(id));
+          },
+        });
+      });
+    });
+
+    let statusCounter = 0;
+    const createSpy = vi.spyOn(client, 'createStatus').mockImplementation(async (params) => {
+      statusCounter += 1;
+      events.push(`create:${statusCounter}`);
+      return makeStatus(`st-par-${statusCounter}`, params.status, params.in_reply_to_id ?? null);
+    });
+
+    act(() => {
+      getCtx().openComposer();
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.type(within(dialog).getByPlaceholderText(/What’s on your mind/i), 'Parallel post 1');
+    await user.click(within(dialog).getByRole('button', { name: /Add post to thread/i }));
+    await user.click(within(dialog).getByRole('button', { name: /Add post to thread/i }));
+
+    const listItems = within(dialog).getAllByRole('listitem');
+    expect(listItems).toHaveLength(3);
+
+    // Attach media + alt text on post 1
+    const seg1FileInput = listItems[0].querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(seg1FileInput, { target: { files: [makeFile('p1.png')] } });
+    const seg1Alt = await within(listItems[0]).findByLabelText(/Alt description for post 1 attachment 1/i);
+    await user.type(seg1Alt, 'Alt 1');
+
+    // Fill post 2 and attach media + alt text
+    await user.type(within(listItems[1]).getByLabelText(/Post 2 of 3 text/i), 'Parallel post 2');
+    const seg2FileInput = listItems[1].querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(seg2FileInput, { target: { files: [makeFile('p2.png')] } });
+    const seg2Alt = await within(listItems[1]).findByLabelText(/Alt description for post 2 attachment 1/i);
+    await user.type(seg2Alt, 'Alt 2');
+
+    // Fill post 3 and attach media + alt text
+    await user.type(within(listItems[2]).getByLabelText(/Post 3 of 3 text/i), 'Parallel post 3');
+    const seg3FileInput = listItems[2].querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(seg3FileInput, { target: { files: [makeFile('p3.png')] } });
+    const seg3Alt = await within(listItems[2]).findByLabelText(/Alt description for post 3 attachment 1/i);
+    await user.type(seg3Alt, 'Alt 3');
+
+    await user.click(within(dialog).getByRole('button', { name: /Publish thread \(3\)/i }));
+
+    // All 3 updateMedia calls must start in parallel before any createStatus call
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(3);
+    });
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(deferredUpdates.map((d) => d.id)).toEqual(['m-t1', 'm-t2', 'm-t3']);
+
+    // Resolve all 3 metadata updates in phase 1
+    act(() => {
+      for (const deferred of deferredUpdates) {
+        deferred.resolve();
+      }
+    });
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(3);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /New Post/i })).not.toBeInTheDocument();
+    });
+
+    // Verify phase ordering: all 3 updateMedia calls start & finish before createStatus 1, 2, 3
+    expect(events).toEqual([
+      'update:start:m-t1',
+      'update:start:m-t2',
+      'update:start:m-t3',
+      'update:end:m-t1',
+      'update:end:m-t2',
+      'update:end:m-t3',
+      'create:1',
+      'create:2',
+      'create:3',
+    ]);
+    expect(createSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ status: 'Parallel post 1', in_reply_to_id: undefined }),
+    );
+    expect(createSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ status: 'Parallel post 2', in_reply_to_id: 'st-par-1' }),
+    );
+    expect(createSpy).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ status: 'Parallel post 3', in_reply_to_id: 'st-par-2' }),
+    );
+  });
+
+  it('skips pre-sync and publishes all thread segments when clicking Publish without alt text', async () => {
+    seedDemoSession();
+    const user = userEvent.setup();
+    const { getCtx } = renderComposerHarness();
+
+    await waitFor(() => {
+      expect(getCtx()?.client?.isAuthenticated).toBe(true);
+    });
+    const client = getCtx().client!;
+
+    let uploadCounter = 0;
+    vi.spyOn(client, 'uploadMedia').mockImplementation(async () => {
+      uploadCounter += 1;
+      return makeMediaAttachment(`m-ov-${uploadCounter}`);
+    });
+    const updateSpy = vi.spyOn(client, 'updateMedia').mockRejectedValue(new Error('503 Service Unavailable'));
+
+    let statusCounter = 0;
+    const createSpy = vi.spyOn(client, 'createStatus').mockImplementation(async (params) => {
+      statusCounter += 1;
+      return makeStatus(`st-ov-${statusCounter}`, params.status, params.in_reply_to_id ?? null);
+    });
+
+    act(() => {
+      getCtx().openComposer();
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: /New Post/i });
+    await user.type(within(dialog).getByPlaceholderText(/What’s on your mind/i), 'Override post 1');
+    await user.click(within(dialog).getByRole('button', { name: /Add post to thread/i }));
+
+    const listItems = within(dialog).getAllByRole('listitem');
+    expect(listItems).toHaveLength(2);
+
+    const seg1FileInput = listItems[0].querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(seg1FileInput, { target: { files: [makeFile('ov1.png')] } });
+    const seg1Alt = await within(listItems[0]).findByLabelText(/Alt description for post 1 attachment 1/i);
+    await user.type(seg1Alt, 'Alt 1');
+
+    await user.type(within(listItems[1]).getByLabelText(/Post 2 of 2 text/i), 'Override post 2');
+    const seg2FileInput = listItems[1].querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(seg2FileInput, { target: { files: [makeFile('ov2.png')] } });
+    const seg2Alt = await within(listItems[1]).findByLabelText(/Alt description for post 2 attachment 1/i);
+    await user.type(seg2Alt, 'Alt 2');
+
+    await user.click(within(dialog).getByRole('button', { name: /Publish thread \(2\)/i }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(/2 attachments/i);
+    expect(createSpy).not.toHaveBeenCalled();
+
+    updateSpy.mockClear();
+    await user.click(within(alert).getByRole('button', { name: /^Publish without alt text$/i }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ status: 'Override post 1', in_reply_to_id: undefined }),
+    );
+    expect(createSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ status: 'Override post 2', in_reply_to_id: 'st-ov-1' }),
     );
   });
 
