@@ -1604,6 +1604,37 @@ export class DemoMastodonClient implements IMastodonClient {
     return this.paginateAccounts(list, opts);
   }
 
+  async getStatusQuotes(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Status>> {
+    const target = this.data.allById.get(id);
+    const key = (target?.reblog ?? target)?.id ?? id;
+    const quoting = Array.from(this.data.allById.values())
+      .reverse()
+      .filter((s) => {
+        if (s.reblog) return false;
+        const quotedId = s.quote?.quoted_status_id ?? s.quote?.quoted_status?.id;
+        return quotedId === key && s.quote?.state === 'accepted';
+      })
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    const limit = Math.max(1, opts?.limit ?? 40);
+    let startIdx = 0;
+    if (opts?.max_id) {
+      const idx = quoting.findIndex((s) => s.id === opts.max_id);
+      if (idx === -1) return { items: [], nextMaxId: null };
+      startIdx = idx + 1;
+    }
+    const slice = quoting.slice(startIdx, startIdx + limit);
+    const hasMore = startIdx + slice.length < quoting.length;
+    const nextMaxId = hasMore && slice.length > 0 ? slice[slice.length - 1].id : null;
+    return {
+      items: structuredClone(slice),
+      nextMaxId,
+    };
+  }
+
   async createStatus(params: CreateStatusParams): Promise<Status> {
     this.statusSeq += 1;
     const id = `st-new-${Date.now()}-${this.statusSeq}`;

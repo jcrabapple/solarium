@@ -2392,6 +2392,12 @@ button {
   gap: 8px;
 }
 
+.reactions-quotes-list .status-card {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
 .reaction-account-row {
   display: flex;
   align-items: center;

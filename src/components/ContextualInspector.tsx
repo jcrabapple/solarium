@@ -36,6 +36,8 @@ import { TabBar } from './TabBar';
 import { ThreadContent } from './ThreadContent';
 import { ViewErrorState } from './ViewErrorState';
 
+type AccountReactionTab = 'reblogs' | 'favourites';
+
 interface ReactionTabState {
   items: Account[];
   nextMaxId: string | null;
@@ -45,7 +47,25 @@ interface ReactionTabState {
   error: string | null;
 }
 
+interface QuotesTabState {
+  items: Status[];
+  nextMaxId: string | null;
+  loaded: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+}
+
 const EMPTY_REACTION_TAB: ReactionTabState = {
+  items: [],
+  nextMaxId: null,
+  loaded: false,
+  loading: false,
+  loadingMore: false,
+  error: null,
+};
+
+const EMPTY_QUOTES_TAB: QuotesTabState = {
   items: [],
   nextMaxId: null,
   loaded: false,
@@ -77,10 +97,11 @@ export const ContextualInspector: React.FC = () => {
 
   const [edits, setEdits] = useState<StatusEdit[]>([]);
   const [reactionsStatus, setReactionsStatus] = useState<Status | null>(null);
-  const [reactionTabs, setReactionTabs] = useState<Record<ReactionsTab, ReactionTabState>>({
+  const [reactionTabs, setReactionTabs] = useState<Record<AccountReactionTab, ReactionTabState>>({
     reblogs: { ...EMPTY_REACTION_TAB },
     favourites: { ...EMPTY_REACTION_TAB },
   });
+  const [quotesTab, setQuotesTab] = useState<QuotesTabState>({ ...EMPTY_QUOTES_TAB });
   const [reactionRels, setReactionRels] = useState<Record<string, Relationship>>({});
   const [reactionFollowBusy, setReactionFollowBusy] = useState<Record<string, boolean>>({});
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
@@ -105,8 +126,11 @@ export const ContextualInspector: React.FC = () => {
         : inspector?.kind === 'collection'
           ? inspector.collectionId
           : null;
-  const activeReactionsTab: ReactionsTab =
+  const supportsQuotes = Boolean(capabilities?.quoteAuthoring);
+  const rawReactionsTab: ReactionsTab =
     inspector?.kind === 'reactions' ? (inspector.tab ?? 'reblogs') : 'reblogs';
+  const activeReactionsTab: ReactionsTab =
+    rawReactionsTab === 'quotes' && !supportsQuotes ? 'reblogs' : rawReactionsTab;
   const activeReactionsTabRef = useRef<ReactionsTab>(activeReactionsTab);
   activeReactionsTabRef.current = activeReactionsTab;
   const inspectorTargetIdRef = useRef<string | null>(inspectorTargetId);
@@ -172,40 +196,77 @@ export const ContextualInspector: React.FC = () => {
         if (!signal.cancelled) setEdits(list);
       } else if (inspectorKind === 'reactions') {
         const initialTab = activeReactionsTabRef.current;
-        const [st, page] = await Promise.all([
-          client.getStatus(inspectorTargetId),
-          initialTab === 'reblogs'
-            ? client.getStatusRebloggedBy(inspectorTargetId)
-            : client.getStatusFavouritedBy(inspectorTargetId),
-        ]);
-        const relMap = await fetchReactionRelationships(page.items);
-        if (!signal.cancelled) {
-          setReactionsStatus(st);
-          setReactionTabs({
-            reblogs:
-              initialTab === 'reblogs'
-                ? {
-                    items: page.items,
-                    nextMaxId: page.nextMaxId,
-                    loaded: true,
-                    loading: false,
-                    loadingMore: false,
-                    error: null,
-                  }
-                : { ...EMPTY_REACTION_TAB },
-            favourites:
-              initialTab === 'favourites'
-                ? {
-                    items: page.items,
-                    nextMaxId: page.nextMaxId,
-                    loaded: true,
-                    loading: false,
-                    loadingMore: false,
-                    error: null,
-                  }
-                : { ...EMPTY_REACTION_TAB },
-          });
-          setReactionRels(relMap);
+        if (initialTab === 'quotes') {
+          if (client.isAuthenticated) {
+            const [st, page] = await Promise.all([
+              client.getStatus(inspectorTargetId),
+              client.getStatusQuotes(inspectorTargetId),
+            ]);
+            if (!signal.cancelled) {
+              setReactionsStatus(st);
+              setReactionTabs({
+                reblogs: { ...EMPTY_REACTION_TAB },
+                favourites: { ...EMPTY_REACTION_TAB },
+              });
+              setQuotesTab({
+                items: page.items,
+                nextMaxId: page.nextMaxId,
+                loaded: true,
+                loading: false,
+                loadingMore: false,
+                error: null,
+              });
+              setReactionRels({});
+            }
+          } else {
+            const st = await client.getStatus(inspectorTargetId);
+            if (!signal.cancelled) {
+              setReactionsStatus(st);
+              setReactionTabs({
+                reblogs: { ...EMPTY_REACTION_TAB },
+                favourites: { ...EMPTY_REACTION_TAB },
+              });
+              setQuotesTab({ ...EMPTY_QUOTES_TAB });
+              setReactionRels({});
+            }
+          }
+        } else {
+          const [st, page] = await Promise.all([
+            client.getStatus(inspectorTargetId),
+            initialTab === 'reblogs'
+              ? client.getStatusRebloggedBy(inspectorTargetId)
+              : client.getStatusFavouritedBy(inspectorTargetId),
+          ]);
+          const relMap = await fetchReactionRelationships(page.items);
+          if (!signal.cancelled) {
+            setReactionsStatus(st);
+            setReactionTabs({
+              reblogs:
+                initialTab === 'reblogs'
+                  ? {
+                      items: page.items,
+                      nextMaxId: page.nextMaxId,
+                      loaded: true,
+                      loading: false,
+                      loadingMore: false,
+                      error: null,
+                    }
+                  : { ...EMPTY_REACTION_TAB },
+              favourites:
+                initialTab === 'favourites'
+                  ? {
+                      items: page.items,
+                      nextMaxId: page.nextMaxId,
+                      loaded: true,
+                      loading: false,
+                      loadingMore: false,
+                      error: null,
+                    }
+                  : { ...EMPTY_REACTION_TAB },
+            });
+            setQuotesTab({ ...EMPTY_QUOTES_TAB });
+            setReactionRels(relMap);
+          }
         }
       } else if (inspectorKind === 'collection') {
         const detail = await client.getCollection(inspectorTargetId);
@@ -228,6 +289,7 @@ export const ContextualInspector: React.FC = () => {
           reblogs: { ...EMPTY_REACTION_TAB },
           favourites: { ...EMPTY_REACTION_TAB },
         });
+        setQuotesTab({ ...EMPTY_QUOTES_TAB });
         setReactionRels({});
         setReactionFollowBusy({});
         setCollectionDetail(null);
@@ -284,16 +346,36 @@ export const ContextualInspector: React.FC = () => {
           ),
         );
         setReactionsStatus((prev) => (prev && prev.id === unwrapped.id ? unwrapped : prev));
+        setQuotesTab((prev) => ({
+          ...prev,
+          items: prev.items.map((p) =>
+            p.id === unwrapped.id
+              ? unwrapped
+              : p.reblog?.id === unwrapped.id
+                ? { ...p, reblog: unwrapped }
+                : p,
+          ),
+        }));
       } else if (ev.type === 'deleted') {
         setProfilePosts((prev) =>
           prev.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId),
         );
+        setQuotesTab((prev) => ({
+          ...prev,
+          items: prev.items.filter((p) => p.id !== ev.statusId && p.reblog?.id !== ev.statusId),
+        }));
       } else if (ev.type === 'accountHidden') {
         setProfilePosts((prev) =>
           prev.filter(
             (p) => p.account.id !== ev.accountId && p.reblog?.account.id !== ev.accountId,
           ),
         );
+        setQuotesTab((prev) => ({
+          ...prev,
+          items: prev.items.filter(
+            (p) => p.account.id !== ev.accountId && p.reblog?.account.id !== ev.accountId,
+          ),
+        }));
       }
     });
   }, [subscribeStatusMutation]);
@@ -301,6 +383,31 @@ export const ContextualInspector: React.FC = () => {
   const loadReactionsTab = useCallback(
     async (statusId: string, tab: ReactionsTab) => {
       if (!client) return;
+      if (tab === 'quotes') {
+        if (!client.isAuthenticated) return;
+        setQuotesTab((prev) => ({ ...prev, loading: true, error: null }));
+        try {
+          const page = await client.getStatusQuotes(statusId);
+          if (inspectorTargetIdRef.current !== statusId) return;
+          setQuotesTab({
+            items: page.items,
+            nextMaxId: page.nextMaxId,
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          });
+        } catch (err) {
+          if (inspectorTargetIdRef.current !== statusId) return;
+          setQuotesTab((prev) => ({
+            ...prev,
+            loading: false,
+            error: err instanceof Error ? err.message : 'Unable to load quotes',
+          }));
+        }
+        return;
+      }
+
       setReactionTabs((prev) => ({
         ...prev,
         [tab]: { ...prev[tab], loading: true, error: null },
@@ -343,26 +450,58 @@ export const ContextualInspector: React.FC = () => {
 
   useEffect(() => {
     if (inspectorKind !== 'reactions' || !inspectorTargetId || loading || inspectorState.error) return;
+    if (activeReactionsTab === 'quotes') {
+      if (client?.isAuthenticated && !quotesTab.loaded && !quotesTab.loading && !quotesTab.error) {
+        void loadReactionsTab(inspectorTargetId, 'quotes');
+      }
+      return;
+    }
     const tabState = reactionTabs[activeReactionsTab];
     if (!tabState.loaded && !tabState.loading && !tabState.error) {
       void loadReactionsTab(inspectorTargetId, activeReactionsTab);
     }
   }, [
+    client?.isAuthenticated,
     inspectorKind,
     inspectorTargetId,
     activeReactionsTab,
     loading,
     inspectorState.error,
     reactionTabs,
+    quotesTab,
     loadReactionsTab,
   ]);
 
   const handleLoadMoreReactions = useCallback(
     async (tab: ReactionsTab) => {
       if (!client || inspectorKind !== 'reactions' || !inspectorTargetId) return;
+      const statusId = inspectorTargetId;
+      if (tab === 'quotes') {
+        if (!client.isAuthenticated || !quotesTab.nextMaxId || quotesTab.loadingMore) return;
+        setQuotesTab((prev) => ({ ...prev, loadingMore: true }));
+        try {
+          const page = await client.getStatusQuotes(statusId, { max_id: quotesTab.nextMaxId });
+          if (inspectorTargetIdRef.current !== statusId) return;
+          setQuotesTab((prev) => {
+            const existingIds = new Set(prev.items.map((st) => st.id));
+            const merged = [...prev.items, ...page.items.filter((st) => !existingIds.has(st.id))];
+            return {
+              ...prev,
+              items: merged,
+              nextMaxId: page.nextMaxId,
+              loadingMore: false,
+            };
+          });
+        } catch (err) {
+          if (inspectorTargetIdRef.current !== statusId) return;
+          setQuotesTab((prev) => ({ ...prev, loadingMore: false }));
+          announce(err instanceof Error ? err.message : 'Unable to load more quotes');
+        }
+        return;
+      }
+
       const current = reactionTabs[tab];
       if (!current.nextMaxId || current.loadingMore) return;
-      const statusId = inspectorTargetId;
       setReactionTabs((prev) => ({
         ...prev,
         [tab]: { ...prev[tab], loadingMore: true },
@@ -399,7 +538,7 @@ export const ContextualInspector: React.FC = () => {
         announce(err instanceof Error ? err.message : 'Unable to load more accounts');
       }
     },
-    [client, inspectorKind, inspectorTargetId, reactionTabs, fetchReactionRelationships, announce],
+    [client, inspectorKind, inspectorTargetId, reactionTabs, quotesTab, fetchReactionRelationships, announce],
   );
 
   const handleToggleReactionFollow = useCallback(
@@ -588,38 +727,53 @@ export const ContextualInspector: React.FC = () => {
             ))}
           </div>
         ) : inspector.kind === 'reactions' ? (() => {
-          const currentTabState = reactionTabs[activeReactionsTab];
           const reblogsCount = reactionsStatus?.reblogs_count ?? null;
           const favouritesCount = reactionsStatus?.favourites_count ?? null;
-          const activeExpectedCount = activeReactionsTab === 'reblogs' ? reblogsCount : favouritesCount;
+          const quotesCount = reactionsStatus?.quotes_count ?? null;
+          const tabItems = [
+            {
+              id: 'reblogs' as const,
+              label: (
+                <>
+                  <span>Boosted by</span>
+                  {reblogsCount !== null && (
+                    <span className="reactions-tab-count">{reblogsCount}</span>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: 'favourites' as const,
+              label: (
+                <>
+                  <span>Favorited by</span>
+                  {favouritesCount !== null && (
+                    <span className="reactions-tab-count">{favouritesCount}</span>
+                  )}
+                </>
+              ),
+            },
+            ...(supportsQuotes
+              ? [
+                  {
+                    id: 'quotes' as const,
+                    label: (
+                      <>
+                        <span>Quotes</span>
+                        {quotesCount !== null && (
+                          <span className="reactions-tab-count">{quotesCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]
+              : []),
+          ];
 
           return (
             <div className="reactions-inspector">
               <TabBar<ReactionsTab>
-                items={[
-                  {
-                    id: 'reblogs',
-                    label: (
-                      <>
-                        <span>Boosted by</span>
-                        {reblogsCount !== null && (
-                          <span className="reactions-tab-count">{reblogsCount}</span>
-                        )}
-                      </>
-                    ),
-                  },
-                  {
-                    id: 'favourites',
-                    label: (
-                      <>
-                        <span>Favorited by</span>
-                        {favouritesCount !== null && (
-                          <span className="reactions-tab-count">{favouritesCount}</span>
-                        )}
-                      </>
-                    ),
-                  },
-                ]}
+                items={tabItems}
                 activeId={activeReactionsTab}
                 onSelect={(nextTab) =>
                   openInspector({ kind: 'reactions', statusId: inspector.statusId, tab: nextTab })
@@ -630,110 +784,153 @@ export const ContextualInspector: React.FC = () => {
 
               <div
                 role="tabpanel"
-                id={activeReactionsTab === 'reblogs' ? 'reactions-panel-reblogs' : 'reactions-panel-favourites'}
-                aria-labelledby={
-                  activeReactionsTab === 'reblogs' ? 'reactions-tab-reblogs' : 'reactions-tab-favourites'
-                }
+                id={`reactions-panel-${activeReactionsTab}`}
+                aria-labelledby={`reactions-tab-${activeReactionsTab}`}
                 className="reactions-panel"
               >
-                {currentTabState.loading ? (
-                  <CardSkeleton
-                    count={3}
-                    variant="card"
-                    lines={1}
-                    label={activeReactionsTab === 'reblogs' ? 'Loading boosters' : 'Loading favoriters'}
-                  />
-                ) : currentTabState.error ? (
-                  <ViewErrorState
-                    message={currentTabState.error}
-                    onRetry={() => void loadReactionsTab(inspector.statusId, activeReactionsTab)}
-                  />
-                ) : currentTabState.items.length === 0 ? (
-                  <div className="reactions-empty">
-                    {activeExpectedCount && activeExpectedCount > 0
-                      ? activeReactionsTab === 'reblogs'
-                        ? 'No local boosters found. Reactions from remote servers may not be visible here.'
-                        : 'No local favoriters found. Reactions from remote servers may not be visible here.'
-                      : activeReactionsTab === 'reblogs'
-                        ? 'No boosts yet.'
-                        : 'No favorites yet.'}
-                  </div>
-                ) : (
-                  <>
-                    <div className="reactions-list">
-                      {currentTabState.items.map((acc) => {
-                        const rel = reactionRels[acc.id];
-                        const isSelf = currentAccount?.id === acc.id;
-                        const showFollow = Boolean(client?.isAuthenticated && !isSelf);
-                        const isFollowing = Boolean(rel?.following);
-                        const isRequested = Boolean(rel?.requested);
-                        const isBusy = Boolean(reactionFollowBusy[acc.id]);
+                {activeReactionsTab === 'quotes' ? (
+                  !client?.isAuthenticated ? (
+                    <div className="reactions-empty">
+                      Sign in to view posts quoting this post.
+                    </div>
+                  ) : quotesTab.loading ? (
+                    <StatusSkeleton count={3} compact label="Loading quotes" />
+                  ) : quotesTab.error ? (
+                    <ViewErrorState
+                      message={quotesTab.error}
+                      onRetry={() => void loadReactionsTab(inspector.statusId, 'quotes')}
+                    />
+                  ) : quotesTab.items.length === 0 ? (
+                    <div className="reactions-empty">
+                      {quotesCount && quotesCount > 0
+                        ? 'No local quotes found. Quotes from remote servers may not be visible here.'
+                        : 'No quotes yet.'}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="reactions-list reactions-quotes-list">
+                        {quotesTab.items.map((st) => (
+                          <StatusCard key={st.id} status={st} compact />
+                        ))}
+                      </div>
+                      {quotesTab.nextMaxId && (
+                        <div className="reactions-load-more">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={quotesTab.loadingMore}
+                            onClick={() => void handleLoadMoreReactions('quotes')}
+                          >
+                            {quotesTab.loadingMore ? 'Loading…' : 'Load more'}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )
+                ) : (() => {
+                  const currentTabState = reactionTabs[activeReactionsTab];
+                  const activeExpectedCount =
+                    activeReactionsTab === 'reblogs' ? reblogsCount : favouritesCount;
 
-                        return (
-                          <div key={acc.id} className="reaction-account-row">
-                            <button
-                              type="button"
-                              className="reaction-account-trigger"
-                              onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
-                            >
-                              <Avatar
-                                src={acc.avatar_static || acc.avatar || undefined}
-                                alt=""
-                                className="avatar avatar-sm"
-                              />
-                              <div className="reaction-account-meta">
-                                <div className="reaction-account-name">
-                                  <AccountName
-                                    name={acc.display_name || acc.username}
-                                    emojis={acc.emojis}
-                                  />
-                                </div>
-                                <div className="reaction-account-acct">@{acc.acct}</div>
-                              </div>
-                            </button>
-                            {showFollow && (
+                  return currentTabState.loading ? (
+                    <CardSkeleton
+                      count={3}
+                      variant="card"
+                      lines={1}
+                      label={activeReactionsTab === 'reblogs' ? 'Loading boosters' : 'Loading favoriters'}
+                    />
+                  ) : currentTabState.error ? (
+                    <ViewErrorState
+                      message={currentTabState.error}
+                      onRetry={() => void loadReactionsTab(inspector.statusId, activeReactionsTab)}
+                    />
+                  ) : currentTabState.items.length === 0 ? (
+                    <div className="reactions-empty">
+                      {activeExpectedCount && activeExpectedCount > 0
+                        ? activeReactionsTab === 'reblogs'
+                          ? 'No local boosters found. Reactions from remote servers may not be visible here.'
+                          : 'No local favoriters found. Reactions from remote servers may not be visible here.'
+                        : activeReactionsTab === 'reblogs'
+                          ? 'No boosts yet.'
+                          : 'No favorites yet.'}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="reactions-list">
+                        {currentTabState.items.map((acc) => {
+                          const rel = reactionRels[acc.id];
+                          const isSelf = currentAccount?.id === acc.id;
+                          const showFollow = Boolean(client?.isAuthenticated && !isSelf);
+                          const isFollowing = Boolean(rel?.following);
+                          const isRequested = Boolean(rel?.requested);
+                          const isBusy = Boolean(reactionFollowBusy[acc.id]);
+
+                          return (
+                            <div key={acc.id} className="reaction-account-row">
                               <button
                                 type="button"
-                                className={`btn btn-sm ${isFollowing || isRequested ? '' : 'btn-primary'}`}
-                                disabled={isBusy}
-                                aria-pressed={isFollowing || isRequested}
-                                aria-label={
-                                  isFollowing
-                                    ? `Unfollow @${acc.acct}`
-                                    : isRequested
-                                      ? `Cancel follow request for @${acc.acct}`
-                                      : `Follow @${acc.acct}`
-                                }
-                                onClick={() => void handleToggleReactionFollow(acc)}
+                                className="reaction-account-trigger"
+                                onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
                               >
-                                {isFollowing ? (
-                                  <UserCheck size={13} aria-hidden="true" />
-                                ) : (
-                                  <UserPlus size={13} aria-hidden="true" />
-                                )}
-                                <span>
-                                  {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
-                                </span>
+                                <Avatar
+                                  src={acc.avatar_static || acc.avatar || undefined}
+                                  alt=""
+                                  className="avatar avatar-sm"
+                                />
+                                <div className="reaction-account-meta">
+                                  <div className="reaction-account-name">
+                                    <AccountName
+                                      name={acc.display_name || acc.username}
+                                      emojis={acc.emojis}
+                                    />
+                                  </div>
+                                  <div className="reaction-account-acct">@{acc.acct}</div>
+                                </div>
                               </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {currentTabState.nextMaxId && (
-                      <div className="reactions-load-more">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={currentTabState.loadingMore}
-                          onClick={() => void handleLoadMoreReactions(activeReactionsTab)}
-                        >
-                          {currentTabState.loadingMore ? 'Loading…' : 'Load more'}
-                        </button>
+                              {showFollow && (
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${isFollowing || isRequested ? '' : 'btn-primary'}`}
+                                  disabled={isBusy}
+                                  aria-pressed={isFollowing || isRequested}
+                                  aria-label={
+                                    isFollowing
+                                      ? `Unfollow @${acc.acct}`
+                                      : isRequested
+                                        ? `Cancel follow request for @${acc.acct}`
+                                        : `Follow @${acc.acct}`
+                                  }
+                                  onClick={() => void handleToggleReactionFollow(acc)}
+                                >
+                                  {isFollowing ? (
+                                    <UserCheck size={13} aria-hidden="true" />
+                                  ) : (
+                                    <UserPlus size={13} aria-hidden="true" />
+                                  )}
+                                  <span>
+                                    {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    )}
-                  </>
-                )}
+                      {currentTabState.nextMaxId && (
+                        <div className="reactions-load-more">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={currentTabState.loadingMore}
+                            onClick={() => void handleLoadMoreReactions(activeReactionsTab)}
+                          >
+                            {currentTabState.loadingMore ? 'Loading…' : 'Load more'}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           );

@@ -173,7 +173,7 @@ export function resolveRouteForSessionSwitch(
   return currentRoute;
 }
 
-export type ReactionsTab = 'reblogs' | 'favourites';
+export type ReactionsTab = 'reblogs' | 'favourites' | 'quotes';
 
 export type InspectorTarget =
   | {

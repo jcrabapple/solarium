@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RestMastodonClient, type IMastodonClient } from '../api/client';
 import { DemoMastodonClient } from '../api/mockClient';
 import { detectCapabilities } from '../api/capabilities';
-import type { Account, Relationship, Status } from '../api/types';
-import type { InspectorTarget } from '../state/AppContext';
+import type { Account, MastodonCapabilities, Relationship, Status } from '../api/types';
+import type { InspectorTarget, StatusMutationEvent } from '../state/AppContext';
 
 const MockTestContext = React.createContext<unknown>(null);
 
@@ -36,6 +36,7 @@ vi.mock('../state/AppContext', async (importOriginal) => {
 import { App } from '../App';
 import { ContextualInspector } from '../components/ContextualInspector';
 import { StatusCard } from '../components/StatusCard';
+import { ThreadContent } from '../components/ThreadContent';
 
 function makeAccount(id: string, username: string, overrides: Partial<Account> = {}): Account {
   return {
@@ -115,6 +116,8 @@ function renderWithMockApp(
     client: Partial<IMastodonClient>;
     initialInspector?: InspectorTarget | null;
     currentAccount?: Account | null;
+    capabilities?: MastodonCapabilities;
+    subscribeStatusMutation?: (cb: (ev: StatusMutationEvent) => void) => () => void;
   },
 ) {
   const announce = vi.fn();
@@ -157,7 +160,7 @@ function renderWithMockApp(
         mode: opts.client.isAuthenticated ? 'oauth' : 'public',
       },
       client: opts.client as IMastodonClient,
-      capabilities: detectCapabilities(null),
+      capabilities: opts.capabilities ?? detectCapabilities(null),
       capabilitiesReady: true,
       instanceInfo: null,
       currentAccount: opts.currentAccount ?? null,
@@ -201,6 +204,8 @@ function renderWithMockApp(
       bumpTimeline: vi.fn(),
       notifyReplyCreated: vi.fn(),
       subscribeReplyCreated: vi.fn(() => () => {}),
+      notifyStatusMutation: vi.fn(),
+      subscribeStatusMutation: opts.subscribeStatusMutation ?? vi.fn(() => () => {}),
       refreshCollections: vi.fn(),
       navigate: vi.fn(),
       announce,
@@ -539,5 +544,261 @@ describe('Status reactions (Boosted by & Favorited by)', () => {
     await user.keyboard('{ArrowLeft}');
     expect(reblogsTab).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(reblogsTab);
+  });
+
+  it('RestMastodonClient.getStatusQuotes parses Link header pagination and encodes status ID', async () => {
+    const quote1 = makeStatus('q-1', { content: '<p>First quote</p>' });
+    const quote2 = makeStatus('q-2', { content: '<p>Second quote</p>' });
+
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([quote1]), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            Link: '<https://mastodon.social/api/v1/statuses/42/quotes?limit=1&max_id=q-cursor-1>; rel="next"',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([quote2]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    const authClient = new RestMastodonClient('mastodon.social', 'tok-123');
+    const page1 = await authClient.getStatusQuotes('42', { limit: 1 });
+    expect(page1.items).toHaveLength(1);
+    expect(page1.items[0].id).toBe('q-1');
+    expect(page1.nextMaxId).toBe('q-cursor-1');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://mastodon.social/api/v1/statuses/42/quotes?limit=1',
+    );
+
+    const page2 = await authClient.getStatusQuotes('42', { max_id: 'q-cursor-1', limit: 1 });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0].id).toBe('q-2');
+    expect(page2.nextMaxId).toBeNull();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'https://mastodon.social/api/v1/statuses/42/quotes?max_id=q-cursor-1&limit=1',
+    );
+  });
+
+  it('DemoMastodonClient.getStatusQuotes filters quoting posts and supports max_id pagination', async () => {
+    const demo = new DemoMastodonClient();
+    const initial = await demo.getStatusQuotes('st-quoted-origin');
+    expect(initial.items.some((s) => s.id === 'st-1')).toBe(true);
+
+    const q1 = await demo.createStatus({
+      status: 'First new quote',
+      quoted_status_id: 'st-quoted-origin',
+    });
+    const q2 = await demo.createStatus({
+      status: 'Second new quote',
+      quoted_status_id: 'st-quoted-origin',
+    });
+
+    const page1 = await demo.getStatusQuotes('st-quoted-origin', { limit: 2 });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.items.map((s) => s.id)).toEqual([q2.id, q1.id]);
+    expect(page1.nextMaxId).toBe(q1.id);
+
+    const page2 = await demo.getStatusQuotes('st-quoted-origin', {
+      limit: 2,
+      max_id: page1.nextMaxId!,
+    });
+    expect(page2.items.some((s) => s.id === 'st-1')).toBe(true);
+    expect(page2.items.some((s) => s.id === q2.id)).toBe(false);
+    expect(page2.nextMaxId).toBeNull();
+  });
+
+  it('gates the Quotes button in .thread-reactions-bar on capabilities.quoteAuthoring', async () => {
+    const user = userEvent.setup();
+    const focused = makeStatus('st-thread-1', {
+      reblogs_count: 4,
+      favourites_count: 7,
+      quotes_count: 1,
+    });
+    const baseClient: Partial<IMastodonClient> = {
+      isAuthenticated: true,
+      instance: 'example.social',
+      mode: 'oauth',
+      getStatus: vi.fn().mockResolvedValue(focused),
+      getStatusContext: vi.fn().mockResolvedValue({ ancestors: [], descendants: [] }),
+    };
+
+    const quoteCapable = { ...detectCapabilities(null), quoteAuthoring: true };
+    const { openInspectorSpy, unmount } = renderWithMockApp(
+      <ThreadContent statusId="st-thread-1" variant="page" />,
+      {
+        client: baseClient,
+        currentAccount: makeAccount('me', 'me'),
+        capabilities: quoteCapable,
+      },
+    );
+
+    const bar = await screen.findByLabelText('Post reactions');
+    const quoteBtn = within(bar).getByRole('button', { name: /1\s*Quote$/i });
+    await user.click(quoteBtn);
+    expect(openInspectorSpy).toHaveBeenCalledWith({
+      kind: 'reactions',
+      statusId: 'st-thread-1',
+      tab: 'quotes',
+    });
+
+    unmount();
+
+    const noQuoteCapable = { ...detectCapabilities(null), quoteAuthoring: false };
+    renderWithMockApp(<ThreadContent statusId="st-thread-1" variant="page" />, {
+      client: baseClient,
+      currentAccount: makeAccount('me', 'me'),
+      capabilities: noQuoteCapable,
+    });
+
+    const barWithoutQuotes = await screen.findByLabelText('Post reactions');
+    expect(within(barWithoutQuotes).queryByRole('button', { name: /Quote/i })).not.toBeInTheDocument();
+  });
+
+  it('renders Quotes tab with compact status cards, Load more deduplication, and status mutation sync', async () => {
+    const user = userEvent.setup();
+    const status = makeStatus('st-q-target', {
+      reblogs_count: 2,
+      favourites_count: 5,
+      quotes_count: 3,
+    });
+    const q1 = makeStatus('quote-1', {
+      account: makeAccount('acc-q1', 'elena'),
+      content: '<p>Quoting post one</p>',
+    });
+    const q2 = makeStatus('quote-2', {
+      account: makeAccount('acc-q2', 'mira'),
+      content: '<p>Quoting post two</p>',
+    });
+    const getStatusQuotes = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [q1], nextMaxId: 'quote-cursor-1' })
+      .mockResolvedValueOnce({ items: [q1, q2], nextMaxId: null });
+
+    const mutationListeners = new Set<(ev: StatusMutationEvent) => void>();
+    const subscribeStatusMutation = vi.fn((cb: (ev: StatusMutationEvent) => void) => {
+      mutationListeners.add(cb);
+      return () => {
+        mutationListeners.delete(cb);
+      };
+    });
+    const emitMutation = (ev: StatusMutationEvent) => {
+      act(() => {
+        for (const fn of mutationListeners) fn(ev);
+      });
+    };
+
+    renderWithMockApp(<ContextualInspector />, {
+      initialInspector: { kind: 'reactions', statusId: 'st-q-target', tab: 'quotes' },
+      currentAccount: makeAccount('me', 'me'),
+      capabilities: { ...detectCapabilities(null), quoteAuthoring: true },
+      subscribeStatusMutation,
+      client: {
+        isAuthenticated: true,
+        instance: 'example.social',
+        mode: 'oauth',
+        getStatus: vi.fn().mockResolvedValue(status),
+        getStatusRebloggedBy: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+        getStatusFavouritedBy: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+        getStatusQuotes,
+        getRelationships: vi.fn().mockResolvedValue([]),
+      },
+    });
+
+    const inspector = await screen.findByRole('region', { name: 'Reactions' });
+    const quotesTab = await within(inspector).findByRole('tab', { name: /Quotes/i });
+    expect(quotesTab).toHaveAttribute('aria-selected', 'true');
+    expect(await within(inspector).findByText('Quoting post one')).toBeInTheDocument();
+
+    // Load more deduplicates quote-1 and appends quote-2
+    await user.click(within(inspector).getByRole('button', { name: 'Load more' }));
+    expect(await within(inspector).findByText('Quoting post two')).toBeInTheDocument();
+    expect(within(inspector).getAllByText('Quoting post one')).toHaveLength(1);
+    expect(getStatusQuotes).toHaveBeenCalledWith('st-q-target', { max_id: 'quote-cursor-1' });
+    expect(within(inspector).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+    // Status mutation events update and delete items in the Quotes tab
+    emitMutation({
+      type: 'updated',
+      status: { ...q1, content: '<p>Quoting post one edited</p>' },
+    });
+    expect(await within(inspector).findByText('Quoting post one edited')).toBeInTheDocument();
+
+    emitMutation({ type: 'deleted', statusId: 'quote-2' });
+    await waitFor(() => {
+      expect(within(inspector).queryByText('Quoting post two')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows sign-in notice instead of calling getStatusQuotes when unauthenticated', async () => {
+    const getStatusQuotes = vi.fn();
+
+    renderWithMockApp(<ContextualInspector />, {
+      initialInspector: { kind: 'reactions', statusId: 'st-unauth', tab: 'quotes' },
+      currentAccount: null,
+      capabilities: { ...detectCapabilities(null), quoteAuthoring: true },
+      client: {
+        isAuthenticated: false,
+        instance: 'example.social',
+        mode: 'public',
+        getStatus: vi.fn().mockResolvedValue(
+          makeStatus('st-unauth', { reblogs_count: 1, favourites_count: 2, quotes_count: 4 }),
+        ),
+        getStatusRebloggedBy: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+        getStatusFavouritedBy: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+        getStatusQuotes,
+      },
+    });
+
+    const inspector = await screen.findByRole('region', { name: 'Reactions' });
+    expect(
+      await within(inspector).findByText(/Sign in to view posts quoting this post/i),
+    ).toBeInTheDocument();
+    expect(getStatusQuotes).not.toHaveBeenCalled();
+  });
+
+  it('shows remote-visibility empty state when quotes_count > 0 but no local quotes return, and zero empty state otherwise', async () => {
+    const { unmount } = renderWithMockApp(<ContextualInspector />, {
+      initialInspector: { kind: 'reactions', statusId: 'st-remote-quotes', tab: 'quotes' },
+      currentAccount: makeAccount('me', 'me'),
+      capabilities: { ...detectCapabilities(null), quoteAuthoring: true },
+      client: {
+        isAuthenticated: true,
+        instance: 'example.social',
+        mode: 'oauth',
+        getStatus: vi.fn().mockResolvedValue(
+          makeStatus('st-remote-quotes', { reblogs_count: 0, favourites_count: 0, quotes_count: 3 }),
+        ),
+        getStatusQuotes: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+      },
+    });
+
+    const inspector = await screen.findByRole('region', { name: 'Reactions' });
+    expect(await within(inspector).findByText(/No local quotes found/i)).toBeInTheDocument();
+    unmount();
+
+    renderWithMockApp(<ContextualInspector />, {
+      initialInspector: { kind: 'reactions', statusId: 'st-zero-quotes', tab: 'quotes' },
+      currentAccount: makeAccount('me', 'me'),
+      capabilities: { ...detectCapabilities(null), quoteAuthoring: true },
+      client: {
+        isAuthenticated: true,
+        instance: 'example.social',
+        mode: 'oauth',
+        getStatus: vi.fn().mockResolvedValue(
+          makeStatus('st-zero-quotes', { reblogs_count: 0, favourites_count: 0, quotes_count: 0 }),
+        ),
+        getStatusQuotes: vi.fn().mockResolvedValue({ items: [], nextMaxId: null }),
+      },
+    });
+
+    const zeroInspector = await screen.findByRole('region', { name: 'Reactions' });
+    expect(await within(zeroInspector).findByText('No quotes yet.')).toBeInTheDocument();
   });
 });
