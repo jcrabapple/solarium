@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RestMastodonClient } from '../api/client';
 import type { Account, Status } from '../api/types';
 import {
+  MAX_REMOTE_CONTEXT_ANCESTORS,
+  MAX_REMOTE_CONTEXT_DESCENDANTS,
   buildDescendantTree,
   extractUnrolledThread,
   mergeRemoteContext,
@@ -292,6 +295,95 @@ describe('parseRemoteStatusRef & mergeRemoteContext', () => {
     expect(merged.context.ancestors).toHaveLength(1);
     expect(merged.context.descendants).toHaveLength(0);
   });
+
+  it('caps oversized remote ancestors and descendants while keeping statuses closest to root and parent links intact', () => {
+    const root = makeStatus('local-root', 'alice', null, 10_000);
+    root.uri = 'https://remote.example/notes/root';
+    root.url = 'https://remote.example/@alice/root';
+
+    const totalAncestors = MAX_REMOTE_CONTEXT_ANCESTORS + 50;
+    const remoteAncestors: Status[] = Array.from({ length: totalAncestors }, (_, i) => {
+      const st = makeStatus(`anc-${i}`, 'alice', i === 0 ? null : `anc-${i - 1}`, i);
+      st.uri = `https://remote.example/notes/anc-${i}`;
+      st.url = `https://remote.example/@alice/anc-${i}`;
+      return st;
+    });
+
+    const totalDescendants = MAX_REMOTE_CONTEXT_DESCENDANTS + 120;
+    const remoteDescendants: Status[] = Array.from({ length: totalDescendants }, (_, i) => {
+      const st = makeStatus(`desc-${i}`, 'alice', i === 0 ? 'remote-root' : `desc-${i - 1}`, 10_001 + i);
+      st.uri = `https://remote.example/notes/desc-${i}`;
+      st.url = `https://remote.example/@alice/desc-${i}`;
+      return st;
+    });
+
+    const merged = mergeRemoteContext(
+      root,
+      { ancestors: [], descendants: [] },
+      { ancestors: remoteAncestors, descendants: remoteDescendants },
+      'remote.example',
+      'remote-root',
+    );
+
+    expect(merged.addedAncestors).toBe(MAX_REMOTE_CONTEXT_ANCESTORS);
+    expect(merged.addedDescendants).toBe(MAX_REMOTE_CONTEXT_DESCENDANTS);
+    expect(merged.context.ancestors).toHaveLength(MAX_REMOTE_CONTEXT_ANCESTORS);
+    expect(merged.context.descendants).toHaveLength(MAX_REMOTE_CONTEXT_DESCENDANTS);
+
+    // Keeps the tail of ancestors (closest to root) in chronological order
+    expect(merged.context.ancestors[0].id).toBe(`remote:remote.example:anc-${totalAncestors - MAX_REMOTE_CONTEXT_ANCESTORS}`);
+    expect(merged.context.ancestors[MAX_REMOTE_CONTEXT_ANCESTORS - 1].id).toBe(
+      `remote:remote.example:anc-${totalAncestors - 1}`,
+    );
+
+    // Keeps the head of descendants (closest to root) with intact parent remapping
+    expect(merged.context.descendants[0].id).toBe('remote:remote.example:desc-0');
+    expect(merged.context.descendants[0].in_reply_to_id).toBe('local-root');
+    expect(merged.context.descendants[1].in_reply_to_id).toBe('remote:remote.example:desc-0');
+    expect(merged.context.descendants[MAX_REMOTE_CONTEXT_DESCENDANTS - 1].id).toBe(
+      `remote:remote.example:desc-${MAX_REMOTE_CONTEXT_DESCENDANTS - 1}`,
+    );
+  });
+});
+
+describe('RestMastodonClient.fetchRemoteContext capping', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('caps oversized remote ancestors (keeping tail) and descendants (keeping head)', async () => {
+    const totalAncestors = MAX_REMOTE_CONTEXT_ANCESTORS + 40;
+    const totalDescendants = MAX_REMOTE_CONTEXT_DESCENDANTS + 75;
+    const rawAncestors = Array.from({ length: totalAncestors }, (_, i) =>
+      makeStatus(`a-${i}`, 'alice', i === 0 ? null : `a-${i - 1}`, i),
+    );
+    const rawDescendants = Array.from({ length: totalDescendants }, (_, i) =>
+      makeStatus(`d-${i}`, 'alice', i === 0 ? 'root' : `d-${i - 1}`, totalAncestors + i + 1),
+    );
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ancestors: rawAncestors, descendants: rawDescendants }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch;
+
+    const client = new RestMastodonClient('mastodon.social', null);
+    const ctx = await client.fetchRemoteContext('remote.example', 'root');
+
+    expect(ctx.ancestors).toHaveLength(MAX_REMOTE_CONTEXT_ANCESTORS);
+    expect(ctx.ancestors[0].id).toBe(`a-${totalAncestors - MAX_REMOTE_CONTEXT_ANCESTORS}`);
+    expect(ctx.ancestors[ctx.ancestors.length - 1].id).toBe(`a-${totalAncestors - 1}`);
+
+    expect(ctx.descendants).toHaveLength(MAX_REMOTE_CONTEXT_DESCENDANTS);
+    expect(ctx.descendants[0].id).toBe('d-0');
+    expect(ctx.descendants[ctx.descendants.length - 1].id).toBe(
+      `d-${MAX_REMOTE_CONTEXT_DESCENDANTS - 1}`,
+    );
+  });
 });
 
 describe('extractUnrolledThread', () => {
@@ -308,5 +400,64 @@ describe('extractUnrolledThread', () => {
     expect(unrolled.posts.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
     expect(unrolled.otherRepliesCount).toBe(2);
     expect(unrolled.estimatedMinutes).toBeGreaterThanOrEqual(1);
+  });
+
+  it('preserves chronological pre-order traversal on branching same-author replies and handles cycles', () => {
+    const p1 = makeStatus('p1', 'alice', null, 0);
+    const p2a = makeStatus('p2a', 'alice', 'p1', 1);
+    const p2b = makeStatus('p2b', 'alice', 'p1', 2);
+    const p2a1 = makeStatus('p2a1', 'alice', 'p2a', 3);
+    const p2b1 = makeStatus('p2b1', 'alice', 'p2b', 4);
+
+    const branched = extractUnrolledThread(p1, [], [p2b1, p2b, p2a1, p2a]);
+    expect(branched.posts.map((p) => p.id)).toEqual(['p1', 'p2a', 'p2a1', 'p2b', 'p2b1']);
+
+    // Circular in_reply_to_id links should terminate cleanly without duplicates
+    const c1 = makeStatus('c1', 'alice', 'c2', 0);
+    const c2 = makeStatus('c2', 'alice', 'c1', 1);
+    const cyclic = extractUnrolledThread(c1, [], [c2]);
+    expect(cyclic.posts.map((p) => p.id)).toEqual(['c2', 'c1']);
+  });
+
+  it('handles a 15,000-node same-author chain through mergeRemoteContext and extractUnrolledThread without RangeError', () => {
+    const focused = makeStatus('s-0', 'alice', null, 0);
+    focused.uri = 'https://remote.example.invalid/notes/s-0';
+    focused.url = 'https://remote.example.invalid/@alice/s-0';
+
+    const remoteDescendants = Array.from({ length: 15_000 }, (_, i) => {
+      const st = makeStatus(`s-${i + 1}`, 'alice', `s-${i}`, i + 1);
+      st.uri = `https://remote.example.invalid/notes/s-${i + 1}`;
+      st.url = `https://remote.example.invalid/@alice/s-${i + 1}`;
+      return st;
+    });
+
+    const merged = mergeRemoteContext(
+      focused,
+      { ancestors: [], descendants: [] },
+      { ancestors: [], descendants: remoteDescendants },
+      'remote.example.invalid',
+      's-0',
+    );
+
+    expect(merged.context.descendants).toHaveLength(MAX_REMOTE_CONTEXT_DESCENDANTS);
+
+    const unrolledMerged = extractUnrolledThread(
+      focused,
+      merged.context.ancestors,
+      merged.context.descendants,
+    );
+    expect(unrolledMerged.posts).toHaveLength(MAX_REMOTE_CONTEXT_DESCENDANTS + 1);
+    expect(unrolledMerged.posts[0].id).toBe('s-0');
+    expect(unrolledMerged.posts[1].id).toBe('remote:remote.example.invalid:s-1');
+    expect(unrolledMerged.posts[MAX_REMOTE_CONTEXT_DESCENDANTS].id).toBe(
+      `remote:remote.example.invalid:s-${MAX_REMOTE_CONTEXT_DESCENDANTS}`,
+    );
+
+    // Also verify extractUnrolledThread directly on a raw 15,000-node same-author chain
+    const unrolledDirect = extractUnrolledThread(focused, [], remoteDescendants);
+    expect(unrolledDirect.posts).toHaveLength(15_001);
+    expect(unrolledDirect.posts[0].id).toBe('s-0');
+    expect(unrolledDirect.posts[1].id).toBe('s-1');
+    expect(unrolledDirect.posts[15_000].id).toBe('s-15000');
   });
 });

@@ -111,6 +111,9 @@ export function parseRemoteStatusRef(
   return null;
 }
 
+export const MAX_REMOTE_CONTEXT_ANCESTORS = 200;
+export const MAX_REMOTE_CONTEXT_DESCENDANTS = 500;
+
 /**
  * Merges a remote server's `/context` response into the local server's thread context,
  * deduplicating by ActivityPub URI/URL and remapping parent IDs so newly discovered
@@ -123,6 +126,9 @@ export function mergeRemoteContext(
   originHost: string,
   remoteRootId?: string,
 ): MergedRemoteContextResult {
+  const boundedRemoteAncestors = remoteContext.ancestors.slice(-MAX_REMOTE_CONTEXT_ANCESTORS);
+  const boundedRemoteDescendants = remoteContext.descendants.slice(0, MAX_REMOTE_CONTEXT_DESCENDANTS);
+
   const localByUri = new Map<string, Status>();
   const seenIds = new Set<string>();
   const registerLocal = (st: Status) => {
@@ -141,7 +147,7 @@ export function mergeRemoteContext(
     remoteIdToCanonical.set(remoteRootId, root.id);
   }
 
-  const allRemote = [...remoteContext.ancestors, ...remoteContext.descendants];
+  const allRemote = [...boundedRemoteAncestors, ...boundedRemoteDescendants];
   for (const st of allRemote) {
     if (remoteIdToCanonical.has(st.id)) continue;
     const match =
@@ -176,7 +182,7 @@ export function mergeRemoteContext(
 
   const mergedAncestors = [...localContext.ancestors];
   let addedAncestors = 0;
-  for (const a of remoteContext.ancestors) {
+  for (const a of boundedRemoteAncestors) {
     const key = normalizeStatusKey(a);
     const urlKey = a.url ? a.url.trim().replace(/\/+$/, '').toLowerCase() : null;
     const canonicalId = remoteIdToCanonical.get(a.id) ?? `remote:${originHost}:${a.id}`;
@@ -193,7 +199,7 @@ export function mergeRemoteContext(
 
   const mergedDescendants = [...localContext.descendants];
   let addedDescendants = 0;
-  for (const d of remoteContext.descendants) {
+  for (const d of boundedRemoteDescendants) {
     const key = normalizeStatusKey(d);
     const urlKey = d.url ? d.url.trim().replace(/\/+$/, '').toLowerCase() : null;
     const canonicalId = remoteIdToCanonical.get(d.id) ?? `remote:${originHost}:${d.id}`;
@@ -257,20 +263,26 @@ export function extractUnrolledThread(
     anchor = parent;
   }
 
-  // Collect chronological self-thread starting at `anchor`
+  // Collect chronological self-thread starting at `anchor` using an explicit stack
+  // so deeply nested same-author chains cannot overflow the JS call stack.
   const collectSelfChain = (start: Status): Status[] => {
     const out: Status[] = [];
     const seen = new Set<string>();
-    const dfs = (node: Status) => {
-      if (seen.has(node.id)) return;
+    const stack: Status[] = [start];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (seen.has(node.id)) continue;
       seen.add(node.id);
       out.push(node);
-      const kids = (childrenByParent.get(node.id) ?? []).filter((k) =>
-        sameAuthor(k.account, start.account),
-      );
-      for (const kid of kids) dfs(kid);
-    };
-    dfs(start);
+      const kids = childrenByParent.get(node.id);
+      if (!kids || kids.length === 0) continue;
+      for (let i = kids.length - 1; i >= 0; i -= 1) {
+        const kid = kids[i];
+        if (!seen.has(kid.id) && sameAuthor(kid.account, start.account)) {
+          stack.push(kid);
+        }
+      }
+    }
     return out;
   };
 
