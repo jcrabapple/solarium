@@ -558,7 +558,7 @@ const SolariumWorkspace: React.FC = () => {
       case 'topics':
         return <TopicsView />;
       case 'explore':
-        return <ExploreView />;
+        return <ExploreView initialTab={route.tab} />;
       case 'search':
         return (
           <SearchView

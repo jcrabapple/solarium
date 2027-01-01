@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineBanner } from './OfflineBanner';
-import { ExternalLink, Globe, Hash, RotateCcw } from 'lucide-react';
+import { ExternalLink, Globe, Hash, RotateCcw, Users } from 'lucide-react';
 import { isGoToSocialInstance } from '../api/capabilities';
 import { normalizeInstanceHost, RestMastodonClient } from '../api/client';
-import type { Status, Tag, TrendLink } from '../api/types';
-import { useAppActions, useAppSession } from '../state/AppContext';
+import type { Account, Relationship, Status, Suggestion, Tag, TrendLink } from '../api/types';
+import { useAppActions, useAppSession, type ExploreTab } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import {
   EXPLORE_SOURCE_EVENT,
@@ -16,26 +16,37 @@ import {
 import { safeExternalUrl } from '../utils/html';
 import { StatusCard } from './StatusCard';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
+import { SuggestionCard } from './SuggestionCard';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 
-type ExploreTab = 'posts' | 'tags' | 'links';
-type TrendingSection = ExploreTab;
+type TrendingSection = 'posts' | 'tags' | 'links';
 
 const ALL_EXPLORE_TABS: Array<[ExploreTab, string]> = [
+  ['suggestions', 'For you'],
   ['posts', 'Trending Posts'],
   ['tags', 'Hashtags'],
   ['links', 'News'],
 ];
 
-export const ExploreView: React.FC = () => {
+export interface ExploreViewProps {
+  initialTab?: ExploreTab;
+}
+
+export const ExploreView: React.FC<ExploreViewProps> = ({ initialTab }) => {
   const { client, activeSession, instanceInfo } = useAppSession();
   const { navigate, subscribeStatusMutation, announce } = useAppActions();
   const homeHost = client ? normalizeInstanceHost(client.instance) : '';
   const sourceScopeId = activeSession?.id ?? (homeHost || null);
   const isGoToSocial = isGoToSocialInstance(instanceInfo);
+  const isAuthenticated = Boolean(client?.isAuthenticated);
 
-  const [tab, setTab] = useState<ExploreTab>('posts');
+  const [tab, setTab] = useState<ExploreTab>(() => {
+    if (initialTab === 'suggestions') {
+      return isAuthenticated ? 'suggestions' : 'posts';
+    }
+    return initialTab ?? 'posts';
+  });
   const [remoteHost, setRemoteHost] = useState<string | null>(() => {
     const saved = loadExploreSource(sourceScopeId);
     return saved && saved !== homeHost ? saved : null;
@@ -48,14 +59,21 @@ export const ExploreView: React.FC = () => {
   const [resolvedPostIds, setResolvedPostIds] = useState<Set<string>>(new Set());
   const [tags, setTags] = useState<Tag[]>([]);
   const [links, setLinks] = useState<TrendLink[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [suggestionRels, setSuggestionRels] = useState<Record<string, Relationship>>({});
+  const [suggestionFollowBusy, setSuggestionFollowBusy] = useState<Record<string, boolean>>({});
   const [postsError, setPostsError] = useState<string | null>(null);
   const [tagsError, setTagsError] = useState<string | null>(null);
   const [linksError, setLinksError] = useState<string | null>(null);
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+  const [suggestionsUnsupported, setSuggestionsUnsupported] = useState(false);
   const [trendsUnsupported, setTrendsUnsupported] = useState<Record<TrendingSection, boolean>>({
     posts: false,
     tags: false,
     links: false,
   });
+  const suggestionsRef = useRef<Suggestion[]>(suggestions);
+  suggestionsRef.current = suggestions;
 
   const handleStatusDelete = useCallback((id: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== id && p.reblog?.id !== id));
@@ -65,6 +83,7 @@ export const ExploreView: React.FC = () => {
     setPosts((prev) =>
       prev.filter((p) => p.account.id !== accountId && p.reblog?.account.id !== accountId),
     );
+    setSuggestions((prev) => prev.filter((item) => item.account.id !== accountId));
   }, []);
 
   useEffect(() => {
@@ -112,16 +131,22 @@ export const ExploreView: React.FC = () => {
 
   const [tabRequests, setTabRequests] = useState<{
     client: typeof exploreClient;
-    tabs: Record<TrendingSection, boolean>;
+    tabs: Record<ExploreTab, boolean>;
   }>(() => ({
     client: exploreClient,
-    tabs: { posts: true, tags: false, links: false },
+    tabs: {
+      suggestions: tab === 'suggestions',
+      posts: tab === 'posts',
+      tags: tab === 'tags',
+      links: tab === 'links',
+    },
   }));
 
-  const activeRequestedTabs: Record<TrendingSection, boolean> =
+  const activeRequestedTabs: Record<ExploreTab, boolean> =
     tabRequests.client === exploreClient
       ? tabRequests.tabs
       : {
+          suggestions: tab === 'suggestions',
           posts: tab === 'posts',
           tags: tab === 'tags',
           links: tab === 'links',
@@ -131,14 +156,20 @@ export const ExploreView: React.FC = () => {
     setPosts([]);
     setTags([]);
     setLinks([]);
+    setSuggestions([]);
+    setSuggestionRels({});
+    setSuggestionFollowBusy({});
     setPostsError(null);
     setTagsError(null);
     setLinksError(null);
+    setSuggestionsError(null);
+    setSuggestionsUnsupported(false);
     setTrendsUnsupported({ posts: false, tags: false, links: false });
     setResolvedPostIds(new Set());
     setTabRequests({
       client: exploreClient,
       tabs: {
+        suggestions: tab === 'suggestions',
         posts: tab === 'posts',
         tags: tab === 'tags',
         links: tab === 'links',
@@ -151,22 +182,32 @@ export const ExploreView: React.FC = () => {
   const selectTab = useCallback(
     (nextTab: ExploreTab) => {
       setTab(nextTab);
-      if (nextTab === 'posts' || nextTab === 'tags' || nextTab === 'links') {
-        setTabRequests((prev) => {
-          const baseTabs: Record<TrendingSection, boolean> =
-            prev.client === exploreClient
-              ? prev.tabs
-              : { posts: false, tags: false, links: false };
-          if (prev.client === exploreClient && baseTabs[nextTab]) return prev;
-          return {
-            client: exploreClient,
-            tabs: { ...baseTabs, [nextTab]: true },
-          };
-        });
-      }
+      setTabRequests((prev) => {
+        const baseTabs: Record<ExploreTab, boolean> =
+          prev.client === exploreClient
+            ? prev.tabs
+            : { suggestions: false, posts: false, tags: false, links: false };
+        if (prev.client === exploreClient && baseTabs[nextTab]) return prev;
+        return {
+          client: exploreClient,
+          tabs: { ...baseTabs, [nextTab]: true },
+        };
+      });
     },
     [exploreClient],
   );
+
+  useEffect(() => {
+    if (!initialTab) return;
+    const resolved = initialTab === 'suggestions' && !isAuthenticated ? 'posts' : initialTab;
+    selectTab(resolved);
+  }, [initialTab, isAuthenticated, selectTab]);
+
+  useEffect(() => {
+    if (!isAuthenticated && tab === 'suggestions') {
+      selectTab('posts');
+    }
+  }, [isAuthenticated, tab, selectTab]);
 
   const postsState = useAsyncViewState(
     async () => {
@@ -274,6 +315,122 @@ export const ExploreView: React.FC = () => {
     },
   );
 
+  const suggestionsState = useAsyncViewState(
+    async () => {
+      if (!client || !isAuthenticated) throw new Error('Not connected');
+      if (typeof client.getSuggestions !== 'function') {
+        const err = new Error('Not implemented') as Error & { status?: number };
+        err.status = 501;
+        throw err;
+      }
+      const nextSuggestions = await client.getSuggestions({ limit: 20 });
+      const ids = nextSuggestions.map((item) => item.account.id);
+      let relMap: Record<string, Relationship> = {};
+      if (ids.length > 0 && typeof client.getRelationships === 'function') {
+        try {
+          const rels = await client.getRelationships(ids);
+          relMap = Object.fromEntries(rels.map((r) => [r.id, r]));
+        } catch {
+          // Non-fatal: suggestions still render with default relationship state
+        }
+      }
+      return { suggestions: nextSuggestions, relationships: relMap };
+    },
+    [client, isAuthenticated, isRemoteSource],
+    {
+      enabled: Boolean(client && isAuthenticated && !isRemoteSource && activeRequestedTabs.suggestions),
+      fallbackError: 'Unable to load account suggestions',
+      onStart: () => {
+        setSuggestionsError(null);
+      },
+      onSuccess: (result) => {
+        if (result.suggestions.length === 0 && !isRemoteSource && isGoToSocial) {
+          setSuggestions([]);
+          setSuggestionRels({});
+          setSuggestionsError(null);
+          setSuggestionsUnsupported(true);
+          return;
+        }
+        setSuggestionsUnsupported(false);
+        setSuggestions(result.suggestions);
+        setSuggestionRels(result.relationships);
+        setSuggestionsError(null);
+      },
+      onError: (message, err) => {
+        setSuggestions([]);
+        setSuggestionRels({});
+        if (isTrendsUnsupportedError(err)) {
+          setSuggestionsError(null);
+          setSuggestionsUnsupported(true);
+          return;
+        }
+        setSuggestionsError(message);
+      },
+    },
+  );
+
+  const handleSuggestionFollowToggle = useCallback(
+    async (account: Account) => {
+      if (!client?.isAuthenticated) return;
+      const currentRel = suggestionRels[account.id];
+      const nextFollow = !(currentRel?.following || currentRel?.requested);
+      const displayName = account.display_name || account.username;
+
+      setSuggestionFollowBusy((prev) => ({ ...prev, [account.id]: true }));
+      try {
+        const updated = await client.followAccount(account.id, nextFollow);
+        setSuggestionRels((prev) => ({ ...prev, [account.id]: updated }));
+        announce(
+          updated.following
+            ? `Following ${displayName}`
+            : updated.requested
+              ? `Follow request sent to ${displayName}`
+              : `Unfollowed ${displayName}`,
+        );
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not update follow status');
+      } finally {
+        setSuggestionFollowBusy((prev) => ({ ...prev, [account.id]: false }));
+      }
+    },
+    [client, suggestionRels, announce],
+  );
+
+  const handleSuggestionDismiss = useCallback(
+    async (account: Account) => {
+      if (!client?.isAuthenticated) return;
+      const displayName = account.display_name || account.username;
+      const prevList = suggestionsRef.current;
+      const removedIndex = prevList.findIndex((item) => item.account.id === account.id);
+      if (removedIndex === -1) return;
+      const removedItem = prevList[removedIndex];
+
+      setSuggestions((prev) => prev.filter((item) => item.account.id !== account.id));
+      announce(`Dismissed suggestion for ${displayName}`);
+
+      try {
+        await client.dismissSuggestion(account.id);
+      } catch {
+        setSuggestions((prev) => {
+          if (prev.some((item) => item.account.id === account.id)) return prev;
+          const next = [...prev];
+          const insertAt = Math.min(removedIndex, next.length);
+          next.splice(insertAt, 0, removedItem);
+          return next;
+        });
+        announce(`Could not dismiss suggestion for ${displayName}. Please try again.`);
+      }
+    },
+    [client, announce],
+  );
+
+  const handleOpenProfile = useCallback(
+    (accountId: string) => {
+      navigate({ view: 'profile', accountId });
+    },
+    [navigate],
+  );
+
   const selectExploreServer = useCallback(
     (rawHost: string | null) => {
       setServerInputError(null);
@@ -340,18 +497,26 @@ export const ExploreView: React.FC = () => {
     [exploreClient, postsState, tagsState, linksState],
   );
 
-  const exploreTabs = ALL_EXPLORE_TABS;
+  const exploreTabs = useMemo(
+    () =>
+      isAuthenticated
+        ? ALL_EXPLORE_TABS
+        : ALL_EXPLORE_TABS.filter(([id]) => id !== 'suggestions'),
+    [isAuthenticated],
+  );
 
   const suggestedServers = SUGGESTED_EXPLORE_SERVERS.filter(
     (host) => host !== activeExploreHost && host !== homeHost,
   );
 
   const loading =
-    tab === 'posts'
-      ? postsState.loading
-      : tab === 'tags'
-        ? tagsState.loading
-        : linksState.loading;
+    tab === 'suggestions'
+      ? !isRemoteSource && suggestionsState.loading
+      : tab === 'posts'
+        ? postsState.loading
+        : tab === 'tags'
+          ? tagsState.loading
+          : linksState.loading;
 
   const renderServerChooser = (idPrefix: string) => (
     <div className="explore-server-chooser">
@@ -460,7 +625,112 @@ export const ExploreView: React.FC = () => {
       />
 
       <div id={`explore-panel-${tab}`} role="tabpanel" aria-labelledby={`explore-tab-${tab}`}>
-        {loading ? (
+        {tab === 'suggestions' ? (
+          isRemoteSource ? (
+            <section
+              className="explore-fallback-card"
+              aria-label="Personalized suggestions unavailable on remote server"
+            >
+              <div className="explore-fallback-header">
+                <Users size={18} color="var(--accent-text)" aria-hidden="true" />
+                <h2 className="explore-fallback-title">
+                  Personalized suggestions require your home server
+                </h2>
+              </div>
+              <p className="explore-fallback-desc">
+                Follow recommendations are personalized using your account on{' '}
+                {homeHost || 'your home server'} and aren’t available while browsing{' '}
+                {remoteHost}. Switch back to {homeHost || 'your home server'} to see accounts
+                recommended for you, or browse Trending Posts on {remoteHost}.
+              </p>
+              <div className="explore-fallback-actions">
+                {homeHost && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => selectExploreServer(null)}
+                  >
+                    <RotateCcw size={13} aria-hidden="true" />
+                    <span>Use {homeHost}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => selectTab('posts')}
+                >
+                  Browse Trending Posts
+                </button>
+              </div>
+            </section>
+          ) : loading ? (
+            <CardSkeleton count={4} variant="card" lines={2} label="Loading account suggestions" />
+          ) : suggestionsUnsupported ? (
+            <section
+              className="explore-fallback-card"
+              aria-label="Personalized suggestions unavailable"
+            >
+              <div className="explore-fallback-header">
+                <Users size={18} color="var(--accent-text)" aria-hidden="true" />
+                <h2 className="explore-fallback-title">
+                  {homeHost || 'This server'} doesn’t publish follow suggestions
+                </h2>
+              </div>
+              <p className="explore-fallback-desc">
+                Personalized account recommendations aren’t supported by this server right now.
+                You can still discover active accounts through Trending Posts, Hashtags, and News.
+              </p>
+              <div className="explore-fallback-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => selectTab('posts')}
+                >
+                  Browse Trending Posts
+                </button>
+              </div>
+            </section>
+          ) : suggestionsError ? (
+            <ViewErrorState
+              message={suggestionsError}
+              onRetry={() => suggestionsState.retry()}
+            />
+          ) : suggestions.length ? (
+            <>
+              <div className="explore-suggestions-intro">
+                Accounts recommended for you on <strong>{homeHost || 'your server'}</strong>
+              </div>
+              <div className="explore-suggestions-list">
+                {suggestions.map((item) => (
+                  <SuggestionCard
+                    key={item.account.id}
+                    suggestion={item}
+                    relationship={suggestionRels[item.account.id]}
+                    followBusy={Boolean(suggestionFollowBusy[item.account.id])}
+                    onFollowToggle={(acc) => void handleSuggestionFollowToggle(acc)}
+                    onDismiss={(acc) => void handleSuggestionDismiss(acc)}
+                    onOpenProfile={handleOpenProfile}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="empty-state">
+              <p style={{ margin: 0, fontWeight: 600 }}>No account suggestions right now.</p>
+              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                Check back later or explore trending conversations across the Fediverse.
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={() => selectTab('posts')}
+              >
+                Browse Trending Posts
+              </button>
+            </div>
+          )
+        ) : loading ? (
           tab === 'posts' ? (
             <StatusSkeleton count={3} showMedia label="Loading trending posts" />
           ) : (

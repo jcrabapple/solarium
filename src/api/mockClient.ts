@@ -42,6 +42,7 @@ import type {
   StatusContext,
   StatusEdit,
   StatusSource,
+  Suggestion,
   Tag,
   TimelineQueryOptions,
   Translation,
@@ -304,6 +305,69 @@ const ACCOUNTS: Record<string, Account> = {
     followers_count: 1420,
     following_count: 380,
     statuses_count: 1765,
+    emojis: [],
+    fields: [],
+  },
+  nadia: {
+    id: 'nadia',
+    username: 'nadia',
+    acct: 'nadia@typo.social',
+    display_name: 'Nadia Sato',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2023-05-11T10:20:00Z',
+    note: '<p>Designing calm reading tools and accessible typography for the open web.</p>',
+    url: 'https://typo.social/@nadia',
+    avatar: makeAvatar('NS', '#3D5266', '#283847'),
+    avatar_static: makeAvatar('NS', '#3D5266', '#283847'),
+    header: makeSceneImage('Quiet Grids', 'Typography & reading tools', '#1E2A36', '#3D5266', '#6F89A2'),
+    header_static: makeSceneImage('Quiet Grids', 'Typography & reading tools', '#1E2A36', '#3D5266', '#6F89A2'),
+    followers_count: 2840,
+    following_count: 310,
+    statuses_count: 1120,
+    emojis: [],
+    fields: [],
+  },
+  priya: {
+    id: 'priya',
+    username: 'priya',
+    acct: 'priya@fieldnotes.press',
+    display_name: 'Priya Lal',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2023-09-18T16:05:00Z',
+    note: '<p>Field botanist sharing daily alpine sketches, moss photography, and print zines.</p>',
+    url: 'https://fieldnotes.press/@priya',
+    avatar: makeAvatar('PL', '#5C3A6E', '#3D244B'),
+    avatar_static: makeAvatar('PL', '#5C3A6E', '#3D244B'),
+    header: makeSceneImage('Alpine Flora', 'Sketches & moss studies', '#2D1A38', '#5C3A6E', '#9A6FB0'),
+    header_static: makeSceneImage('Alpine Flora', 'Sketches & moss studies', '#2D1A38', '#5C3A6E', '#9A6FB0'),
+    followers_count: 1960,
+    following_count: 245,
+    statuses_count: 740,
+    emojis: [],
+    fields: [],
+  },
+  owen: {
+    id: 'owen',
+    username: 'owen',
+    acct: 'owen@civic.social',
+    display_name: 'Owen Brooks',
+    locked: false,
+    bot: false,
+    discoverable: true,
+    created_at: '2022-12-03T08:45:00Z',
+    note: '<p>Covering municipal transit, urban cycling infrastructure, and open public data.</p>',
+    url: 'https://civic.social/@owen',
+    avatar: makeAvatar('OB', '#6B4A2B', '#47301B'),
+    avatar_static: makeAvatar('OB', '#6B4A2B', '#47301B'),
+    header: makeSceneImage('Transit Atlas', 'Rails, bike lanes & civic data', '#2E1E10', '#6B4A2B', '#B58456'),
+    header_static: makeSceneImage('Transit Atlas', 'Rails, bike lanes & civic data', '#2E1E10', '#6B4A2B', '#B58456'),
+    followers_count: 4120,
+    following_count: 490,
+    statuses_count: 2340,
     emojis: [],
     fields: [],
   },
@@ -1051,6 +1115,7 @@ export class DemoMastodonClient implements IMastodonClient {
   private notifMarkerId: string | null = null;
   private homeMarkerId: string | null = null;
   private followRequests: Account[] = [structuredClone(ACCOUNTS.devon)];
+  private dismissedSuggestions = new Set<string>();
   private scheduledStatuses: ScheduledStatus[] = [];
   private domainBlocks: string[] = ['spam.example'];
   private filters: FilterV2[] = [
@@ -3029,5 +3094,27 @@ export class DemoMastodonClient implements IMastodonClient {
       .filter((s) => !s.reblog && !this.isStatusFromHiddenAccount(s))
       .slice(0, 6)
       .map((s) => structuredClone(s));
+  }
+
+  async getSuggestions(opts?: { limit?: number } & RequestOptions): Promise<Suggestion[]> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
+    const candidates: Suggestion[] = [
+      { source: 'staff', sources: ['featured'], account: ACCOUNTS.nadia },
+      { source: 'global', sources: ['most_followed'], account: ACCOUNTS.devon },
+      { source: 'past_interactions', sources: ['past_interactions'], account: ACCOUNTS.priya },
+      { source: 'staff', sources: ['featured'], account: ACCOUNTS.owen },
+      { source: 'global', sources: ['most_followed'], account: ACCOUNTS['elena-new'] },
+    ];
+    const limit = opts?.limit ?? 20;
+    return candidates
+      .filter((item) => !this.dismissedSuggestions.has(item.account.id))
+      .slice(0, limit)
+      .map((item) => structuredClone(item));
+  }
+
+  async dismissSuggestion(accountId: string): Promise<void> {
+    this.dismissedSuggestions.add(accountId);
   }
 }

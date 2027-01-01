@@ -35,6 +35,7 @@ import type {
   StatusContext,
   StatusEdit,
   StatusSource,
+  Suggestion,
   Tag,
   TimelineQueryOptions,
   Translation,
@@ -326,6 +327,8 @@ export interface IMastodonClient {
   getTrendingTags(opts?: RequestOptions): Promise<Tag[]>;
   getTrendingLinks(opts?: RequestOptions): Promise<TrendLink[]>;
   getTrendingStatuses(): Promise<Status[]>;
+  getSuggestions(opts?: { limit?: number } & RequestOptions): Promise<Suggestion[]>;
+  dismissSuggestion(accountId: string): Promise<void>;
 
   connectStream?(
     stream: 'user' | 'public' | 'public:local',
@@ -2209,6 +2212,22 @@ export class RestMastodonClient implements IMastodonClient {
 
   getTrendingStatuses(): Promise<Status[]> {
     return this.request<Status[]>('/api/v1/trends/statuses?limit=15');
+  }
+
+  getSuggestions(opts?: { limit?: number } & RequestOptions): Promise<Suggestion[]> {
+    const query = buildQuery({
+      limit: opts?.limit ?? 20,
+    });
+    return this.request<Suggestion[]>(`/api/v2/suggestions${query}`, {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
+  }
+
+  dismissSuggestion(accountId: string): Promise<void> {
+    return this.request<void>(`/api/v1/suggestions/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+    });
   }
 
   connectStream(

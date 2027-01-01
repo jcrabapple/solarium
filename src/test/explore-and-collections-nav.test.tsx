@@ -84,7 +84,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
     vi.restoreAllMocks();
   });
 
-  it('renders only Trending Posts, Hashtags, and News tabs in signed-in, guest, and remote server modes', async () => {
+  it('shows For you for signed-in sessions and omits Collections across signed-in, guest, and remote server modes', async () => {
     // 1. Signed-in mode with capabilities.collections = true
     mockUseAppCore.mockReturnValue({
       client: createClient({ isAuthenticated: true }),
@@ -96,6 +96,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
 
     const { unmount } = render(<ExploreView />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'For you',
       'Trending Posts',
       'Hashtags',
       'News',
@@ -118,10 +119,11 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
       'Hashtags',
       'News',
     ]);
+    expect(screen.queryByRole('tab', { name: /For you/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Collections/i })).not.toBeInTheDocument();
     unmountGuest();
 
-    // 3. Remote Explore server mode
+    // 3. Remote Explore server mode (signed-in still sees For you with remote-server notice)
     saveExploreSource('oauth:solarium.demo:me-1', 'mastodon.social');
     mockUseAppCore.mockReturnValue({
       client: createClient({ isAuthenticated: true }),
@@ -133,6 +135,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
 
     render(<ExploreView />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'For you',
       'Trending Posts',
       'Hashtags',
       'News',
@@ -140,7 +143,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
     expect(screen.queryByRole('tab', { name: /Collections/i })).not.toBeInTheDocument();
   });
 
-  it('cycles ArrowRight and ArrowLeft keyboard navigation across the three Explore tabs', async () => {
+  it('cycles ArrowRight and ArrowLeft keyboard navigation across the signed-in Explore tabs', async () => {
     const user = userEvent.setup();
     mockUseAppCore.mockReturnValue({
       client: createClient({ isAuthenticated: true }),
@@ -152,6 +155,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
 
     render(<ExploreView />);
 
+    const forYouTab = screen.getByRole('tab', { name: 'For you' });
     const postsTab = screen.getByRole('tab', { name: 'Trending Posts' });
     const tagsTab = screen.getByRole('tab', { name: 'Hashtags' });
     const newsTab = screen.getByRole('tab', { name: 'News' });
@@ -166,7 +170,7 @@ describe('ExploreView discovery tabs, CollectionsView auth guard, and Lists & Co
     expect(newsTab).toHaveAttribute('aria-selected', 'true');
 
     await user.keyboard('{ArrowRight}');
-    expect(postsTab).toHaveAttribute('aria-selected', 'true');
+    expect(forYouTab).toHaveAttribute('aria-selected', 'true');
 
     await user.keyboard('{ArrowLeft}');
     expect(newsTab).toHaveAttribute('aria-selected', 'true');

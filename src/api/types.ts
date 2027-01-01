@@ -397,6 +397,23 @@ export interface TrendLink extends PreviewCard {
   history?: Array<{ day: string; uses: string; accounts: string }>;
 }
 
+export type SuggestionSource =
+  | 'staff'
+  | 'past_interactions'
+  | 'global'
+  | 'featured'
+  | 'most_followed'
+  | 'most_interactions'
+  | 'similar_to_recently_followed'
+  | 'friends_of_friends'
+  | (string & {});
+
+export interface Suggestion {
+  source: SuggestionSource;
+  sources?: SuggestionSource[];
+  account: Account;
+}
+
 export interface SearchResult {
   accounts: Account[];
   statuses: Status[];
