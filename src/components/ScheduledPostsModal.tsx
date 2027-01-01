@@ -9,6 +9,7 @@ import {
   formatVisibilityBadge,
 } from '../utils/labels';
 import { ModalShell } from './ModalShell';
+import { FormField } from './FormField';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -26,6 +27,7 @@ export const ScheduledPostsModal: React.FC = () => {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAt, setEditAt] = useState('');
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const scheduledFeed = usePaginatedFeed<ScheduledStatus, string | null>({
@@ -36,7 +38,10 @@ export const ScheduledPostsModal: React.FC = () => {
     getItemKey: (item) => item.id,
     fallbackError: 'Failed to load scheduled posts',
     loadMoreFallbackError: 'Failed to load older scheduled posts',
-    onRefreshStart: () => setEditingId(null),
+    onRefreshStart: () => {
+      setEditingId(null);
+      setRescheduleError(null);
+    },
     onError: (message, mode) => {
       if (mode === 'nextPage') {
         announce(message);
@@ -69,20 +74,21 @@ export const ScheduledPostsModal: React.FC = () => {
   if (!scheduledModalOpen || !client?.isAuthenticated) return null;
 
   const handleReschedule = async (id: string) => {
-    if (!editAt) return;
-    const target = new Date(editAt);
-    if (Number.isNaN(target.getTime()) || target.getTime() < Date.now() + 5 * 60_000) {
-      announce('Scheduled time must be at least 5 minutes in the future.');
+    const target = editAt ? new Date(editAt) : new Date(NaN);
+    if (!editAt || Number.isNaN(target.getTime()) || target.getTime() < Date.now() + 5 * 60_000) {
+      setRescheduleError('Scheduled time must be at least 5 minutes in the future.');
       return;
     }
+    setRescheduleError(null);
     setBusyId(id);
     try {
       const updated = await client.updateScheduledStatus(id, target.toISOString());
       setItems((prev) => prev.map((s) => (s.id === id ? updated : s)));
       setEditingId(null);
+      setRescheduleError(null);
       announce('Updated scheduled publish time');
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Failed to reschedule post');
+      setRescheduleError(err instanceof Error ? err.message : 'Failed to reschedule post');
     } finally {
       setBusyId(null);
     }
@@ -155,30 +161,47 @@ export const ScheduledPostsModal: React.FC = () => {
                   )}
 
                   {editingId === item.id ? (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
-                      <input
-                        type="datetime-local"
-                        className="input"
-                        style={{ width: 'auto', flex: 1 }}
-                        aria-label="New publish date and time"
-                        value={editAt}
-                        onChange={(e) => setEditAt(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={busyId === item.id}
-                        onClick={() => void handleReschedule(item.id)}
+                    <div className="scheduled-reschedule-row">
+                      <FormField
+                        compact
+                        label="New publish date and time"
+                        error={rescheduleError}
                       >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => setEditingId(null)}
-                      >
-                        Cancel
-                      </button>
+                        {({ id, ariaDescribedBy, ariaInvalid }) => (
+                          <input
+                            id={id}
+                            type="datetime-local"
+                            className="input"
+                            aria-invalid={ariaInvalid}
+                            aria-describedby={ariaDescribedBy}
+                            value={editAt}
+                            onChange={(e) => {
+                              setEditAt(e.target.value);
+                              if (rescheduleError) setRescheduleError(null);
+                            }}
+                          />
+                        )}
+                      </FormField>
+                      <div className="scheduled-reschedule-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleReschedule(item.id)}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setEditingId(null);
+                            setRescheduleError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 4 }}>
@@ -188,6 +211,7 @@ export const ScheduledPostsModal: React.FC = () => {
                         onClick={() => {
                           setEditingId(item.id);
                           setEditAt(toLocalDateTimeValue(item.scheduled_at));
+                          setRescheduleError(null);
                         }}
                       >
                         Reschedule

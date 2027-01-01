@@ -8,6 +8,7 @@ import { CollectionsView } from './CollectionsView';
 import { OfflineBanner } from './OfflineBanner';
 import { AccountName } from './RichText';
 import { Avatar } from './Avatar';
+import { FormField } from './FormField';
 import { ViewErrorState } from './ViewErrorState';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
@@ -478,26 +479,34 @@ export const ListsView: React.FC = () => {
                           <X size={14} aria-hidden="true" />
                         </button>
                       </div>
-                      <input
-                        type="text"
-                        className="input"
-                        required
-                        aria-label="Edit list name"
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                      />
-                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <select
-                          className="select"
-                          style={{ width: 'auto' }}
-                          aria-label="Edit replies policy"
-                          value={editRepliesPolicy}
-                          onChange={(e) => setEditRepliesPolicy(e.target.value as List['replies_policy'])}
-                        >
-                          <option value="list">Replies within list</option>
-                          <option value="followed">Replies to followed</option>
-                          <option value="none">No replies</option>
-                        </select>
+                      <FormField compact label="Edit list name">
+                        {({ id }) => (
+                          <input
+                            id={id}
+                            type="text"
+                            className="input"
+                            required
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                          />
+                        )}
+                      </FormField>
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                        <FormField compact label="Edit replies policy">
+                          {({ id }) => (
+                            <select
+                              id={id}
+                              className="select"
+                              style={{ width: 'auto' }}
+                              value={editRepliesPolicy}
+                              onChange={(e) => setEditRepliesPolicy(e.target.value as List['replies_policy'])}
+                            >
+                              <option value="list">Replies within list</option>
+                              <option value="followed">Replies to followed</option>
+                              <option value="none">No replies</option>
+                            </select>
+                          )}
+                        </FormField>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
                           <input
                             type="checkbox"

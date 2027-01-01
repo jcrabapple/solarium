@@ -8464,3 +8464,93 @@ button {
     outline-offset: -2px;
   }
 }
+
+/* Shared FormField & FieldError primitives */
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.form-field.is-compact {
+  gap: 3px;
+}
+
+.form-field-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.form-field.is-compact .form-field-label {
+  font-size: 0.76rem;
+}
+
+.form-field-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--danger-color);
+  margin-top: 2px;
+}
+
+.field-error-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.field-error-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field-error.filter-modal-error {
+  align-items: center;
+  color: var(--text-primary);
+  margin-top: 0;
+}
+
+.field-error.filter-modal-error .field-error-icon {
+  color: var(--danger-color);
+  margin-top: 0;
+}
+
+.composer-overflow-error {
+  margin-top: 4px;
+}
+
+.form-grid-field-row .btn-icon {
+  align-self: end;
+}
+
+.scheduled-reschedule-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.scheduled-reschedule-row > .form-field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.scheduled-reschedule-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+

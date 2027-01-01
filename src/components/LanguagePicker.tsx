@@ -17,6 +17,7 @@ export interface LanguagePickerProps {
   onChange: (code: string) => void;
   id?: string;
   ariaLabel?: string;
+  ariaLabelledBy?: string;
   allowAuto?: boolean;
   autoLabel?: string;
   compact?: boolean;
@@ -37,6 +38,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   onChange,
   id,
   ariaLabel,
+  ariaLabelledBy,
   allowAuto = false,
   autoLabel = 'Auto (account or browser)',
   compact = false,
@@ -63,6 +65,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   const listboxId = useId();
   const recentHeadingId = useId();
   const allHeadingId = useId();
+  const valueId = useId();
 
   const normalizedValue = normalizeLanguageCode(value);
   const allOptions = useMemo<LanguageOption[]>(() => getAllLanguageOptions(), []);
@@ -316,12 +319,17 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
-        aria-label={ariaLabel ? `${ariaLabel}: ${triggerDisplayLabel}` : undefined}
+        aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${valueId}` : undefined}
+        aria-label={
+          !ariaLabelledBy && ariaLabel ? `${ariaLabel}: ${triggerDisplayLabel}` : undefined
+        }
         title={ariaLabel ? `${ariaLabel}: ${triggerDisplayLabel}` : triggerDisplayLabel}
         onClick={handleToggleOpen}
       >
         <Globe size={14} className="language-picker-globe" aria-hidden="true" />
-        <span className="language-picker-trigger-label">{triggerDisplayLabel}</span>
+        <span id={valueId} className="language-picker-trigger-label">
+          {triggerDisplayLabel}
+        </span>
         <ChevronDown size={14} className="language-picker-chevron" aria-hidden="true" />
       </button>
 

@@ -6,6 +6,7 @@ import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePendingActions } from '../state/usePendingActions';
 import { normalizeLanguageCode } from '../utils/languages';
 import { LanguagePicker } from './LanguagePicker';
+import { FormField } from './FormField';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 
@@ -257,20 +258,20 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                 onChange={(e) => setTagName(e.target.value)}
               />
             </div>
-            <div>
-              <label htmlFor="col-lang" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
-                Language
-              </label>
-              <LanguagePicker
-                id="col-lang"
-                value={language}
-                onChange={setLanguage}
-                allowAuto
-                autoLabel="Any language"
-                align="end"
-                dialogLabel="Select collection language"
-              />
-            </div>
+            <FormField id="col-lang" label="Language" compact>
+              {({ id, labelId }) => (
+                <LanguagePicker
+                  id={id}
+                  ariaLabelledBy={labelId}
+                  value={language}
+                  onChange={setLanguage}
+                  allowAuto
+                  autoLabel="Any language"
+                  align="end"
+                  dialogLabel="Select collection language"
+                />
+              )}
+            </FormField>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
@@ -346,39 +347,56 @@ export const CollectionsView: React.FC<CollectionsViewProps> = ({
                   className="profile-note-box"
                   style={{ marginTop: 10 }}
                 >
-                  <input
-                    type="text"
-                    className="input"
-                    required
-                    aria-label="Collection name"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                  />
-                  <textarea
-                    className="textarea"
-                    style={{ minHeight: 60 }}
-                    aria-label="Collection description"
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
-                  />
+                  <FormField compact label="Collection name">
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="text"
+                        className="input"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <FormField compact label="Collection description">
+                    {({ id }) => (
+                      <textarea
+                        id={id}
+                        className="textarea"
+                        style={{ minHeight: 60 }}
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
+                      />
+                    )}
+                  </FormField>
                   <div className="form-grid-tag-lang">
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Hashtag (optional)"
-                      aria-label="Collection hashtag"
-                      value={editTagName}
-                      onChange={(e) => setEditTagName(e.target.value)}
-                    />
-                    <LanguagePicker
-                      value={editLanguage}
-                      onChange={setEditLanguage}
-                      allowAuto
-                      autoLabel="Any language"
-                      align="end"
-                      ariaLabel="Collection language"
-                      dialogLabel="Select collection language"
-                    />
+                    <FormField compact label="Collection hashtag">
+                      {({ id }) => (
+                        <input
+                          id={id}
+                          type="text"
+                          className="input"
+                          placeholder="Hashtag (optional)"
+                          value={editTagName}
+                          onChange={(e) => setEditTagName(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    <FormField compact label="Collection language">
+                      {({ id, labelId }) => (
+                        <LanguagePicker
+                          id={id}
+                          ariaLabelledBy={labelId}
+                          value={editLanguage}
+                          onChange={setEditLanguage}
+                          allowAuto
+                          autoLabel="Any language"
+                          align="end"
+                          dialogLabel="Select collection language"
+                        />
+                      )}
+                    </FormField>
                   </div>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem' }}>
                     <input
