@@ -30,7 +30,12 @@ import {
 } from '../utils/timeline';
 import { buildTimelineCacheKey } from '../utils/timelineCache';
 import { isNewerStatusId, resolveHomeResumeTarget } from '../utils/homeMarker';
-import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
+import {
+  isEditableShortcutTarget,
+  isNavigationChordPending,
+  isOverlayModalOpen,
+  useCharacterShortcut,
+} from '../utils/useCharacterShortcut';
 import { getFocusableElements } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
@@ -87,6 +92,8 @@ interface TimelinePageSectionProps {
   entries: TimelineEntry[];
   selectedStatusId: string | null;
   inspectedStatusId: string | null;
+  disclosureToggleStatusId?: string | null;
+  disclosureToggleSeq?: number;
   unreadDividerStatusId?: string | null;
   unreadDividerRef?: React.RefObject<HTMLDivElement | null>;
   registerCardRef: (statusId: string, el: HTMLElement | null) => void;
@@ -101,6 +108,8 @@ const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
     entries,
     selectedStatusId,
     inspectedStatusId,
+    disclosureToggleStatusId,
+    disclosureToggleSeq = 0,
     unreadDividerStatusId,
     unreadDividerRef,
     registerCardRef,
@@ -139,6 +148,9 @@ const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
               <StatusCard
                 status={entry.status}
                 selected={isHighlighted}
+                disclosureToggleSeq={
+                  disclosureToggleStatusId === entry.status.id ? disclosureToggleSeq : 0
+                }
                 onSelect={onSelect}
                 onStatusChange={onStatusChange}
                 onStatusDelete={onStatusDelete}
@@ -257,6 +269,10 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
   const [kbdSelectedId, setKbdSelectedId] = useState<string | null>(
     () => initialCacheEntry?.kbdSelectedId ?? null,
   );
+  const [disclosureToggle, setDisclosureToggle] = useState<{
+    statusId: string;
+    seq: number;
+  } | null>(null);
   const [tagFollowing, setTagFollowing] = useState<boolean | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
   const activeTagRef = useRef<string | undefined>(tag);
@@ -1117,8 +1133,9 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectableStatuses, kbdSelectedId, openInspector]);
 
-  // Vim-like single-character keyboard shortcuts for timeline reading (j/k/o/r/f/b/q)
+  // Vim-like single-character keyboard shortcuts for timeline reading (j/k/o/r/f/b/d/l/x/q)
   useCharacterShortcut((e) => {
+    if (isOverlayModalOpen() || isNavigationChordPending()) return;
     if (selectableStatuses.length === 0) return;
 
     const currentIdx = kbdSelectedId
@@ -1173,6 +1190,42 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
       } else if (e.key === 'q' && client?.isAuthenticated && canQuote) {
         e.preventDefault();
         openComposer({ quoteStatus: actual });
+      } else if (e.key === 'x') {
+        if (actual.spoiler_text || (actual.sensitive && actual.media_attachments.length > 0)) {
+          e.preventDefault();
+          setDisclosureToggle((prev) => ({
+            statusId: st.id,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
+      } else if ((e.key === 'd' || e.key === 'l') && client?.isAuthenticated) {
+        e.preventDefault();
+        if (isOnline === false) {
+          announce('You are offline. Reconnect to bookmark posts.');
+          return;
+        }
+        const actionKey = `bookmark:${actual.id}`;
+        if (pendingShortcutActionsRef.current.has(actionKey)) return;
+        pendingShortcutActionsRef.current.add(actionKey);
+        const prevStatus = actual;
+        const nextBookmarked = !prevStatus.bookmarked;
+        replaceStatusInPages({
+          ...prevStatus,
+          bookmarked: nextBookmarked,
+        });
+        void client
+          .bookmarkStatus(prevStatus.id, nextBookmarked)
+          .then((updated) => {
+            replaceStatusInPages(updated);
+            announce(updated.bookmarked ? 'Saved to bookmarks' : 'Removed bookmark');
+          })
+          .catch((err) => {
+            replaceStatusInPages(prevStatus);
+            announce(err instanceof Error ? err.message : 'Failed to update bookmark');
+          })
+          .finally(() => {
+            pendingShortcutActionsRef.current.delete(actionKey);
+          });
       } else if (e.key === 'f' && client?.isAuthenticated) {
         e.preventDefault();
         if (isOnline === false) {
@@ -1614,6 +1667,10 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
                 pendingJumpTargetId !== '__divider__' &&
                 chunk.statusIds.has(pendingJumpTargetId),
             );
+            const chunkDisclosureToggleId =
+              disclosureToggle && chunk.statusIds.has(disclosureToggle.statusId)
+                ? disclosureToggle.statusId
+                : null;
             return (
               <WindowedChunk
                 key={chunk.key}
@@ -1628,6 +1685,8 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
                   entries={chunk.entries}
                   selectedStatusId={chunkSelectedId}
                   inspectedStatusId={chunkInspectedId}
+                  disclosureToggleStatusId={chunkDisclosureToggleId}
+                  disclosureToggleSeq={chunkDisclosureToggleId ? disclosureToggle?.seq ?? 0 : 0}
                   unreadDividerStatusId={chunkDividerId}
                   unreadDividerRef={chunkDividerId ? unreadDividerRef : undefined}
                   registerCardRef={registerCardRef}

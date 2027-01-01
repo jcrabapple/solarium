@@ -94,6 +94,7 @@ interface StatusCardProps {
   onStatusDelete?: (statusId: string) => void;
   onAccountHidden?: (accountId: string) => void;
   onSelect?: () => void;
+  disclosureToggleSeq?: number;
 }
 
 const StatusCardInner: React.FC<StatusCardProps> = ({
@@ -111,6 +112,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   onStatusDelete,
   onAccountHidden,
   onSelect,
+  disclosureToggleSeq = 0,
 }) => {
   const {
     client,
@@ -138,6 +140,8 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
 
   const [localStatus, setLocalStatus] = useState<Status>(actual);
   const [cwOpen, setCwOpen] = useState(prefs.autoExpandCW || !actual.spoiler_text);
+  const [mediaRevealToggleSeq, setMediaRevealToggleSeq] = useState(0);
+  const lastDisclosureToggleSeqRef = useRef(disclosureToggleSeq);
   const effectiveStatus = status.reblog ? { ...status, reblog: localStatus } : localStatus;
   const filterTitle = getStatusFilterWarning(effectiveStatus);
   const [filterRevealed, setFilterRevealed] = useState(!filterTitle);
@@ -169,6 +173,16 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
     setFilterRevealed(!getStatusFilterWarning(status));
     setTranslation(null);
   }, [status, prefs.autoExpandCW]);
+
+  useEffect(() => {
+    if (disclosureToggleSeq === lastDisclosureToggleSeqRef.current) return;
+    lastDisclosureToggleSeqRef.current = disclosureToggleSeq;
+    if (localStatus.spoiler_text) {
+      setCwOpen((prev) => !prev);
+    } else if (localStatus.sensitive && localStatus.media_attachments.length > 0) {
+      setMediaRevealToggleSeq((prev) => prev + 1);
+    }
+  }, [disclosureToggleSeq, localStatus.spoiler_text, localStatus.sensitive, localStatus.media_attachments.length]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -1052,6 +1066,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 <MediaGrid
                   attachments={localStatus.media_attachments}
                   sensitive={localStatus.sensitive && !localStatus.spoiler_text}
+                  toggleRevealSeq={mediaRevealToggleSeq}
                 />
 
                 {localStatus.poll && (

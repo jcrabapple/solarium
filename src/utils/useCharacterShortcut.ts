@@ -13,6 +13,33 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   );
 }
 
+let navigationChordPending = false;
+let overlayModalOpen = false;
+
+export function isNavigationChordPending(): boolean {
+  return navigationChordPending;
+}
+
+export function setNavigationChordPending(pending: boolean): void {
+  navigationChordPending = pending;
+}
+
+export function setOverlayModalOpen(open: boolean): void {
+  overlayModalOpen = open;
+}
+
+export function isOverlayModalOpen(): boolean {
+  if (overlayModalOpen) return true;
+  if (typeof document === 'undefined') return false;
+  return Boolean(
+    document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'),
+  );
+}
+
+export interface UseCharacterShortcutOptions {
+  capture?: boolean;
+}
+
 /**
  * Registers a global `window` keydown listener for single-character shortcuts.
  * Automatically respects the user's `enableKeyboardShortcuts` preference and
@@ -22,12 +49,14 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
 export function useCharacterShortcut(
   handler: (event: KeyboardEvent) => void,
   enabled = true,
+  options?: UseCharacterShortcutOptions,
 ): void {
   const { prefs } = useAppPrefs();
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
 
   const active = prefs.enableKeyboardShortcuts && enabled;
+  const capture = Boolean(options?.capture);
 
   useEffect(() => {
     if (!active) return;
@@ -42,7 +71,7 @@ export function useCharacterShortcut(
       handlerRef.current(event);
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active]);
+    window.addEventListener('keydown', onKeyDown, capture);
+    return () => window.removeEventListener('keydown', onKeyDown, capture);
+  }, [active, capture]);
 }
