@@ -164,23 +164,72 @@ export function replaceCustomEmojis(html: string, emojis: CustomEmoji[] = []): s
   return template.innerHTML;
 }
 
-export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): string {
-  if (!html || !emojis.length || !html.includes(':')) {
-    return DOMPurify.sanitize(html, RICH_HTML_PURIFY_CONFIG);
-  }
+function normalizeAnchorElements(root: ParentNode): void {
+  const anchors = root.querySelectorAll('a');
+  for (const anchor of anchors) {
+    const rawRel = anchor.getAttribute('rel') ?? '';
+    const relTokens: string[] = [];
+    const seenRel = new Set<string>();
 
-  const ctx = buildEmojiReplacementContext(emojis);
-  if (!ctx) {
-    return DOMPurify.sanitize(html, RICH_HTML_PURIFY_CONFIG);
+    for (const token of rawRel.trim().split(/\s+/)) {
+      if (!token) continue;
+      const lower = token.toLowerCase();
+      if (lower === 'opener' || seenRel.has(lower)) continue;
+      seenRel.add(lower);
+      relTokens.push(lower);
+    }
+
+    const rawHref = anchor.getAttribute('href')?.trim() ?? '';
+    const isExternalHttp = safeExternalUrl(rawHref) !== null || /^https?:/i.test(rawHref);
+    const rawTarget = anchor.getAttribute('target')?.trim() ?? '';
+    const hasTarget = rawTarget.length > 0;
+
+    if (hasTarget) {
+      if (rawTarget.toLowerCase() === '_blank') {
+        anchor.setAttribute('target', '_blank');
+      } else {
+        anchor.removeAttribute('target');
+      }
+    } else if (anchor.hasAttribute('target')) {
+      anchor.removeAttribute('target');
+    }
+
+    if (hasTarget || isExternalHttp) {
+      if (!seenRel.has('noopener')) {
+        seenRel.add('noopener');
+        relTokens.push('noopener');
+      }
+      if (!seenRel.has('noreferrer')) {
+        seenRel.add('noreferrer');
+        relTokens.push('noreferrer');
+      }
+    }
+
+    if (relTokens.length > 0) {
+      anchor.setAttribute('rel', relTokens.join(' '));
+    } else if (anchor.hasAttribute('rel')) {
+      anchor.removeAttribute('rel');
+    }
   }
+}
+
+export function sanitizeRichHtml(html: string, emojis: CustomEmoji[] = []): string {
+  if (!html) return '';
+
+  const ctx =
+    emojis.length && html.includes(':') ? buildEmojiReplacementContext(emojis) : null;
 
   const fragment = DOMPurify.sanitize(html, {
     ...RICH_HTML_PURIFY_CONFIG,
     RETURN_DOM_FRAGMENT: true,
   });
   if (!fragment) return '';
+
   const doc = fragment.ownerDocument ?? document;
-  replaceEmojisInDomRoot(fragment, doc, ctx.emojiMap, ctx.pattern);
+  normalizeAnchorElements(fragment);
+  if (ctx) {
+    replaceEmojisInDomRoot(fragment, doc, ctx.emojiMap, ctx.pattern);
+  }
 
   const container = doc.createElement('div');
   container.appendChild(fragment);

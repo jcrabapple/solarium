@@ -141,5 +141,6 @@ describe('Deployment security headers consistency', () => {
     expect(headers['X-Content-Type-Options']).toBe('nosniff');
     expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
     expect(headers['X-Frame-Options']).toBe('SAMEORIGIN');
+    expect(headers['Cross-Origin-Opener-Policy']).toBe('same-origin');
   });
 });
