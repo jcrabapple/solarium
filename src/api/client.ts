@@ -46,6 +46,7 @@ import type {
   Visibility,
   WebPushSubscription,
 } from './types';
+import { MAX_REMOTE_CONTEXT_ANCESTORS, MAX_REMOTE_CONTEXT_DESCENDANTS } from '../utils/thread';
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const DEFAULT_REMOTE_CONTEXT_TIMEOUT_MS = 8_000;
@@ -1156,8 +1157,12 @@ export class RestMastodonClient implements IMastodonClient {
       }
       const data = (await res.json()) as Partial<StatusContext>;
       return {
-        ancestors: Array.isArray(data.ancestors) ? data.ancestors : [],
-        descendants: Array.isArray(data.descendants) ? data.descendants : [],
+        ancestors: Array.isArray(data.ancestors)
+          ? data.ancestors.slice(-MAX_REMOTE_CONTEXT_ANCESTORS)
+          : [],
+        descendants: Array.isArray(data.descendants)
+          ? data.descendants.slice(0, MAX_REMOTE_CONTEXT_DESCENDANTS)
+          : [],
       };
     });
   }
