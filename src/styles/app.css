@@ -7065,9 +7065,32 @@ button {
   color: var(--accent-text);
 }
 
+.search-filter-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .search-filter-count {
   font-size: 0.74rem;
   color: var(--text-muted);
+}
+
+.search-filter-clear-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.search-filter-clear-btn:hover,
+.search-filter-clear-btn:focus-visible {
+  text-decoration: underline;
 }
 
 .search-operators-popout {
@@ -7107,10 +7130,11 @@ button {
 
 .search-operator-btn {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -7142,11 +7166,9 @@ button {
 
 .search-operator-desc {
   font-size: 0.72rem;
+  line-height: 1.35;
   color: var(--text-muted);
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
 }
 
 .search-capability-notice {

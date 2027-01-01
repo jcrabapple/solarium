@@ -278,8 +278,12 @@ describe('Unified search operators & profile search handoff', () => {
         selector: '#search-page-input',
       })) as HTMLInputElement;
 
-      // Focusing input opens Search Operators popout
+      // Focusing input alone leaves Search Operators popout closed
       await user.click(searchInput);
+      expect(screen.queryByRole('region', { name: 'Search operators' })).not.toBeInTheDocument();
+
+      // Clicking Search options opens Search Operators popout
+      await user.click(screen.getByRole('button', { name: /Search options/i }));
       const popout = await screen.findByRole('region', { name: 'Search operators' });
 
       // Clicking each of the 8 operator templates inserts its prefix and keeps focus in input
@@ -430,6 +434,57 @@ describe('Unified search operators & profile search handoff', () => {
         expect(searchPostsBtn).toBeDisabled();
       });
       expect(searchPostsBtn).toHaveAttribute('title', expect.stringMatching(/disabled on this server/i));
+    }, 15_000);
+
+    it('formats account-scoped subtitles as from:user@host and clears all filters in one click while preserving typed query', async () => {
+      seedDemoSession();
+      window.history.replaceState(
+        {},
+        '',
+        '/search?q=typography&tab=posts&account_id=elena&account_label=%40elena%40typo.social&following=true',
+      );
+      const user = userEvent.setup();
+      const { unmount } = render(<App />);
+
+      expect(
+        await screen.findByText('Results for “from:elena@typo.social typography” on solarium.demo'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/from:@/)).not.toBeInTheDocument();
+      expect(screen.getByText('2 filters active')).toBeInTheDocument();
+
+      const searchInput = screen.getByLabelText('Search posts, accounts, and hashtags', {
+        selector: '#search-page-input',
+      }) as HTMLInputElement;
+      await user.type(searchInput, ' draft');
+      expect(searchInput.value).toBe('typography draft');
+
+      await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('account-scope-chip')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+        expect(screen.queryByText(/filters? active/i)).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: /Following only/i })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(window.location.search).not.toContain('account_id=');
+      expect(window.location.search).not.toContain('following=true');
+      expect(searchInput.value).toBe('typography draft');
+
+      unmount();
+
+      // Plain prose subtitle without a query keeps the leading @
+      window.history.replaceState(
+        {},
+        '',
+        '/search?tab=posts&account_id=elena&account_label=%40elena%40typo.social',
+      );
+      render(<App />);
+      expect(
+        await screen.findByText('Search posts from @elena@typo.social on solarium.demo'),
+      ).toBeInTheDocument();
     }, 15_000);
   });
 });
