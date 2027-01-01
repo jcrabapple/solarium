@@ -35,6 +35,8 @@ import { ProfileTrustHeader } from './ProfileTrustHeader';
 import { TabBar } from './TabBar';
 import { ThreadContent } from './ThreadContent';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/thread.css';
+import '../styles/features/notifications-profile.css';
 
 interface ReactionTabState {
   items: Account[];

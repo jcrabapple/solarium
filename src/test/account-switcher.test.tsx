@@ -1,7 +1,6 @@
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { readAllAppStyles } from './styleTestUtils';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -213,7 +212,7 @@ describe('resolveRouteForSessionSwitch', () => {
   });
 
   it('uses the defined danger color token for the account switcher sign-out control', () => {
-    const appCss = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const appCss = readAllAppStyles();
     expect(appCss).toMatch(/\.account-switcher-signout:hover,[\s\S]*?color:\s*var\(--danger-color\);/);
     expect(appCss).not.toMatch(/var\(--danger\)/);
   });

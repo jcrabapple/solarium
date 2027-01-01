@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { ModalShell } from './ModalShell';
+import '../styles/features/modals.css';
 
 const SHORTCUTS: Array<{ key: string; desc: string }> = [
   { key: 'j / k', desc: 'Move focus down / up through timeline posts' },

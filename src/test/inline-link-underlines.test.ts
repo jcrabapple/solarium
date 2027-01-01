@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readAllAppStyles } from './styleTestUtils';
 
-const appCss = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+const appCss = readAllAppStyles();
 
 function extractRuleBlock(selectorPattern: RegExp): string {
   const match = appCss.match(selectorPattern);

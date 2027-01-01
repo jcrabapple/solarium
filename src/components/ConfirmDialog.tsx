@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, HelpCircle } from 'lucide-react';
 import { useAppActions, useAppModals, type ConfirmDialogState } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import '../styles/features/modals.css';
 
 interface ConfirmDialogContentProps {
   dialog: ConfirmDialogState;

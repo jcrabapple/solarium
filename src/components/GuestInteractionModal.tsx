@@ -11,6 +11,7 @@ import { formatContentWarning } from '../utils/labels';
 import { buildRemoteInteractionUrl } from '../utils/remoteInteraction';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
+import '../styles/features/modals.css';
 
 const EMPTY_SERVER_ERROR = 'Enter a Mastodon server domain, e.g. mastodon.social';
 const INVALID_REMOTE_ERROR =

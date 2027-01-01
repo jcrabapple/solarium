@@ -18,6 +18,7 @@ import {
   ProfileRelationshipToolbar,
 } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
+import '../styles/features/notifications-profile.css';
 
 const JOIN_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   month: 'short',

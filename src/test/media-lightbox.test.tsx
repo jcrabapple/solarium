@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { readAllAppStyles } from './styleTestUtils';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MediaAttachment } from '../api/types';
@@ -479,7 +478,7 @@ describe('MediaLightbox zoom, pan, original link, and multimedia playback', () =
   });
 
   it('layers lightbox-backdrop above .toast and below confirm-dialog-backdrop and styles .toast as a compact rounded banner', () => {
-    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const css = readAllAppStyles();
 
     const toastRule = css.match(/\/\* Toast \*\/\s*\.toast\s*\{([^}]+)\}/);
     const lightboxRule = css.match(/\.modal-backdrop\.lightbox-backdrop\s*\{([^}]+)\}/);

@@ -11,6 +11,7 @@ import {
   type LanguageOption,
 } from '../utils/languages';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
+import '../styles/features/language-picker.css';
 
 export interface LanguagePickerProps {
   value: string;

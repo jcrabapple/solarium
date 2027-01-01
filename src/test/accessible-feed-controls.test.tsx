@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { readAppCss } from './styleTestUtils';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MessageCircle } from 'lucide-react';
@@ -227,7 +226,7 @@ describe('Accessible naming in shared feed controls (WCAG 2.2 SC 2.5.3)', () => 
   });
 
   it('establishes position: relative containing blocks on .action-btn and .boosts-track so .sr-only labels do not escape horizontal overflow containers', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const css = readAppCss();
 
     const actionBtnRule = css.match(/(?:^|\n)\.action-btn\s*\{[^}]*\}/)?.[0] ?? '';
     expect(actionBtnRule).toMatch(/position:\s*relative\s*;/);

@@ -17,6 +17,7 @@ import {
   type StandardEmoji,
 } from '../utils/standardEmojis';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
+import '../styles/features/composer.css';
 
 const DEFAULT_POPOVER_WIDTH = 328;
 const DEFAULT_VIEWPORT_HEIGHT = 260;

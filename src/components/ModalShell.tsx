@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useAppModals } from '../state/AppContext';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import '../styles/features/modals.css';
 
 export interface ModalShellProps {
   open?: boolean;

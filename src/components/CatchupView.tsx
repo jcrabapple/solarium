@@ -34,6 +34,7 @@ import { AccountName } from './RichText';
 import { StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/catchup.css';
 
 export const CatchupView: React.FC = () => {
   const { activeSession, client } = useAppSession();

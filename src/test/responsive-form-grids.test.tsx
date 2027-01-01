@@ -10,8 +10,10 @@ import { SettingsModerationPanel } from '../components/SettingsModerationPanel';
 import { SettingsFiltersPanel } from '../components/SettingsFiltersPanel';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { CollectionsView } from '../components/CollectionsView';
+import { readFeatureCss } from './styleTestUtils';
 
-const appCss = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+const formUtilitiesCss = readFeatureCss('form-utilities.css');
+const profileCss = readFeatureCss('notifications-profile.css');
 
 function seedDemoSession(): void {
   const sessionId = 'demo:solarium.demo';
@@ -49,26 +51,30 @@ describe('Responsive form layout utility classes', () => {
     seedDemoSession();
   });
 
-  it('defines desktop and @media (max-width: 600px) rules in app.css without altering .profile-field-row', () => {
-    expect(appCss).toMatch(/\.form-grid-2col\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr;/);
-    expect(appCss).toMatch(/\.form-grid-field-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1\.4fr auto;/);
-    expect(appCss).toMatch(/\.form-grid-tag-lang\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(150px, 190px\);/);
-    expect(appCss).toMatch(/\.inline-action-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
-    expect(appCss).toMatch(/\.inline-action-row\s*>\s*\.input\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0;/);
-    expect(appCss).toMatch(/\.inline-action-row\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
-    expect(appCss).toMatch(/\.moderation-domain-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;/);
-    expect(appCss).toMatch(/\.moderation-domain-name\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
-    expect(appCss).toMatch(/\.moderation-domain-row\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
+  it('defines desktop and @media (max-width: 600px) rules in form-utilities.css without altering .profile-field-row', () => {
+    expect(formUtilitiesCss).toMatch(/\.form-grid-2col\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr;/);
+    expect(formUtilitiesCss).toMatch(/\.form-grid-field-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1\.4fr auto;/);
+    expect(formUtilitiesCss).toMatch(/\.form-grid-tag-lang\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(150px, 190px\);/);
+    expect(formUtilitiesCss).toMatch(/\.inline-action-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
+    expect(formUtilitiesCss).toMatch(/\.inline-action-row\s*>\s*\.input\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0;/);
+    expect(formUtilitiesCss).toMatch(/\.inline-action-row\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
+    expect(formUtilitiesCss).toMatch(/\.moderation-domain-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;/);
+    expect(formUtilitiesCss).toMatch(/\.moderation-domain-name\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+    expect(formUtilitiesCss).toMatch(/\.moderation-domain-row\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
 
     // Mobile breakpoint collapses the form grids while preserving .profile-field-row stacking
-    const mobileIdx = appCss.lastIndexOf('.profile-field-row {');
-    expect(mobileIdx).toBeGreaterThan(-1);
-    const mobileSnippet = appCss.slice(mobileIdx, mobileIdx + 400);
-    expect(mobileSnippet).toContain('flex-direction: column;');
-    expect(mobileSnippet).toContain('.form-grid-2col,');
-    expect(mobileSnippet).toContain('.form-grid-field-row,');
-    expect(mobileSnippet).toContain('.form-grid-tag-lang {');
-    expect(mobileSnippet).toContain('grid-template-columns: 1fr;');
+    const profileMobileIdx = profileCss.lastIndexOf('.profile-field-row {');
+    expect(profileMobileIdx).toBeGreaterThan(-1);
+    const profileMobileSnippet = profileCss.slice(profileMobileIdx, profileMobileIdx + 200);
+    expect(profileMobileSnippet).toContain('flex-direction: column;');
+
+    const formMobileIdx = formUtilitiesCss.lastIndexOf('@media (max-width: 600px)');
+    expect(formMobileIdx).toBeGreaterThan(-1);
+    const formMobileSnippet = formUtilitiesCss.slice(formMobileIdx);
+    expect(formMobileSnippet).toContain('.form-grid-2col,');
+    expect(formMobileSnippet).toContain('.form-grid-field-row,');
+    expect(formMobileSnippet).toContain('.form-grid-tag-lang {');
+    expect(formMobileSnippet).toContain('grid-template-columns: 1fr;');
   });
 
   it('removes all hardcoded multi-column gridTemplateColumns inline styles from the five target components', () => {

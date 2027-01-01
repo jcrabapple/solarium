@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readAppCss } from './styleTestUtils';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DemoMastodonClient } from '../api/mockClient';
@@ -183,7 +182,7 @@ describe('Resilient media primitives', () => {
       expect(screen.queryByText('Image unavailable')).toBeNull();
 
       // Verify CSS rule for spanning first tile in .media-grid-3
-      const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf-8');
+      const css = readAppCss();
       expect(css).toMatch(/\.media-grid-3\s+\.media-tile:first-child\s*\{[^}]*grid-row:\s*1\s*\/\s*span\s*2/);
     });
   });

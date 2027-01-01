@@ -5,6 +5,9 @@ import { useAppActions, useAppModals, useAppSession } from '../state/AppContext'
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { FileUploadButton } from './FileUploadButton';
+import '../styles/features/modals.css';
+import '../styles/features/form-utilities.css';
+import '../styles/features/notifications-profile.css';
 
 interface ProfileFieldDraft {
   name: string;

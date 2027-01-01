@@ -9,6 +9,7 @@ import { OfflineBanner } from './OfflineBanner';
 import { AccountName } from './RichText';
 import { Avatar } from './Avatar';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/notifications-profile.css';
 
 const REPLIES_LABELS: Record<List['replies_policy'], string> = {
   list: 'Replies within list',

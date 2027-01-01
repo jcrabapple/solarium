@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readAllAppStyles, readTokensCss } from './styleTestUtils';
 
-const TOKENS_CSS = readFileSync(resolve(__dirname, '../styles/tokens.css'), 'utf8');
-const APP_CSS = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
+const TOKENS_CSS = readTokensCss();
+const APP_CSS = readAllAppStyles();
 
 type RGB = [number, number, number];
 type RGBA = [number, number, number, number];

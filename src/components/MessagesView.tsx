@@ -10,6 +10,7 @@ import { Avatar } from './Avatar';
 import { OfflineBanner } from './OfflineBanner';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/messages.css';
 
 export const MessagesView: React.FC = () => {
   const { client } = useAppSession();

@@ -1,13 +1,12 @@
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FontScale, RouteState } from '../state/AppContext';
 import { useChromeScrollOffsets } from '../utils/useChromeScrollOffsets';
+import { readAppCss, readTokensCss } from './styleTestUtils';
 
-const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-const appCss = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+const tokensCss = readTokensCss();
+const appCss = readAppCss();
 
 function mockElementHeight(el: Element, height: number): void {
   Object.defineProperty(el, 'getBoundingClientRect', {

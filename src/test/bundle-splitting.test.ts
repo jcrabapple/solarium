@@ -1,10 +1,13 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { build } from 'vite';
-import type { OutputChunk, RollupOutput } from 'rollup';
+import type { OutputAsset, OutputChunk, RollupOutput } from 'rollup';
 
 describe('Production bundle code-splitting regression check', () => {
-  it('keeps the entry JS chunk below 500 kB and excludes mockClient, modals, secondary views, and inspector', async () => {
+  it('keeps the entry JS chunk below 500 kB, splits feature CSS assets, and keeps entry CSS below budget', async () => {
     const prevNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
     let result;
@@ -21,9 +24,14 @@ describe('Production bundle code-splitting regression check', () => {
     }
 
     const outputs = Array.isArray(result) ? result : [result as RollupOutput];
-    const jsChunks: OutputChunk[] = outputs
-      .flatMap((out) => out.output)
-      .filter((item): item is OutputChunk => item.type === 'chunk');
+    const allItems = outputs.flatMap((out) => out.output);
+    const jsChunks: OutputChunk[] = allItems.filter(
+      (item): item is OutputChunk => item.type === 'chunk',
+    );
+    const cssAssets: OutputAsset[] = allItems.filter(
+      (item): item is OutputAsset =>
+        item.type === 'asset' && item.fileName.endsWith('.css'),
+    );
 
     const entryChunks = jsChunks.filter((chunk) => chunk.isEntry);
     expect(entryChunks).toHaveLength(1);
@@ -85,5 +93,64 @@ describe('Production bundle code-splitting regression check', () => {
     expect(hasChunkWith('src/utils/drafts.ts')).toBe(true);
     expect(hasChunkWith('src/components/ComposerModal.tsx')).toBe(true);
     expect(hasChunkWith('src/components/SettingsView.tsx')).toBe(true);
+
+    // CSS code-splitting assertions
+    expect(cssAssets.length).toBeGreaterThanOrEqual(10);
+
+    const indexHtmlAsset = allItems.find(
+      (item): item is OutputAsset => item.type === 'asset' && item.fileName === 'index.html',
+    );
+    expect(indexHtmlAsset).toBeDefined();
+    const indexHtml = String(indexHtmlAsset!.source);
+    const linkedStylesheets = [...indexHtml.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="\/?([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    expect(linkedStylesheets).toHaveLength(1);
+
+    const entryCssAsset = cssAssets.find((asset) => asset.fileName === linkedStylesheets[0]);
+    expect(entryCssAsset).toBeDefined();
+
+    const entryCssSource =
+      typeof entryCssAsset!.source === 'string'
+        ? entryCssAsset!.source
+        : Buffer.from(entryCssAsset!.source).toString('utf8');
+    const entryCssRawBytes = Buffer.byteLength(entryCssSource, 'utf8');
+    const entryCssGzipBytes = gzipSync(entryCssSource).byteLength;
+
+    expect(entryCssRawBytes).toBeLessThan(75_000);
+    expect(entryCssGzipBytes).toBeLessThan(14_000);
+
+    // Lazy-only selectors must not leak back into the entry stylesheet
+    const forbiddenEntrySelectors = [
+      '.catchup-header',
+      '.search-controls-shell',
+      '.language-picker-popover',
+      '.listening-pill',
+      '.messages-header',
+      '.lightbox-shell',
+      '.composer-thread-stack',
+      '.filter-modal-card',
+      '.auth-shell',
+      '.profile-banner',
+      '.form-grid-2col',
+      '.explore-server-bar',
+      '.settings-sync-status',
+      '.thread-unroll-article',
+    ];
+    for (const selector of forbiddenEntrySelectors) {
+      expect(
+        entryCssSource.includes(selector),
+        `Expected entry CSS to exclude lazy-only selector ${selector}`,
+      ).toBe(false);
+    }
+
+    // Entry modules must never directly import lazy feature stylesheets
+    for (const entryFile of ['src/main.tsx', 'src/App.tsx']) {
+      const source = readFileSync(resolve(process.cwd(), entryFile), 'utf8');
+      expect(
+        source,
+        `Expected ${entryFile} not to import any styles/features/ stylesheet`,
+      ).not.toMatch(/styles\/features\//);
+    }
   }, 30_000);
 });

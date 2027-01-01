@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import type { ComposerUploadItem } from '../state/useComposerMediaUpload';
+import '../styles/features/composer.css';
 
 export interface ComposerUploadItemRowProps {
   item: ComposerUploadItem;

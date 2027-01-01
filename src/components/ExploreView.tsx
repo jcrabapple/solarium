@@ -18,6 +18,8 @@ import { StatusCard } from './StatusCard';
 import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/explore.css';
+import '../styles/features/notifications-profile.css';
 
 type ExploreTab = 'posts' | 'tags' | 'links';
 type TrendingSection = ExploreTab;

@@ -12,6 +12,9 @@ import {
   formatScheduledTimestamp,
 } from '../utils/labels';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/settings.css';
+import '../styles/features/form-utilities.css';
+import '../styles/features/notifications-profile.css';
 
 const EXPIRATION_OPTIONS: Array<[string, string]> = [
   ['', 'Never expires'],

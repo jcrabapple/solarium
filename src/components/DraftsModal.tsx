@@ -29,6 +29,9 @@ import {
 import { ModalShell } from './ModalShell';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/modals.css';
+import '../styles/features/composer.css';
+import '../styles/features/notifications-profile.css';
 
 function describeDraftContext(draft: DraftRecord): {
   label: string;

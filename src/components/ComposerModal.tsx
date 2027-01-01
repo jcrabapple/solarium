@@ -65,6 +65,8 @@ import { FileUploadButton } from './FileUploadButton';
 import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './FocalPointPicker';
 import { ComposerErrorBanner } from './ComposerErrorBanner';
 import { ComposerUploadItemRow } from './ComposerUploadItemRow';
+import '../styles/features/composer.css';
+import '../styles/features/modals.css';
 
 export { pointerToMastodonFocus, MEDIA_UPLOAD_CONCURRENCY };
 

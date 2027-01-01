@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, beforeEach } from 'vitest';
+import { readAppCss } from './styleTestUtils';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
@@ -29,7 +28,7 @@ describe('Post header target size and widget keyboard navigation', () => {
     expect(timeLink).toBeInTheDocument();
     expect(timeLink?.querySelector('time')).toBeInTheDocument();
 
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const css = readAppCss();
     const timeLinkRule = css.match(/\.status-time-link\s*\{[^}]*\}/)?.[0] ?? '';
     expect(timeLinkRule).toMatch(/display:\s*inline-flex/);
     expect(timeLinkRule).toMatch(/min-width:\s*24px/);

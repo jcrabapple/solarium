@@ -8,6 +8,8 @@ import { normalizeLanguageCode } from '../utils/languages';
 import { LanguagePicker } from './LanguagePicker';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/form-utilities.css';
+import '../styles/features/notifications-profile.css';
 
 interface CollectionsViewProps {
   embedded?: boolean;

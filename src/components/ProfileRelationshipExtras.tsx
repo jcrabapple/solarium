@@ -22,6 +22,7 @@ import { useAppActions, useAppDirectory, useAppSession } from '../state/AppConte
 import { extractErrorMessage } from '../state/useAsyncViewState';
 import { usePopoverDialog } from '../utils/usePopoverDialog';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/notifications-profile.css';
 
 export { useProfileRelationship } from '../state/useProfileRelationship';
 export type {

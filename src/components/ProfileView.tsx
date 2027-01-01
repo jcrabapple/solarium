@@ -18,6 +18,7 @@ import { StatusCard } from './StatusCard';
 import { CardSkeleton, ProfileHeaderSkeleton, StatusSkeleton } from './Skeleton';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/notifications-profile.css';
 
 interface ProfileViewProps {
   accountId: string;

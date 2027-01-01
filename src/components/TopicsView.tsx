@@ -20,6 +20,7 @@ import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar, getActiveLensFilters } from './ActiveFilterBar';
+import '../styles/features/modals.css';
 
 const TOPICS_PAGE_LIMIT = 30;
 

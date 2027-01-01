@@ -19,6 +19,7 @@ import {
 } from '../utils/hashtagAutocomplete';
 import type { StandardEmoji } from '../utils/standardEmojis';
 import { AccountName } from './RichText';
+import '../styles/features/composer.css';
 
 export { findActiveEmoji, rankEmojiCandidates, type ActiveEmojiQuery, type EmojiSuggestion } from '../utils/emojiAutocomplete';
 export {

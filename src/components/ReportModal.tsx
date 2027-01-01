@@ -5,6 +5,7 @@ import { useAppActions, useAppModals, useAppSession } from '../state/AppContext'
 import { htmlToPlainText } from '../utils/html';
 import { ModalShell } from './ModalShell';
 import { AccountName } from './RichText';
+import '../styles/features/modals.css';
 
 export const ReportModal: React.FC = () => {
   const { client } = useAppSession();

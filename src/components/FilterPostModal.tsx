@@ -11,6 +11,7 @@ import { useAppActions, useAppModals, useAppSession } from '../state/AppContext'
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { AccountName } from './RichText';
+import '../styles/features/modals.css';
 
 const ACTION_LABELS: Record<FilterAction, string> = {
   warn: 'Hide with warning',

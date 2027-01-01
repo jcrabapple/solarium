@@ -4,6 +4,7 @@ import { useAppActions, useAppSession } from '../state/AppContext';
 import { GITHUB_REPO_URL } from '../utils/buildInfo';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { OfflineBanner } from './OfflineBanner';
+import '../styles/features/auth.css';
 
 const SUGGESTED_SERVERS = ['mastodon.social', 'hachyderm.io', 'fosstodon.org', 'infosec.exchange'];
 const EMPTY_SERVER_ERROR = 'Enter a Mastodon server domain, e.g. mastodon.social';
