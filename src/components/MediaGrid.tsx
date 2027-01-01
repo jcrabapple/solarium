@@ -104,6 +104,7 @@ export const MediaGrid: React.FC<MediaGridProps> = ({
   useEffect(() => {
     if (toggleRevealSeq === lastToggleSeqRef.current) return;
     lastToggleSeqRef.current = toggleRevealSeq;
+    if (toggleRevealSeq <= 0) return;
     if (sensitive) {
       setRevealed((prev) => !prev);
     }

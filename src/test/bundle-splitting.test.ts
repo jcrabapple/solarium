@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { build } from 'vite';
 import type { OutputAsset, OutputChunk, RollupOutput } from 'rollup';
+import { readAppCss, readFeatureCss } from './styleTestUtils';
 
 describe('Production bundle code-splitting regression check', () => {
   it('keeps the entry JS chunk below 500 kB, splits feature CSS assets, and keeps entry CSS below budget', async () => {
@@ -152,5 +153,17 @@ describe('Production bundle code-splitting regression check', () => {
         `Expected ${entryFile} not to import any styles/features/ stylesheet`,
       ).not.toMatch(/styles\/features\//);
     }
+
+    // Mobile search @media (max-width: 720px) overrides must live in search.css after desktop rules
+    const appCss = readAppCss();
+    const searchCss = readFeatureCss('search.css');
+    expect(appCss).not.toContain('.search-empty-landing');
+    expect(appCss).not.toContain('.search-section-header-padded');
+    const desktopLandingIdx = searchCss.indexOf('.search-empty-landing {');
+    const mobile720Idx = searchCss.indexOf('@media (max-width: 720px)');
+    const mobile600Idx = searchCss.indexOf('@media (max-width: 600px)');
+    expect(desktopLandingIdx).toBeGreaterThan(-1);
+    expect(mobile720Idx).toBeGreaterThan(desktopLandingIdx);
+    expect(mobile600Idx).toBeGreaterThan(mobile720Idx);
   }, 30_000);
 });

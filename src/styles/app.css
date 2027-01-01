@@ -3110,19 +3110,6 @@ button {
   flex-shrink: 0;
 }
 
-@media (max-width: 720px) {
-  .search-page-form {
-    padding: 10px 14px;
-  }
-  .search-empty-landing,
-  .search-category-section {
-    padding: 14px;
-  }
-  .search-section-header-padded {
-    padding: 12px 14px 4px;
-  }
-}
-
 /* ===========================
    Optimistic Pending States
    =========================== */
@@ -3519,12 +3506,10 @@ button {
   .action-btn.is-pending,
   .btn.is-pending,
   .select.is-pending,
-  .status-menu-item.is-pending,
-  .lightbox-loading-spinner {
+  .status-menu-item.is-pending {
     animation: none;
   }
   .resilient-img,
-  .lightbox-full-img,
   .offline-banner-retry {
     transition: none;
   }

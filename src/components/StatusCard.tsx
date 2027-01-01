@@ -177,6 +177,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
   useEffect(() => {
     if (disclosureToggleSeq === lastDisclosureToggleSeqRef.current) return;
     lastDisclosureToggleSeqRef.current = disclosureToggleSeq;
+    if (disclosureToggleSeq <= 0) return;
     if (localStatus.spoiler_text) {
       setCwOpen((prev) => !prev);
     } else if (localStatus.sensitive && localStatus.media_attachments.length > 0) {

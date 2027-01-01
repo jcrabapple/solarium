@@ -535,4 +535,108 @@ describe('Single-character keyboard shortcuts and global disable toggle (WCAG 2.
     expect(within(dialog).getByText('Toggle content warning or media')).toBeInTheDocument();
     expect(within(dialog).getByText('d / l')).toBeInTheDocument();
   });
+
+  it('keeps an expanded CW post open when toggling x on a second CW post', async () => {
+    const user = userEvent.setup();
+    const origGetTimelinePage = DemoMastodonClient.prototype.getTimelinePage;
+
+    const homeSpy = vi
+      .spyOn(DemoMastodonClient.prototype, 'getTimelinePage')
+      .mockImplementation(async function (this: DemoMastodonClient, kind, opts) {
+        const res = await origGetTimelinePage.call(this, kind, opts);
+        if (kind !== 'home' || opts?.max_id) return res;
+        const base = res.items[0];
+        return {
+          ...res,
+          items: [
+            {
+              ...base,
+              id: 'test-cw-1',
+              reblog: null,
+              sensitive: true,
+              spoiler_text: 'First spoiler',
+              content: '<p>First hidden CW body</p>',
+              media_attachments: [],
+            },
+            {
+              ...base,
+              id: 'test-cw-2',
+              reblog: null,
+              sensitive: true,
+              spoiler_text: 'Second spoiler',
+              content: '<p>Second hidden CW body</p>',
+              media_attachments: [],
+            },
+            ...res.items,
+          ],
+        };
+      });
+
+    try {
+      await launchDemo(user);
+
+      // Open CW post #1
+      fireEvent.keyDown(window, { key: 'j' });
+      fireEvent.keyDown(window, { key: 'x' });
+      expect(await screen.findByText('First hidden CW body')).toBeInTheDocument();
+
+      // Move to CW post #2 and open it — post #1 must stay open
+      fireEvent.keyDown(window, { key: 'j' });
+      fireEvent.keyDown(window, { key: 'x' });
+      expect(await screen.findByText('Second hidden CW body')).toBeInTheDocument();
+      expect(screen.getByText('First hidden CW body')).toBeInTheDocument();
+    } finally {
+      homeSpy.mockRestore();
+    }
+  });
+
+  it('invalidates the cached Bookmarks timeline when bookmarking with d or l', async () => {
+    const user = userEvent.setup();
+    const origGetTimelinePage = DemoMastodonClient.prototype.getTimelinePage;
+    let bookmarksFetchCount = 0;
+
+    const timelineSpy = vi
+      .spyOn(DemoMastodonClient.prototype, 'getTimelinePage')
+      .mockImplementation(async function (this: DemoMastodonClient, kind, opts) {
+        if (kind === 'bookmarks') bookmarksFetchCount += 1;
+        return origGetTimelinePage.call(this, kind, opts);
+      });
+
+    try {
+      await launchDemo(user);
+
+      // Visit Bookmarks once so the Bookmarks timeline is cached
+      fireEvent.keyDown(window, { key: 'g' });
+      fireEvent.keyDown(window, { key: 'b' });
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Bookmarks' })).toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(bookmarksFetchCount).toBe(1);
+      });
+
+      // Return Home and toggle bookmark on the first post with `d`
+      fireEvent.keyDown(window, { key: 'g' });
+      fireEvent.keyDown(window, { key: 'h' });
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+      });
+      fireEvent.keyDown(window, { key: 'j' });
+      fireEvent.keyDown(window, { key: 'd' });
+      await waitFor(() => {
+        expect(document.querySelector('[data-feedback-announcer][role="status"]')).toHaveTextContent(
+          /Saved to bookmarks|Removed bookmark/,
+        );
+      });
+
+      // Navigate back to Bookmarks — cache must have been invalidated so it refetches
+      fireEvent.keyDown(window, { key: 'g' });
+      fireEvent.keyDown(window, { key: 'b' });
+      await waitFor(() => {
+        expect(bookmarksFetchCount).toBe(2);
+      });
+    } finally {
+      timelineSpy.mockRestore();
+    }
+  });
 });

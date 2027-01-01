@@ -195,6 +195,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     subscribeUserStream,
     subscribeReplyCreated,
     subscribeStatusMutation,
+    notifyStatusMutation,
     announce,
     confirm,
     timelineCache,
@@ -1218,6 +1219,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
           .bookmarkStatus(prevStatus.id, nextBookmarked)
           .then((updated) => {
             replaceStatusInPages(updated);
+            notifyStatusMutation({ type: 'updated', status: updated });
             announce(updated.bookmarked ? 'Saved to bookmarks' : 'Removed bookmark');
           })
           .catch((err) => {
@@ -1247,6 +1249,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
           .favouriteStatus(prevStatus.id, nextFav)
           .then((updated) => {
             replaceStatusInPages(updated);
+            notifyStatusMutation({ type: 'updated', status: updated });
             announce(updated.favourited ? 'Favorited post' : 'Removed favorite');
           })
           .catch((err) => {
@@ -1290,6 +1293,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
             );
             const unwrapped = updated.reblog ?? updated;
             replaceStatusInPages(unwrapped);
+            notifyStatusMutation({ type: 'updated', status: unwrapped });
             announce(unwrapped.reblogged ? 'Boosted post' : 'Unboosted post');
           } catch (err) {
             replaceStatusInPages(prevStatus);

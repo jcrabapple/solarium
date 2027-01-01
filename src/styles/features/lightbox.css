@@ -310,3 +310,12 @@
     right: 6px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .lightbox-loading-spinner {
+    animation: none;
+  }
+  .lightbox-full-img {
+    transition: none;
+  }
+}
