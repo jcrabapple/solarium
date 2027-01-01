@@ -48,6 +48,16 @@ import type {
   Visibility,
 } from '../api/types';
 
+const STANDARD_OAUTH_ERROR_CODES = new Set([
+  'access_denied',
+  'invalid_request',
+  'unauthorized_client',
+  'unsupported_response_type',
+  'invalid_scope',
+  'server_error',
+  'temporarily_unavailable',
+]);
+
 export type ThemeMode = 'system' | 'sunroom' | 'sunroom-light' | 'light' | 'dark' | 'high-contrast';
 export type AccentName = 'terracotta' | 'indigo' | 'forest' | 'plum' | 'amber';
 export type FontScale = 'sm' | 'md' | 'lg';
@@ -1860,42 +1870,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (oauthError !== null) {
       stripOAuthCallbackParams();
       const pending = readPendingMastodonOAuth();
-      const stateMatchesPending = Boolean(pending && state && pending.state === state);
+      if (!pending) {
+        return;
+      }
+      const stateMatchesPending = Boolean(state && pending.state === state);
 
       let alertMessage: string;
       let toastMessage: string;
-      if (pending && !stateMatchesPending) {
+      if (!stateMatchesPending) {
         // A sign-in is pending, but the callback state is missing or mismatched.
         // Keep the pending session intact and never surface attacker-supplied text.
         alertMessage =
           'Sign-in could not be completed because the request could not be verified. Please try signing in again.';
         toastMessage = alertMessage;
       } else {
-        const pendingInstance = consumePendingMastodonOAuthInstance();
+        const pendingInstance = consumePendingMastodonOAuthInstance() ?? pending.instance;
         const normalizedError = sanitizeOAuthText(oauthError, 80);
+        const normalizedErrorCode = normalizedError.toLowerCase();
+        const allowedErrorCode = STANDARD_OAUTH_ERROR_CODES.has(normalizedErrorCode)
+          ? normalizedErrorCode
+          : '';
         const description = sanitizeOAuthText(oauthErrorDescription, 200);
 
-        if (normalizedError.toLowerCase() === 'access_denied') {
-          alertMessage = pendingInstance
-            ? `Sign-in was canceled on ${pendingInstance}. Click Sign in below to try again.`
-            : 'Sign-in was canceled. Click Sign in below to try again.';
-          toastMessage = pendingInstance
-            ? `Sign-in canceled on ${pendingInstance}`
-            : 'Sign-in canceled';
-        } else if (description && pendingInstance) {
+        if (allowedErrorCode === 'access_denied') {
+          alertMessage = `Sign-in was canceled on ${pendingInstance}. Click Sign in below to try again.`;
+          toastMessage = `Sign-in canceled on ${pendingInstance}`;
+        } else if (description) {
           alertMessage = `Sign-in failed on ${pendingInstance}: ${description}`;
           toastMessage = alertMessage;
-        } else if (normalizedError) {
-          alertMessage = pendingInstance
-            ? `Sign-in failed on ${pendingInstance} (${normalizedError}). Please try again.`
-            : `Sign-in failed (${normalizedError}). Please try again.`;
-          toastMessage = pendingInstance
-            ? `Sign-in failed on ${pendingInstance} (${normalizedError})`
-            : `Sign-in failed (${normalizedError})`;
+        } else if (allowedErrorCode) {
+          alertMessage = `Sign-in failed on ${pendingInstance} (${allowedErrorCode}). Please try again.`;
+          toastMessage = `Sign-in failed on ${pendingInstance} (${allowedErrorCode})`;
         } else {
-          alertMessage = pendingInstance
-            ? `Sign-in failed on ${pendingInstance}. Please try again.`
-            : 'Sign-in failed. Please try again.';
+          alertMessage = `Sign-in failed on ${pendingInstance}. Please try again.`;
           toastMessage = alertMessage;
         }
       }

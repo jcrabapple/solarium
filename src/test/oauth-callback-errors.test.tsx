@@ -302,7 +302,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
     });
   });
 
-  it('does not display error_description when no pending OAuth session exists', async () => {
+  it('ignores ?error callback and strips query params when no pending OAuth session exists', async () => {
     const params = new URLSearchParams({
       error: 'server_error',
       error_description: 'Untrusted description with no pending session',
@@ -311,10 +311,110 @@ describe('OAuth callback error handling and global auth alerts', () => {
 
     render(<App />);
 
+    await waitFor(() => {
+      expect(window.location.search).toBe('');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('ignores untrusted signed-out ?error callback when sessionStorage is empty', async () => {
+    window.history.replaceState({}, '', '/?error=UNAUTH_OAUTH_MARKER_123');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+  });
+
+  it('ignores untrusted signed-in ?error callback and does not open auth modal when sessionStorage is empty', async () => {
+    seedSignedInSession();
+    globalThis.fetch = mockAuthenticatedWorkspaceFetch();
+    window.history.replaceState({}, '', '/?error=UNAUTH_OAUTH_MARKER_123');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('');
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Active session remains intact!')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('dialog', { name: /Connect another server/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.querySelector('.toast[role="status"]')).toBeNull();
+    for (const statusEl of screen.queryAllByRole('status')) {
+      expect(statusEl.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+    }
+    expect(document.body.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+  });
+
+  it('falls back to a generic failure message for non-allowlisted error codes when state matches', async () => {
+    sessionStorage.setItem(
+      OAUTH_STORAGE_KEY,
+      JSON.stringify({
+        instance: 'hachyderm.io',
+        clientId: 'cid',
+        clientSecret: 'csec',
+        redirectUri: 'http://localhost:3000/',
+        state: 'expected-state',
+        codeVerifier: 'verifier',
+      }),
+    );
+    window.history.replaceState(
+      {},
+      '',
+      '/?error=UNAUTH_OAUTH_MARKER_123&state=expected-state',
+    );
+
+    render(<App />);
+
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Sign-in failed (server_error). Please try again.');
-    expect(alert.textContent).not.toContain('Untrusted description');
+    expect(alert).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
+    expect(alert.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
+    expect(toast.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+
     expect(window.location.search).toBe('');
+    expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('renders allowlisted RFC 6749 error codes when state matches and no description is provided', async () => {
+    sessionStorage.setItem(
+      OAUTH_STORAGE_KEY,
+      JSON.stringify({
+        instance: 'hachyderm.io',
+        clientId: 'cid',
+        clientSecret: 'csec',
+        redirectUri: 'http://localhost:3000/',
+        state: 'expected-state',
+        codeVerifier: 'verifier',
+      }),
+    );
+    window.history.replaceState(
+      {},
+      '',
+      '/?error=temporarily_unavailable&state=expected-state',
+    );
+
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Sign-in failed on hachyderm.io (temporarily_unavailable). Please try again.',
+    );
+
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io (temporarily_unavailable)');
+
+    expect(window.location.search).toBe('');
+    expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
   });
 
   it('strips bidi/format controls from OAuth error text and preserves history.state', async () => {
