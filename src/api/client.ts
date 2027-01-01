@@ -137,7 +137,7 @@ export interface IMastodonClient {
   followTag(name: string, follow: boolean): Promise<Tag>;
   getTopicsTimeline(tags: string[], opts?: TopicsTimelineOptions): Promise<Status[]>;
 
-  getStatus(id: string): Promise<Status>;
+  getStatus(id: string, opts?: RequestOptions): Promise<Status>;
   getStatusSource(id: string): Promise<StatusSource>;
   getStatusContext(id: string): Promise<StatusContext>;
   getStatusRebloggedBy(
@@ -1101,8 +1101,11 @@ export class RestMastodonClient implements IMastodonClient {
     return items;
   }
 
-  getStatus(id: string): Promise<Status> {
-    return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}`);
+  getStatus(id: string, opts?: RequestOptions): Promise<Status> {
+    return this.request<Status>(`/api/v1/statuses/${encodeURIComponent(id)}`, {
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs,
+    });
   }
 
   getStatusSource(id: string): Promise<StatusSource> {

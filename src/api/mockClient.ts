@@ -1331,7 +1331,10 @@ export class DemoMastodonClient implements IMastodonClient {
     return { items, nextMaxId: null };
   }
 
-  async getStatus(id: string): Promise<Status> {
+  async getStatus(id: string, opts?: RequestOptions): Promise<Status> {
+    if (opts?.signal?.aborted) {
+      throw createAbortError();
+    }
     const found = this.data.allById.get(id);
     if (!found) throw new Error('Status not found');
     return this.applyFiltersToStatus(structuredClone(found), 'thread');
