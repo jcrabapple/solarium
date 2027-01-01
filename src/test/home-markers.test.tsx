@@ -757,4 +757,165 @@ describe('Home marker sync, resume banner, unread divider, and scroll tracking',
       screen.queryByRole('separator', { name: /New posts above, last read/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('transfers keyboard focus to #last-read-divider when Jump to last read dismisses the banner', async () => {
+    const sessionId = 'oauth:example.social:42';
+    setupOAuthSession(sessionId);
+    localStorage.setItem(homeReadStorageKey(sessionId), '103');
+
+    const statuses = [
+      makeStatus('105', 'Newest post 105'),
+      makeStatus('104', 'Second post 104'),
+      makeStatus('103', 'Last read post 103'),
+      makeStatus('102', 'Older post 102'),
+    ];
+    const { mockFetch } = createOAuthFetchMock({
+      pages: [{ items: statuses, nextMaxId: null }],
+      serverHomeMarker: '103',
+    });
+    globalThis.fetch = mockFetch as typeof fetch;
+
+    render(<App />);
+
+    const jumpBtn = await screen.findByRole('button', { name: /Jump to last read/i });
+    const divider = screen.getByRole('separator', { name: /New posts above, last read/i });
+    expect(divider).toHaveAttribute('id', 'last-read-divider');
+    expect(divider).toHaveAttribute('tabindex', '-1');
+
+    jumpBtn.focus();
+    expect(document.activeElement).toBe(jumpBtn);
+    fireEvent.click(jumpBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(divider);
+    });
+  });
+
+  it('transfers keyboard focus to the Home heading when Mark all read dismisses the banner', async () => {
+    const sessionId = 'oauth:example.social:42';
+    setupOAuthSession(sessionId);
+    localStorage.setItem(homeReadStorageKey(sessionId), '103');
+
+    const statuses = [
+      makeStatus('105', 'Newest post 105'),
+      makeStatus('104', 'Second post 104'),
+      makeStatus('103', 'Last read post 103'),
+    ];
+    const { mockFetch } = createOAuthFetchMock({
+      pages: [{ items: statuses, nextMaxId: null }],
+      serverHomeMarker: '103',
+    });
+    globalThis.fetch = mockFetch as typeof fetch;
+
+    render(<App />);
+
+    const markAllBtn = await screen.findByRole('button', { name: /Mark all read/i });
+    const homeHeading = screen.getByRole('heading', { level: 1, name: /^Home$/i });
+    expect(homeHeading).toHaveAttribute('tabindex', '-1');
+
+    markAllBtn.focus();
+    expect(document.activeElement).toBe(markAllBtn);
+    fireEvent.click(markAllBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(homeHeading);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  it('transfers keyboard focus to the oldest unread post after multi-page Jump to last read fallback', async () => {
+    const sessionId = 'oauth:example.social:42';
+    setupOAuthSession(sessionId);
+    localStorage.setItem(homeReadStorageKey(sessionId), '1');
+
+    const pages = Array.from({ length: 7 }, (_, idx) => {
+      const id = String(100 - idx);
+      return {
+        items: [makeStatus(id, `Paged post ${id}`)],
+        nextMaxId: idx < 6 ? id : null,
+      };
+    });
+
+    const { mockFetch } = createOAuthFetchMock({
+      pages,
+      serverHomeMarker: '1',
+    });
+    globalThis.fetch = mockFetch as typeof fetch;
+
+    render(<App />);
+
+    const jumpBtn = await screen.findByRole('button', { name: /Jump to last read/i });
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+    });
+
+    const oldestLoadedCardWrapper = screen.getByText('Paged post 95').closest('article')!.parentElement!;
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(oldestLoadedCardWrapper.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  it('does not steal focus if the user tabs to another control during an async multi-page jump', async () => {
+    const sessionId = 'oauth:example.social:42';
+    setupOAuthSession(sessionId);
+    localStorage.setItem(homeReadStorageKey(sessionId), '1');
+
+    let resolveSecondPage!: (res: Response) => void;
+    const secondPagePromise = new Promise<Response>((resolve) => {
+      resolveSecondPage = resolve;
+    });
+
+    const baseMock = createOAuthFetchMock({
+      pages: [
+        { items: [makeStatus('100', 'Initial post 100')], nextMaxId: '100' },
+        { items: [makeStatus('99', 'Second page post 99')], nextMaxId: null },
+      ],
+      serverHomeMarker: '1',
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'https://example.social');
+      if (url.pathname === '/api/v1/timelines/home' && url.searchParams.get('max_id') === '100') {
+        return secondPagePromise;
+      }
+      return baseMock.mockFetch(input, init);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const jumpBtn = await screen.findByRole('button', { name: /Jump to last read/i });
+    const refreshBtn = screen.getByRole('button', { name: /Refresh timeline/i });
+
+    jumpBtn.focus();
+    fireEvent.click(jumpBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Finding last read/i })).toBeDisabled();
+    });
+
+    // User tabs away to Refresh while the multi-page fetch is still in flight
+    refreshBtn.focus();
+    expect(document.activeElement).toBe(refreshBtn);
+
+    resolveSecondPage(
+      new Response(JSON.stringify([makeStatus('99', 'Second page post 99')]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText(/unread posts? since your last visit/i)).not.toBeInTheDocument();
+      expect(screen.getByText('Second page post 99')).toBeInTheDocument();
+    });
+
+    // Focus must remain on the control the user tabbed to
+    expect(document.activeElement).toBe(refreshBtn);
+  });
 });

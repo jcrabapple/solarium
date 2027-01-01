@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowDown, Bookmark, Check, Clock, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { isAbortError, type StreamEventType } from '../api/client';
 import type { Status } from '../api/types';
@@ -31,6 +31,7 @@ import {
 import { buildTimelineCacheKey } from '../utils/timelineCache';
 import { isNewerStatusId, resolveHomeResumeTarget } from '../utils/homeMarker';
 import { isEditableShortcutTarget, useCharacterShortcut } from '../utils/useCharacterShortcut';
+import { getFocusableElements } from '../utils/useDialogFocusTrap';
 import { StatusCard } from './StatusCard';
 import { BoostsCarousel } from './BoostsCarousel';
 import { StatusSkeleton } from './Skeleton';
@@ -43,6 +44,27 @@ export const MAX_QUEUED_NEW_STATUSES = 250;
 export const HOME_MARKER_DEBOUNCE_MS = 2000;
 export const MAX_HOME_JUMP_PAGES = 5;
 
+type PendingBannerFocus =
+  | { kind: 'heading' }
+  | { kind: 'divider' }
+  | { kind: 'status'; statusId: string }
+  | null;
+
+function focusWithoutScroll(el: HTMLElement | null | undefined): boolean {
+  if (!el || typeof el.focus !== 'function') return false;
+  el.focus({ preventScroll: true });
+  return true;
+}
+
+function focusStatusCardTarget(cardEl: HTMLElement | null | undefined): boolean {
+  if (!cardEl) return false;
+  const focusables = getFocusableElements(cardEl);
+  if (focusables.length > 0) {
+    return focusWithoutScroll(focusables[0]);
+  }
+  return focusWithoutScroll(cardEl);
+}
+
 const UnreadDivider: React.FC<{ dividerRef?: React.RefObject<HTMLDivElement | null> }> = ({
   dividerRef,
 }) => (
@@ -52,6 +74,7 @@ const UnreadDivider: React.FC<{ dividerRef?: React.RefObject<HTMLDivElement | nu
     className="unread-divider"
     role="separator"
     aria-label="New posts above, last read"
+    tabIndex={-1}
   >
     <span className="unread-divider-line" aria-hidden="true" />
     <span className="unread-divider-pill">New posts above · Last read</span>
@@ -111,7 +134,7 @@ const TimelinePageSection: React.FC<TimelinePageSectionProps> = React.memo(
         return (
           <React.Fragment key={entry.key}>
             {showDivider && <UnreadDivider dividerRef={unreadDividerRef} />}
-            <div ref={(el) => registerCardRef(entry.status.id, el)}>
+            <div ref={(el) => registerCardRef(entry.status.id, el)} tabIndex={-1}>
               <StatusCard
                 status={entry.status}
                 selected={isHighlighted}
@@ -257,6 +280,9 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
   const cardElementToIdRef = useRef<Map<Element, string>>(new Map());
   const visibleStatusIdsRef = useRef<Set<string>>(new Set());
   const unreadDividerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const resumeBannerRef = useRef<HTMLDivElement | null>(null);
+  const pendingBannerFocusRef = useRef<PendingBannerFocus>(null);
   const [resumeMarkerId, setResumeMarkerId] = useState<string | null>(() =>
     isHomeMarkerEnabled ? (homeLastReadId ?? null) : null,
   );
@@ -553,6 +579,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
       setResumeMarkerId(null);
       setResumeBannerDismissed(false);
       setPendingJumpTargetId(null);
+      pendingBannerFocusRef.current = null;
       latestKnownMarkerRef.current = null;
       pendingHomeMarkerRef.current = null;
       if (homeMarkerTimerRef.current !== null) {
@@ -575,6 +602,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
       setResumeMarkerId(homeLastReadId ?? null);
       setResumeBannerDismissed(false);
       setPendingJumpTargetId(null);
+      pendingBannerFocusRef.current = null;
       return;
     }
 
@@ -659,6 +687,47 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     };
   }, [isHomeMarkerEnabled, flushPendingHomeMarker]);
 
+  const isFocusInBannerOrBody = useCallback(() => {
+    if (typeof document === 'undefined') return false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      return true;
+    }
+    return Boolean(resumeBannerRef.current?.contains(active));
+  }, []);
+
+  const applyPendingBannerFocus = useCallback(
+    (pendingFocus: Exclude<PendingBannerFocus, null>, resolvedTargetEl?: HTMLElement | null) => {
+      if (pendingFocus.kind === 'divider') {
+        if (!focusWithoutScroll(resolvedTargetEl ?? unreadDividerRef.current)) {
+          focusWithoutScroll(headingRef.current);
+        }
+        return;
+      }
+      if (pendingFocus.kind === 'status') {
+        const cardEl = resolvedTargetEl ?? cardRefs.current.get(pendingFocus.statusId);
+        if (!focusStatusCardTarget(cardEl)) {
+          focusWithoutScroll(headingRef.current);
+        }
+        return;
+      }
+      focusWithoutScroll(headingRef.current);
+    },
+    [],
+  );
+
+  // Transfer keyboard focus cleanly when the Home resume banner unmounts
+  useLayoutEffect(() => {
+    if (showResumeBanner) return;
+    const pendingFocus = pendingBannerFocusRef.current;
+    if (!pendingFocus) return;
+    if (pendingJumpTargetId && pendingFocus.kind !== 'heading') return;
+
+    pendingBannerFocusRef.current = null;
+    if (!isFocusInBannerOrBody()) return;
+    applyPendingBannerFocus(pendingFocus);
+  }, [showResumeBanner, pendingJumpTargetId, isFocusInBannerOrBody, applyPendingBannerFocus]);
+
   // Execute pending smooth scroll after Jump to last read mounts target chunk / divider
   useEffect(() => {
     if (!pendingJumpTargetId) return;
@@ -670,8 +739,31 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     if (targetEl) {
       setPendingJumpTargetId(null);
       targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const pendingFocus = pendingBannerFocusRef.current;
+      if (pendingFocus) {
+        pendingBannerFocusRef.current = null;
+        if (isFocusInBannerOrBody()) {
+          applyPendingBannerFocus(pendingFocus, targetEl);
+        }
+      }
+    } else if (!showResumeBanner) {
+      setPendingJumpTargetId(null);
+      const pendingFocus = pendingBannerFocusRef.current;
+      if (pendingFocus) {
+        pendingBannerFocusRef.current = null;
+        if (isFocusInBannerOrBody()) {
+          focusWithoutScroll(headingRef.current);
+        }
+      }
     }
-  }, [pendingJumpTargetId, pages, unreadDividerStatusId]);
+  }, [
+    pendingJumpTargetId,
+    pages,
+    unreadDividerStatusId,
+    showResumeBanner,
+    isFocusInBannerOrBody,
+    applyPendingBannerFocus,
+  ]);
 
   const handleMarkAllRead = useCallback(() => {
     if (!isHomeMarkerEnabled) return;
@@ -683,6 +775,9 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     const newestId = orderedStatusIdsRef.current[0];
     userAdvancedMarkerRef.current = true;
     hasUserScrolledRef.current = true;
+    if (isFocusInBannerOrBody()) {
+      pendingBannerFocusRef.current = { kind: 'heading' };
+    }
     setResumeBannerDismissed(true);
     setResumeMarkerId(null);
     setPendingJumpTargetId(null);
@@ -691,10 +786,11 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
       saveHomeMarker?.(newestId);
     }
     announce('Marked all Home posts as read');
-  }, [isHomeMarkerEnabled, saveHomeMarker, announce]);
+  }, [isHomeMarkerEnabled, saveHomeMarker, announce, isFocusInBannerOrBody]);
 
   const handleJumpToLastRead = useCallback(async () => {
     if (!isHomeMarkerEnabled || !client || jumpingToLastRead || !resumeMarkerId) return;
+    const focusStartedInBannerOrBody = isFocusInBannerOrBody();
     hasUserScrolledRef.current = true;
     userAdvancedMarkerRef.current = true;
 
@@ -702,6 +798,9 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     let target = resolveHomeResumeTarget(currentFlat, resumeMarkerId);
 
     if (target.dividerAnchorId) {
+      if (focusStartedInBannerOrBody) {
+        pendingBannerFocusRef.current = { kind: 'divider' };
+      }
       setResumeBannerDismissed(true);
       if (unreadDividerRef.current) {
         unreadDividerRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -714,12 +813,17 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     if (!target.isMarkerOlderThanLoaded || !nextMaxId) {
       setResumeBannerDismissed(true);
       if (target.oldestUnreadId) {
+        if (focusStartedInBannerOrBody) {
+          pendingBannerFocusRef.current = { kind: 'status', statusId: target.oldestUnreadId };
+        }
         const el = cardRefs.current.get(target.oldestUnreadId);
         if (el) {
           el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         } else {
           setPendingJumpTargetId(target.oldestUnreadId);
         }
+      } else if (focusStartedInBannerOrBody) {
+        pendingBannerFocusRef.current = { kind: 'heading' };
       }
       return;
     }
@@ -759,15 +863,24 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
       setJumpingToLastRead(false);
     }
 
+    const shouldTransferFocus = focusStartedInBannerOrBody && isFocusInBannerOrBody();
     setResumeBannerDismissed(true);
     if (target.dividerAnchorId && target.exactMatch) {
+      if (shouldTransferFocus) {
+        pendingBannerFocusRef.current = { kind: 'divider' };
+      }
       setPendingJumpTargetId('__divider__');
     } else if (target.oldestUnreadId) {
+      if (shouldTransferFocus) {
+        pendingBannerFocusRef.current = { kind: 'status', statusId: target.oldestUnreadId };
+      }
       // Saved status was deleted or falls beyond the 5-page cap: scroll to oldest loaded post above it
       setPendingJumpTargetId(target.oldestUnreadId);
       if (!target.exactMatch) {
         announce('Last read post is no longer available; scrolled to the oldest loaded unread post');
       }
+    } else if (shouldTransferFocus) {
+      pendingBannerFocusRef.current = { kind: 'heading' };
     }
   }, [
     isHomeMarkerEnabled,
@@ -780,6 +893,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     effectiveOnlyMedia,
     syncLoadedIndexSnapshot,
     announce,
+    isFocusInBannerOrBody,
   ]);
 
   const handleRefresh = useCallback(() => {
@@ -1306,7 +1420,9 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
     <div>
       <header className="center-header">
         <div>
-          <h1 className="center-header-title">{title}</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="center-header-title">
+            {title}
+          </h1>
           {subtitle && <div className="center-header-subtitle">{subtitle}</div>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1369,6 +1485,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
 
       {showResumeBanner && (
         <div
+          ref={resumeBannerRef}
           className="home-resume-banner"
           role="region"
           aria-label="Unread posts since your last visit"
