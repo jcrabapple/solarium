@@ -18,6 +18,7 @@ import {
 import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { safeExternalUrl } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { LiveStatus } from './LiveStatus';
 
 type LightboxLoadStatus = 'loading' | 'loaded' | 'error';
 type PanOffset = { readonly x: number; readonly y: number };
@@ -30,6 +31,7 @@ const ZERO_PAN: PanOffset = { x: 0, y: 0 };
 const WHEEL_ZOOM_THRESHOLD = 80;
 const WHEEL_LINE_PX = 40;
 const WHEEL_PAGE_PX = 400;
+const SLIDE_ANNOUNCE_DEBOUNCE_MS = 150;
 
 function clampZoom(value: number): number {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
@@ -54,7 +56,7 @@ export const MediaLightbox: React.FC = () => {
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [pan, setPan] = useState<PanOffset>(ZERO_PAN);
   const [isPanning, setIsPanning] = useState(false);
-  const [zoomAnnouncement, setZoomAnnouncement] = useState('');
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const shellRef = useRef<HTMLDivElement>(null);
   const fullImgRef = useRef<HTMLImageElement>(null);
   const panControlsRef = useRef<HTMLDivElement>(null);
@@ -63,6 +65,11 @@ export const MediaLightbox: React.FC = () => {
   const panRef = useRef<PanOffset>(ZERO_PAN);
   const zoomRef = useRef(MIN_ZOOM);
   const panRafRef = useRef<number | null>(null);
+  const slideAnnounceTimerRef = useRef<number | null>(null);
+  const prevSlideSessionRef = useRef<{ lightbox: typeof lightbox; idx: number }>({
+    lightbox: null,
+    idx: 0,
+  });
   const wheelDeltaRef = useRef(0);
   const dragRef = useRef<{
     pointerId: number;
@@ -140,6 +147,13 @@ export const MediaLightbox: React.FC = () => {
     [applyImageTransform, cancelPendingPanFrame, clampPan],
   );
 
+  const cancelPendingSlideAnnouncement = useCallback(() => {
+    if (slideAnnounceTimerRef.current !== null) {
+      window.clearTimeout(slideAnnounceTimerRef.current);
+      slideAnnounceTimerRef.current = null;
+    }
+  }, []);
+
   const applyZoom = useCallback(
     (nextZoom: number) => {
       cancelPendingPanFrame();
@@ -151,11 +165,13 @@ export const MediaLightbox: React.FC = () => {
         zoomRef.current = clamped;
         setZoom(clamped);
         if (!wasZoomed && isNowZoomed) {
-          setZoomAnnouncement(
+          cancelPendingSlideAnnouncement();
+          setLiveAnnouncement(
             `Zoomed to ${Math.round(clamped * 100)}%. Use arrow keys or pan buttons to pan, or press 0 to reset zoom.`,
           );
         } else if (wasZoomed && !isNowZoomed) {
-          setZoomAnnouncement('Zoom reset to 100%.');
+          cancelPendingSlideAnnouncement();
+          setLiveAnnouncement('Zoom reset to 100%.');
         }
       }
       if (!isNowZoomed) {
@@ -190,7 +206,7 @@ export const MediaLightbox: React.FC = () => {
         }
       }
     },
-    [applyImageTransform, cancelPendingPanFrame, clampPan, resetPanIfNeeded],
+    [applyImageTransform, cancelPendingPanFrame, cancelPendingSlideAnnouncement, clampPan, resetPanIfNeeded],
   );
 
   const zoomIn = useCallback(() => {
@@ -207,6 +223,7 @@ export const MediaLightbox: React.FC = () => {
 
   useEffect(() => {
     cancelPendingPanFrame();
+    cancelPendingSlideAnnouncement();
     wheelDeltaRef.current = 0;
     dragRef.current = null;
     touchStartXRef.current = null;
@@ -214,7 +231,19 @@ export const MediaLightbox: React.FC = () => {
     zoomRef.current = MIN_ZOOM;
     panRef.current = ZERO_PAN;
 
-    if (!lightbox || !item) return;
+    if (!lightbox || !item) {
+      prevSlideSessionRef.current = { lightbox: null, idx: 0 };
+      setLiveAnnouncement((prev) => (prev ? '' : prev));
+      return;
+    }
+
+    const prevSession = prevSlideSessionRef.current;
+    const isSlideChange = prevSession.lightbox === lightbox && prevSession.idx !== idx;
+    prevSlideSessionRef.current = {
+      lightbox,
+      idx: prevSession.lightbox === lightbox ? idx : lightbox.index,
+    };
+
     setLoadStatus(isImage ? 'loading' : 'loaded');
     setPlaybackError(false);
     setAttempt(0);
@@ -222,10 +251,32 @@ export const MediaLightbox: React.FC = () => {
     setZoom((prev) => (prev === MIN_ZOOM ? prev : MIN_ZOOM));
     setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : ZERO_PAN));
     setIsPanning((prev) => (prev ? false : prev));
-    setZoomAnnouncement((prev) => (prev ? '' : prev));
+    setLiveAnnouncement((prev) => (prev ? '' : prev));
 
-    return cancelPendingPanFrame;
-  }, [lightbox, idx, item?.id, item?.url, isImage, cancelPendingPanFrame]);
+    if (isSlideChange) {
+      const position = `Item ${idx + 1} of ${lightbox.media.length}`;
+      const description = item.description?.trim();
+      const message = description ? `${position}. ${description}` : position;
+      slideAnnounceTimerRef.current = window.setTimeout(() => {
+        slideAnnounceTimerRef.current = null;
+        setLiveAnnouncement(message);
+      }, SLIDE_ANNOUNCE_DEBOUNCE_MS);
+    }
+
+    return () => {
+      cancelPendingPanFrame();
+      cancelPendingSlideAnnouncement();
+    };
+  }, [
+    lightbox,
+    idx,
+    item?.id,
+    item?.url,
+    item?.description,
+    isImage,
+    cancelPendingPanFrame,
+    cancelPendingSlideAnnouncement,
+  ]);
 
   useEffect(() => {
     if (!isImage) return;
@@ -707,9 +758,7 @@ export const MediaLightbox: React.FC = () => {
           )}
         </div>
 
-        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {zoomAnnouncement}
-        </div>
+        <LiveStatus srOnly>{liveAnnouncement}</LiveStatus>
 
         {item.description && (
           <div className="lightbox-alt" onClick={(e) => e.stopPropagation()}>

@@ -33,6 +33,7 @@ import {
   useAppSession,
 } from '../state/AppContext';
 import { extractErrorMessage } from '../state/useAsyncViewState';
+import { LiveStatus } from './LiveStatus';
 import { EXPLORE_SOURCE_EVENT, loadExploreSource } from '../utils/exploreSource';
 import { formatRelativeTime, htmlToPlainText, safeExternalUrl } from '../utils/html';
 import {
@@ -536,6 +537,20 @@ export const RightRail: React.FC = React.memo(() => {
                 </div>
               </section>
             )}
+
+            <LiveStatus srOnly>
+              {(() => {
+                if (!query.trim() || searchError) return '';
+                if (searching) return 'Searching…';
+                if (!searchResults) return '';
+                const total =
+                  searchResults.accounts.length +
+                  searchResults.hashtags.length +
+                  searchResults.statuses.length;
+                if (total === 0) return 'No matches found.';
+                return `${total} search ${total === 1 ? 'result' : 'results'} found.`;
+              })()}
+            </LiveStatus>
 
             {query.trim() && (
               <section className="rail-section" style={{ marginTop: 8 }} aria-label="Search results">

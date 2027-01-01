@@ -52,8 +52,8 @@ export const ViewErrorState: React.FC<ViewErrorStateProps> = ({
 
   if (layout === 'centered') {
     return (
-      <section className="error-boundary-panel" role="alert">
-        <div className="error-boundary-card">
+      <section className="error-boundary-panel">
+        <div className="error-boundary-card" role="alert">
           <div className="error-boundary-badge">
             <AlertCircle size={20} aria-hidden="true" />
           </div>

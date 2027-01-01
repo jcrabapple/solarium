@@ -47,6 +47,7 @@ import { LinkPreviewCard } from './LinkPreviewCard';
 import { MediaGrid } from './MediaGrid';
 import { PollCard } from './PollCard';
 import { QuoteCard } from './QuoteCard';
+import { SemanticIcon } from './SemanticIcon';
 import { StatusActionButton } from './StatusActionButton';
 
 const ListeningPill = React.lazy(() =>
@@ -730,7 +731,7 @@ const StatusCardInner: React.FC<StatusCardProps> = ({
                 <span className="status-handle">@{localStatus.account.acct}</span>
 
                 <span className="status-time" title={fullCreatedAt}>
-                  <VisibilityIcon size={12} aria-label={`Visibility: ${localStatus.visibility}`} />
+                  <SemanticIcon icon={VisibilityIcon} size={12} label={`Visibility: ${localStatus.visibility}`} />
                   {localStatus.edited_at && (
                     <button
                       type="button"

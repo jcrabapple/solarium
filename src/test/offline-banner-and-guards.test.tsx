@@ -311,7 +311,7 @@ describe('OfflineBanner and connectivity transitions in App', () => {
     });
     await waitFor(() => {
       const liveRegion = document.querySelector(
-        '.sr-only[aria-live="polite"][aria-atomic="true"]:not([role])',
+        '[data-feedback-announcer].sr-only[role="status"][aria-live="polite"][aria-atomic="true"]',
       );
       expect(liveRegion?.textContent).toMatch(/Back online/i);
     });

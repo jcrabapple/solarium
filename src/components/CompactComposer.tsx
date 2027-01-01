@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { QuoteApprovalPolicy, Status, Visibility } from '../api/types';
 import { VISIBILITY_OPTIONS, getVisibilityOption } from '../constants/visibility';
+import { SemanticGroup } from './SemanticGroup';
 import { useAppActions, useAppSession } from '../state/AppContext';
 import { useDraftAutosave } from '../state/useDraftAutosave';
 import {
@@ -564,7 +565,7 @@ export const CompactComposer = React.memo(
         )}
 
         {(media.length > 0 || uploadItems.length > 0) && (
-          <div className="compact-composer-media-list" aria-label="Attached media">
+          <SemanticGroup label="Attached media" className="compact-composer-media-list">
             {media.map((m, idx) => (
               <div key={m.id} className="compact-composer-media-item">
                 {m.previewUrl && m.type !== 'audio' ? (
@@ -607,7 +608,7 @@ export const CompactComposer = React.memo(
                 onRemove={removeUpload}
               />
             ))}
-          </div>
+          </SemanticGroup>
         )}
 
         {expiredMediaNotice && (

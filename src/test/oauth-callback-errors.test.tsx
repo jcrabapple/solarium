@@ -315,7 +315,8 @@ describe('OAuth callback error handling and global auth alerts', () => {
       expect(window.location.search).toBe('');
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(document.querySelector('[data-feedback-announcer]')?.textContent ?? '').toBe('');
   });
 
   it('ignores untrusted signed-out ?error callback when sessionStorage is empty', async () => {
@@ -327,7 +328,8 @@ describe('OAuth callback error handling and global auth alerts', () => {
       expect(window.location.search).toBe('');
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(document.querySelector('[data-feedback-announcer]')?.textContent ?? '').toBe('');
     expect(document.body.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
   });
 
@@ -346,7 +348,7 @@ describe('OAuth callback error handling and global auth alerts', () => {
     });
     expect(screen.queryByRole('dialog', { name: /Connect another server/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.toast[role="status"]')).toBeNull();
+    expect(document.querySelector('.toast')).toBeNull();
     for (const statusEl of screen.queryAllByRole('status')) {
       expect(statusEl.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
     }
@@ -377,9 +379,16 @@ describe('OAuth callback error handling and global auth alerts', () => {
     expect(alert).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
     expect(alert.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
 
-    const toast = await screen.findByRole('status');
-    expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
-    expect(toast.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+    await waitFor(() => {
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
+      expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
+      expect(toast?.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+      const liveRegion = document.querySelector('[data-feedback-announcer][role="status"]');
+      expect(liveRegion).toHaveTextContent('Sign-in failed on hachyderm.io. Please try again.');
+      expect(liveRegion?.textContent).not.toContain('UNAUTH_OAUTH_MARKER_123');
+    });
 
     expect(window.location.search).toBe('');
     expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
@@ -410,8 +419,14 @@ describe('OAuth callback error handling and global auth alerts', () => {
       'Sign-in failed on hachyderm.io (temporarily_unavailable). Please try again.',
     );
 
-    const toast = await screen.findByRole('status');
-    expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io (temporarily_unavailable)');
+    await waitFor(() => {
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
+      expect(toast).toHaveTextContent('Sign-in failed on hachyderm.io (temporarily_unavailable)');
+      const liveRegion = document.querySelector('[data-feedback-announcer][role="status"]');
+      expect(liveRegion).toHaveTextContent('Sign-in failed on hachyderm.io (temporarily_unavailable)');
+    });
 
     expect(window.location.search).toBe('');
     expect(sessionStorage.getItem(OAUTH_STORAGE_KEY)).toBeNull();
@@ -468,9 +483,11 @@ describe('OAuth callback error handling and global auth alerts', () => {
       'Sign-in was canceled on fosstodon.org. Click Sign in below to try again.',
     );
 
-    // Toast is also shown
+    // Toast is also shown (decorative) and announced via the single polite live region
     await waitFor(() => {
-      const toast = document.querySelector('.toast[role="status"]');
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
       expect(toast).toHaveTextContent('Sign-in canceled on fosstodon.org');
     });
 
@@ -509,9 +526,11 @@ describe('OAuth callback error handling and global auth alerts', () => {
     const alert = within(dialog).getByRole('alert');
     expect(alert).toHaveTextContent(/Token exchange failed on mastodon\.social \(HTTP 400\)/i);
 
-    // Toast announces the failure
+    // Toast shows the failure visually (decorative) while LiveStatus announces it once
     await waitFor(() => {
-      const toast = document.querySelector('.toast[role="status"]');
+      const toast = document.querySelector('.toast');
+      expect(toast).toHaveAttribute('aria-hidden', 'true');
+      expect(toast).not.toHaveAttribute('role');
       expect(toast).toHaveTextContent(/Token exchange failed on mastodon\.social \(HTTP 400\)/i);
     });
 

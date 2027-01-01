@@ -3,6 +3,8 @@ import { CheckCircle2, Circle } from 'lucide-react';
 import type { Poll } from '../api/types';
 import { useAppActions, useAppSession } from '../state/AppContext';
 import { AccountName } from './RichText';
+import { SemanticGroup } from './SemanticGroup';
+import { SemanticIcon } from './SemanticIcon';
 
 interface PollCardProps {
   poll: Poll;
@@ -45,7 +47,7 @@ export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
   return (
     <div className="poll-card" onClick={(e) => e.stopPropagation()}>
       {showResults ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }} aria-label="Poll results">
+        <SemanticGroup label="Poll results" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {poll.options.map((opt, idx) => {
             const count = opt.votes_count ?? 0;
             const pct = poll.votes_count > 0 ? Math.round((count / total) * 100) : 0;
@@ -54,14 +56,21 @@ export const PollCard: React.FC<PollCardProps> = ({ poll, onUpdated }) => {
               <div key={idx} className="poll-result-row">
                 <div className="poll-result-bar" style={{ width: `${pct}%` }} aria-hidden="true" />
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: isOwn ? 700 : 500 }}>
-                  {isOwn && <CheckCircle2 size={15} color="var(--accent-text)" aria-label="Your vote" />}
+                  {isOwn && (
+                    <SemanticIcon
+                      icon={CheckCircle2}
+                      size={15}
+                      color="var(--accent-text)"
+                      label="Your vote"
+                    />
+                  )}
                   <AccountName name={opt.title} emojis={poll.emojis} />
                 </span>
                 <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
               </div>
             );
           })}
-        </div>
+        </SemanticGroup>
       ) : (
         <form onSubmit={handleVote} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           <div

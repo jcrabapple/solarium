@@ -18,6 +18,8 @@ import {
   ProfileRelationshipToolbar,
 } from './ProfileRelationshipExtras';
 import { ListeningPill } from './ListeningPill';
+import { SemanticGroup } from './SemanticGroup';
+import { SemanticIcon } from './SemanticIcon';
 
 const JOIN_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -269,12 +271,11 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
           )}
 
           {(account.locked || account.bot || account.group || account.suspended || roles.length > 0) && (
-            <div className="profile-badges" aria-label="Account badges">
+            <SemanticGroup label="Account badges" className="profile-badges">
               {account.locked && (
                 <span
                   className="profile-badge"
                   title="Private account — follow requests require approval"
-                  aria-label="Private account"
                 >
                   <Lock size={11} aria-hidden="true" />
                   Private
@@ -284,7 +285,6 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
                 <span
                   className="profile-badge"
                   title="Automated account"
-                  aria-label="Automated account"
                 >
                   <Bot size={11} aria-hidden="true" />
                   Automated
@@ -294,7 +294,6 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
                 <span
                   className="profile-badge"
                   title="Group account"
-                  aria-label="Group account"
                 >
                   <Users size={11} aria-hidden="true" />
                   Group
@@ -304,7 +303,6 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
                 <span
                   className="profile-badge is-suspended"
                   title="Suspended account"
-                  aria-label="Suspended account"
                 >
                   Suspended
                 </span>
@@ -321,13 +319,12 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
                         : undefined
                     }
                     title={`Server role: ${role.name}`}
-                    aria-label={`Role: ${role.name}`}
                   >
                     {role.name}
                   </span>
                 );
               })}
-            </div>
+            </SemanticGroup>
           )}
         </div>
 
@@ -408,7 +405,7 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
         </div>
 
         {familiarFollowers.length > 0 && (
-          <div className="profile-familiar-followers" aria-label={familiarSummary}>
+          <div className="profile-familiar-followers">
             <div className="profile-familiar-avatars" aria-hidden="true">
               {visibleFamiliar.map((follower) => (
                 <img
@@ -436,9 +433,10 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
                 </span>
                 <span className={f.verified_at ? 'verified-badge' : ''}>
                   {f.verified_at && (
-                    <CheckCircle2
+                    <SemanticIcon
+                      icon={CheckCircle2}
                       size={compact ? 13 : 14}
-                      aria-label={compact ? 'Verified link' : 'Verified'}
+                      label={compact ? 'Verified link' : 'Verified'}
                     />
                   )}
                   <RichText html={f.value} emojis={account.emojis} />

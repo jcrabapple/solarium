@@ -176,7 +176,13 @@ export const MediaGrid: React.FC<MediaGridProps> = ({ attachments, sensitive = f
                   }}
                 >
                   <Volume2 size={28} aria-hidden="true" />
-                  <audio src={att.url} preload="none" controls style={{ width: '100%' }} />
+                  <audio
+                    src={att.url}
+                    preload="none"
+                    controls
+                    aria-label={att.description || 'Audio attachment'}
+                    style={{ width: '100%' }}
+                  />
                 </div>
               ) : (
                 <>

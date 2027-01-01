@@ -10,6 +10,7 @@ import type {
 import { useAppActions, useAppModals, useAppSession } from '../state/AppContext';
 import { htmlToPlainText } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
+import { LiveStatus } from './LiveStatus';
 import { AccountName } from './RichText';
 
 const ACTION_LABELS: Record<FilterAction, string> = {
@@ -311,9 +312,14 @@ export const FilterPostModal: React.FC = () => {
               </div>
             )}
 
-            {loading ? (
-              <div className="filter-modal-status">Loading your content filters…</div>
-            ) : filters.length > 0 ? (
+            <LiveStatus
+              srOnly={!loading}
+              className={loading ? 'filter-modal-status' : undefined}
+            >
+              {loading ? 'Loading your content filters…' : ''}
+            </LiveStatus>
+
+            {loading ? null : filters.length > 0 ? (
               <div className="filter-modal-section">
                 <p id="filter-existing-label" className="filter-modal-section-label">
                   Add to an existing filter
