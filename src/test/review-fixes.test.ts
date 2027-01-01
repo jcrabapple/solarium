@@ -145,6 +145,101 @@ describe('Code review utility & API fixes', () => {
     expect(imgs[2]?.getAttribute('alt')).toBe(':sun:');
   });
 
+  it('sanitizeRichHtml strips rel="opener" and enforces noopener noreferrer on plain and custom-emoji links', () => {
+    const plainHtml =
+      '<p><a href="https://example.invalid/marker" target="_blank" rel="opener">marker-link</a></p>';
+    const plainOutput = sanitizeRichHtml(plainHtml, []);
+    const plainContainer = document.createElement('div');
+    plainContainer.innerHTML = plainOutput;
+    const plainAnchor = plainContainer.querySelector('a');
+    expect(plainAnchor).not.toBeNull();
+    expect(plainAnchor?.getAttribute('target')).toBe('_blank');
+    const plainRelTokens = (plainAnchor?.getAttribute('rel') ?? '')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    expect(plainRelTokens).not.toContain('opener');
+    expect(plainRelTokens).toContain('noopener');
+    expect(plainRelTokens).toContain('noreferrer');
+
+    const emojis = [
+      {
+        shortcode: 'wave',
+        url: 'https://example.invalid/wave.png',
+        static_url: 'https://example.invalid/wave.png',
+        visible_in_picker: true,
+      },
+    ];
+    const emojiHtml =
+      '<p>Hello :wave: <a href="https://example.invalid/marker" target="_blank" rel="opener">marker-link</a></p>';
+    const emojiOutput = sanitizeRichHtml(emojiHtml, emojis);
+    const emojiContainer = document.createElement('div');
+    emojiContainer.innerHTML = emojiOutput;
+    const emojiAnchor = emojiContainer.querySelector('a');
+    expect(emojiAnchor).not.toBeNull();
+    expect(emojiAnchor?.getAttribute('target')).toBe('_blank');
+    const emojiRelTokens = (emojiAnchor?.getAttribute('rel') ?? '')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    expect(emojiRelTokens).not.toContain('opener');
+    expect(emojiRelTokens).toContain('noopener');
+    expect(emojiRelTokens).toContain('noreferrer');
+    expect(emojiContainer.querySelector('img.custom-emoji')?.getAttribute('src')).toBe(
+      'https://example.invalid/wave.png',
+    );
+  });
+
+  it('sanitizeRichHtml handles mixed-case REL="Opener", preserves safe Mastodon rel tokens, and drops non-_blank targets', () => {
+    const html = [
+      '<p>',
+      '<a href="https://alice.example" TARGET="_BLANK" REL="Opener ME NoFollow UGC">profile</a>',
+      '<a href="https://evil.example/a" target="customWindow" rel="OPENER">custom-target</a>',
+      '<a href="https://evil.example/b" target="_top" rel="external">top-target</a>',
+      '<a href="#tag-solarium" class="hashtag" rel="Opener tag">#solarium</a>',
+      '<a href="#account-42" target="namedWin" rel="opener">account</a>',
+      '<a href="https://mastodon.example/tags/design" class="mention hashtag" rel="tag">#design</a>',
+      '</p>',
+    ].join('');
+
+    const output = sanitizeRichHtml(html, []);
+    const container = document.createElement('div');
+    container.innerHTML = output;
+    const anchors = Array.from(container.querySelectorAll('a'));
+    expect(anchors).toHaveLength(6);
+
+    const relOf = (el: HTMLAnchorElement) =>
+      (el.getAttribute('rel') ?? '').split(/\s+/).filter(Boolean);
+
+    // 1. Mixed-case TARGET="_BLANK" and REL="Opener ME NoFollow UGC"
+    expect(anchors[0]?.getAttribute('target')).toBe('_blank');
+    expect(relOf(anchors[0]!)).toEqual(['me', 'nofollow', 'ugc', 'noopener', 'noreferrer']);
+
+    // 2. Untrusted custom window name dropped, opener stripped, noopener noreferrer enforced
+    expect(anchors[1]?.hasAttribute('target')).toBe(false);
+    expect(relOf(anchors[1]!)).toEqual(['noopener', 'noreferrer']);
+
+    // 3. Non-_blank _top target dropped, safe external token preserved, noopener noreferrer enforced
+    expect(anchors[2]?.hasAttribute('target')).toBe(false);
+    expect(relOf(anchors[2]!)).toEqual(['external', 'noopener', 'noreferrer']);
+
+    // 4. Internal hashtag link without target: opener stripped, tag + class + href preserved
+    expect(anchors[3]?.getAttribute('href')).toBe('#tag-solarium');
+    expect(anchors[3]?.getAttribute('class')).toBe('hashtag');
+    expect(anchors[3]?.hasAttribute('target')).toBe(false);
+    expect(relOf(anchors[3]!)).toEqual(['tag']);
+
+    // 5. Internal hash link with untrusted target: target dropped, opener stripped, noopener noreferrer enforced
+    expect(anchors[4]?.getAttribute('href')).toBe('#account-42');
+    expect(anchors[4]?.hasAttribute('target')).toBe(false);
+    expect(relOf(anchors[4]!)).toEqual(['noopener', 'noreferrer']);
+
+    // 6. Remote hashtag link without target: class + tag preserved, noopener noreferrer enforced
+    expect(anchors[5]?.getAttribute('class')).toBe('mention hashtag');
+    expect(anchors[5]?.hasAttribute('target')).toBe(false);
+    expect(relOf(anchors[5]!)).toEqual(['tag', 'noopener', 'noreferrer']);
+  });
+
   it('countMastodonCharacters counts URLs as reservedPerUrl (23) and strips remote mention domains', () => {
     const url = 'https://docs.joinmastodon.org/api/guidelines/very/long/path/that/exceeds/fifty/characters';
     expect(countMastodonCharacters(`Read ${url}`, 23)).toBe('Read '.length + 23);
