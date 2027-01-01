@@ -1343,41 +1343,36 @@ export const ComposerModal: React.FC = () => {
     };
 
     try {
+      if (!options?.skipMediaMetadataSync) {
+        const allMedia = snapshot.flatMap((seg) => seg.media);
+        const syncResult = await syncMediaMetadata(client, allMedia, syncedMediaRef.current);
+        if (syncResult.expiredMediaIds.length > 0) {
+          setExpiredMediaIds((prev) => {
+            const next = new Set(prev);
+            for (const id of syncResult.expiredMediaIds) next.add(id);
+            return next;
+          });
+          setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
+          announce(EXPIRED_MEDIA_SYNC_NOTICE);
+          return;
+        }
+        if (syncResult.retryableFailures.length > 0) {
+          const reason = formatMediaMetadataFailureReason(syncResult.retryableFailures);
+          const summary = formatMediaMetadataFailureSummary(syncResult.retryableFailures, 'publish');
+          setMediaSyncFailure({
+            failedMediaIds: syncResult.retryableFailures.map((f) => f.id),
+            count: syncResult.retryableFailures.length,
+            reason,
+          });
+          announce(summary);
+          return;
+        }
+      }
+
       for (let i = 0; i < total; i += 1) {
         const seg = snapshot[i];
         if (total > 1) {
           setPublishProgress({ current: i + 1, total });
-        }
-
-        if (!options?.skipMediaMetadataSync) {
-          const syncResult = await syncMediaMetadata(client, seg.media, syncedMediaRef.current);
-          if (syncResult.expiredMediaIds.length > 0) {
-            setExpiredMediaIds((prev) => {
-              const next = new Set(prev);
-              for (const id of syncResult.expiredMediaIds) next.add(id);
-              return next;
-            });
-            setExpiredMediaNotice(EXPIRED_MEDIA_SYNC_NOTICE);
-            const recovered = await recoverPartialThread(EXPIRED_MEDIA_SYNC_NOTICE);
-            if (!recovered) {
-              announce(EXPIRED_MEDIA_SYNC_NOTICE);
-            }
-            return;
-          }
-          if (syncResult.retryableFailures.length > 0) {
-            const reason = formatMediaMetadataFailureReason(syncResult.retryableFailures);
-            const summary = formatMediaMetadataFailureSummary(syncResult.retryableFailures, 'publish');
-            setMediaSyncFailure({
-              failedMediaIds: syncResult.retryableFailures.map((f) => f.id),
-              count: syncResult.retryableFailures.length,
-              reason,
-            });
-            const recovered = await recoverPartialThread(summary);
-            if (!recovered) {
-              announce(summary);
-            }
-            return;
-          }
         }
 
         const cleanPollOptions = seg.pollOptions.map((o) => o.trim()).filter(Boolean);
