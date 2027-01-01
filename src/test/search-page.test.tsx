@@ -319,9 +319,36 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
         expect(window.location.search).toBe('?q=spoilercheck');
       });
 
-      // Recent search persisted in localStorage and shown when focusing empty RightRail input
+      // RightRail quick search is hidden on /search to avoid duplicate desktop search inputs
+      expect(document.getElementById('solarium-search')).toBeNull();
+
+      // Recent search persisted in localStorage and shown when focusing empty RightRail input on non-search routes
       expect(loadRecentSearches('demo:solarium.demo')).toContain('spoilercheck');
-      await user.click(rightSearchInput);
+      window.history.replaceState(
+        {
+          solarium: true,
+          route: { view: 'home' },
+          inspectorStack: [],
+          lightbox: false,
+        },
+        '',
+        '/',
+      );
+      fireEvent(
+        window,
+        new PopStateEvent('popstate', {
+          state: {
+            solarium: true,
+            route: { view: 'home' },
+            inspectorStack: [],
+            lightbox: false,
+          },
+        }),
+      );
+      const restoredRightSearchInput = await screen.findByPlaceholderText(
+        'Search people, #tags, posts (/)',
+      );
+      await user.click(restoredRightSearchInput);
       const recentRegion = await screen.findByRole('region', { name: 'Recent searches' });
       expect(within(recentRegion).getByText('spoilercheck')).toBeInTheDocument();
 
@@ -434,6 +461,44 @@ describe('Dedicated /search page, routing, pagination, and RightRail upgrades', 
         expect(alert).toHaveTextContent(/Full-text search is disabled on this server/i);
         expect(within(alert).getByRole('button', { name: /Retry/i })).toBeInTheDocument();
       });
+    }, 15_000);
+
+    it('hides #solarium-search on /search and focuses #search-page-input when pressing /', async () => {
+      seedDemoSession();
+      window.history.replaceState({}, '', '/search');
+      const user = userEvent.setup();
+      render(<App />);
+
+      const pageSearchInput = (await screen.findByLabelText('Search posts, accounts, and hashtags', {
+        selector: '#search-page-input',
+      })) as HTMLInputElement;
+      expect(document.getElementById('solarium-search')).toBeNull();
+
+      // Pressing `/` on /search focuses #search-page-input
+      pageSearchInput.blur();
+      expect(document.activeElement).not.toBe(pageSearchInput);
+      await user.keyboard('/');
+      expect(document.activeElement).toBe(pageSearchInput);
+
+      // Even on compact viewports, `/` on /search focuses #search-page-input without opening mobile search drawer
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: 900,
+      });
+      try {
+        pageSearchInput.blur();
+        await user.keyboard('/');
+        expect(document.activeElement).toBe(pageSearchInput);
+        expect(document.getElementById('solarium-search')).toBeNull();
+      } finally {
+        Object.defineProperty(window, 'innerWidth', {
+          configurable: true,
+          writable: true,
+          value: originalInnerWidth,
+        });
+      }
     }, 15_000);
   });
 });

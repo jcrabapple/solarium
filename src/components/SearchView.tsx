@@ -113,7 +113,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const controlsContainerRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<{ start: number; end: number } | null>(null);
-  const suppressFocusOpenRef = useRef(false);
 
   useEffect(() => {
     void ensureFullTextSearchCapability?.();
@@ -443,6 +442,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
     inputRef.current?.focus();
   };
 
+  const handleClearFilters = () => {
+    navigate(buildSearchRoute({ accountId: null, accountLabel: null, following: false }));
+    announce('Cleared all search filters');
+  };
+
   const handleToggleFollowing = () => {
     if (!isAuthenticated) return;
     const nextFollowing = !effectiveFollowing;
@@ -504,7 +508,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
       e.preventDefault();
       e.stopPropagation();
       setOptionsOpen(false);
-      suppressFocusOpenRef.current = true;
       inputRef.current?.focus();
       return;
     }
@@ -565,7 +568,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const headerSubtitle = useMemo(() => {
     const serverName = activeSession?.instance ?? 'server';
     if (trimmedQuery && resolvedAccountHandle) {
-      return `Results for “from:${resolvedAccountHandle} ${trimmedQuery}” on ${serverName}`;
+      const fromHandle = resolvedAccountHandle.replace(/^@+/, '');
+      return `Results for “from:${fromHandle} ${trimmedQuery}” on ${serverName}`;
     }
     if (trimmedQuery) {
       return `Results for “${trimmedQuery}” on ${serverName}`;
@@ -762,14 +766,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   : 'Search posts, accounts, #hashtags…'
               }
               value={inputValue}
-              onFocus={() => {
-                recordInputSelection();
-                if (suppressFocusOpenRef.current) {
-                  suppressFocusOpenRef.current = false;
-                  return;
-                }
-                setOptionsOpen(true);
-              }}
+              onFocus={recordInputSelection}
               onClick={recordInputSelection}
               onKeyUp={recordInputSelection}
               onSelect={recordInputSelection}
@@ -849,9 +846,18 @@ export const SearchView: React.FC<SearchViewProps> = ({
           </div>
 
           {activeFilterCount > 0 && (
-            <span className="search-filter-count">
-              {activeFilterCount} {activeFilterCount === 1 ? 'filter' : 'filters'} active
-            </span>
+            <div className="search-filter-status">
+              <span className="search-filter-count">
+                {activeFilterCount} {activeFilterCount === 1 ? 'filter' : 'filters'} active
+              </span>
+              <button
+                type="button"
+                className="search-filter-clear-btn"
+                onClick={handleClearFilters}
+              >
+                Clear filters
+              </button>
+            </div>
           )}
         </div>
 
