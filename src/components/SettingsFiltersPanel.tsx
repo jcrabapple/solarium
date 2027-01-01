@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { DEFAULT_TOPICS_CONCURRENCY, isAbortError } from '../api/client';
 import type { FilterAction, FilterContext, FilterStatus, FilterV2, Status } from '../api/types';
 import { useAppActions, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
@@ -12,6 +13,8 @@ import {
   formatScheduledTimestamp,
 } from '../utils/labels';
 import { ViewErrorState } from './ViewErrorState';
+
+const STATUS_PREVIEW_CONCURRENCY = DEFAULT_TOPICS_CONCURRENCY;
 
 const EXPIRATION_OPTIONS: Array<[string, string]> = [
   ['', 'Never expires'],
@@ -40,6 +43,37 @@ export const SettingsFiltersPanel: React.FC = () => {
   const [removingStatusIds, setRemovingStatusIds] = useState<Set<string>>(new Set());
   const [statusPreviews, setStatusPreviews] = useState<Record<string, Status | 'unavailable'>>({});
   const formRef = useRef<HTMLFormElement | null>(null);
+  const previewQueueRef = useRef<string[]>([]);
+  const inFlightPreviewIdsRef = useRef<Set<string>>(new Set());
+  const settledPreviewIdsRef = useRef<Set<string>>(new Set());
+  const pendingPreviewUpdatesRef = useRef<Map<string, Status | 'unavailable'>>(new Map());
+  const flushScheduledRef = useRef(false);
+  const activeWorkersRef = useRef(0);
+  const previewAbortControllerRef = useRef<AbortController | null>(null);
+  const prevClientRef = useRef(client);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    previewAbortControllerRef.current = controller;
+
+    if (prevClientRef.current !== client) {
+      prevClientRef.current = client;
+      settledPreviewIdsRef.current.clear();
+      setStatusPreviews({});
+    }
+
+    return () => {
+      controller.abort();
+      if (previewAbortControllerRef.current === controller) {
+        previewAbortControllerRef.current = null;
+      }
+      previewQueueRef.current = [];
+      inFlightPreviewIdsRef.current.clear();
+      pendingPreviewUpdatesRef.current.clear();
+      flushScheduledRef.current = false;
+      activeWorkersRef.current = 0;
+    };
+  }, [client]);
 
   const filtersState = useAsyncViewState<FilterV2[]>(
     async () => {
@@ -192,6 +226,79 @@ export const SettingsFiltersPanel: React.FC = () => {
     }
   };
 
+  const schedulePreviewFlush = (controller: AbortController) => {
+    if (flushScheduledRef.current) return;
+    flushScheduledRef.current = true;
+    queueMicrotask(() => {
+      if (controller.signal.aborted || previewAbortControllerRef.current !== controller) {
+        return;
+      }
+      flushScheduledRef.current = false;
+      if (pendingPreviewUpdatesRef.current.size === 0) return;
+      const batch = Object.fromEntries(pendingPreviewUpdatesRef.current);
+      pendingPreviewUpdatesRef.current.clear();
+      setStatusPreviews((prev) => ({ ...prev, ...batch }));
+    });
+  };
+
+  const runPreviewWorker = async (controller: AbortController) => {
+    const { signal } = controller;
+    try {
+      while (!signal.aborted) {
+        const statusId = previewQueueRef.current.shift();
+        if (!statusId) break;
+        try {
+          const st = await client.getStatus(statusId, { signal });
+          inFlightPreviewIdsRef.current.delete(statusId);
+          if (signal.aborted || previewAbortControllerRef.current !== controller) {
+            break;
+          }
+          settledPreviewIdsRef.current.add(statusId);
+          pendingPreviewUpdatesRef.current.set(statusId, st);
+          schedulePreviewFlush(controller);
+        } catch (err) {
+          inFlightPreviewIdsRef.current.delete(statusId);
+          if (signal.aborted || previewAbortControllerRef.current !== controller || isAbortError(err)) {
+            if (signal.aborted || previewAbortControllerRef.current !== controller) break;
+            continue;
+          }
+          settledPreviewIdsRef.current.add(statusId);
+          pendingPreviewUpdatesRef.current.set(statusId, 'unavailable');
+          schedulePreviewFlush(controller);
+        }
+      }
+    } finally {
+      if (previewAbortControllerRef.current === controller) {
+        activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
+      }
+    }
+  };
+
+  const enqueueStatusPreviews = (statuses: FilterStatus[]) => {
+    const controller = previewAbortControllerRef.current;
+    if (!controller || controller.signal.aborted) return;
+
+    for (const entry of statuses) {
+      const statusId = entry.status_id;
+      if (
+        settledPreviewIdsRef.current.has(statusId) ||
+        inFlightPreviewIdsRef.current.has(statusId)
+      ) {
+        continue;
+      }
+      inFlightPreviewIdsRef.current.add(statusId);
+      previewQueueRef.current.push(statusId);
+    }
+
+    while (
+      activeWorkersRef.current < STATUS_PREVIEW_CONCURRENCY &&
+      previewQueueRef.current.length > 0
+    ) {
+      activeWorkersRef.current += 1;
+      void runPreviewWorker(controller);
+    }
+  };
+
   const toggleFilteredStatuses = (f: FilterV2) => {
     const willExpand = !expandedFilterIds.has(f.id);
     setExpandedFilterIds((prev) => {
@@ -201,17 +308,7 @@ export const SettingsFiltersPanel: React.FC = () => {
       return next;
     });
     if (willExpand && f.statuses.length > 0) {
-      for (const entry of f.statuses) {
-        if (entry.status_id in statusPreviews) continue;
-        void client
-          .getStatus(entry.status_id)
-          .then((st) => {
-            setStatusPreviews((prev) => ({ ...prev, [entry.status_id]: st }));
-          })
-          .catch(() => {
-            setStatusPreviews((prev) => ({ ...prev, [entry.status_id]: 'unavailable' }));
-          });
-      }
+      enqueueStatusPreviews(f.statuses);
     }
   };
 
