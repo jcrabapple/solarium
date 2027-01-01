@@ -46,6 +46,7 @@ import { AccountName, RichText } from './RichText';
 import { StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/thread.css';
 
 function buildReplyMentionPrefix(target: Status, currentAccount: CredentialAccount | null): string {
   const seen = new Set<string>();

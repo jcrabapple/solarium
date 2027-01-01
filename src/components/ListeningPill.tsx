@@ -10,6 +10,7 @@ import {
   type ListeningTrack,
   type StatusEligibilityInput,
 } from '../utils/fediscrobble';
+import '../styles/features/listening-pill.css';
 
 const sharedClient = new FediScrobbleClient({ windowSeconds: 300, batchDelayMs: 25 });
 

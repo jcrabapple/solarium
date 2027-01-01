@@ -1,0 +1,501 @@
+/* Thread Tree Visualization */
+.thread-ancestors {
+  background: var(--bg-canvas);
+}
+
+.thread-ancestor-item {
+  position: relative;
+  border-left: 3.5px solid var(--border-strong);
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.thread-ancestor-item .status-card {
+  border-bottom: none;
+}
+
+.thread-focus-wrap {
+  background: var(--bg-thread-focus);
+  box-shadow: inset 3.5px 0 0 var(--accent);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.thread-reactions-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.thread-reaction-stat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.thread-reaction-stat-btn strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.thread-reaction-stat-btn:hover,
+.thread-reaction-stat-btn:focus-visible {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.reactions-inspector {
+  display: flex;
+  flex-direction: column;
+}
+
+.reactions-tab-count {
+  margin-left: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tab-btn[aria-selected='true'] .reactions-tab-count {
+  color: var(--accent-text);
+}
+
+.reactions-panel {
+  padding: 12px 14px 16px;
+}
+
+.reactions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reactions-quotes-list .status-card {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.reaction-account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.reaction-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.reaction-account-meta {
+  min-width: 0;
+}
+
+.reaction-account-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reaction-account-acct {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reactions-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.reactions-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.thread-inline-reply {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.thread-inline-reply-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.thread-inline-reply-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-inline-reply-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.thread-section-label {
+  padding: 10px 14px 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.thread-node {
+  position: relative;
+}
+
+.thread-children {
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 2.5px solid var(--border-strong);
+}
+.thread-children.is-flat-continuation {
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left-style: dashed;
+}
+.thread-children .thread-children.is-flat-continuation {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+/* Cap deep thread indentation on desktop so long threads keep readable width */
+.thread-children .thread-children .thread-children .thread-children .thread-children {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+.thread-children .thread-children .thread-children .thread-children .thread-children > .thread-node::before,
+.thread-children .thread-children.is-flat-continuation > .thread-node::before {
+  display: none;
+}
+.thread-rail-level-1 {
+  border-left-color: var(--accent);
+}
+.thread-rail-level-2 {
+  border-left-color: var(--boost-color);
+}
+.thread-rail-level-3 {
+  border-left-color: var(--quote-color);
+}
+.thread-rail-level-4 {
+  border-left-color: var(--fav-color);
+}
+
+.thread-children > .thread-node::before {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: 24px;
+  width: 10px;
+  height: 2px;
+  background: var(--border-strong);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.thread-node:has(> .thread-branch-toggle-row) > .status-card {
+  border-bottom: none;
+  padding-bottom: 6px;
+}
+
+.thread-branch-toggle-row {
+  padding: 4px 14px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.thread-branch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--badge-bg);
+}
+.thread-branch-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+@keyframes thread-flash {
+  0% {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    background: var(--accent-soft);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+.is-parent-flash {
+  animation: thread-flash 1.4s ease-out;
+}
+
+/* Thread Inspector Toolbar, Remote Hydration & Unroll Reader View */
+.thread-inspector-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex-wrap: wrap;
+}
+
+.thread-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.thread-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.thread-mode-btn:hover {
+  color: var(--text-primary);
+}
+.thread-mode-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-sm);
+}
+
+.thread-remote-btn {
+  padding: 4px 9px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
+.thread-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.thread-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.thread-view-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.thread-view-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.thread-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px 5px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.thread-view-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.thread-inline-reply.is-page {
+  margin: 14px 16px 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+}
+
+
+.thread-remote-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.thread-remote-banner.is-ok {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.thread-remote-banner.is-error {
+  background: var(--warn-bg);
+  color: var(--text-primary);
+}
+
+.thread-unroll-article {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thread-unroll-masthead {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.thread-unroll-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.thread-unroll-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thread-unroll-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.96rem;
+  line-height: 1.62;
+}
+.thread-unroll-segment + .thread-unroll-segment {
+  padding-top: 14px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.thread-unroll-part-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.thread-unroll-part-num {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-unroll-jump {
+  margin-left: auto;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+}
+.thread-unroll-jump:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.thread-unroll-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 600px) {
+  .thread-branch-toggle-row {
+    padding: 4px 10px 12px;
+  }
+  .thread-children {
+    margin-left: 6px;
+    padding-left: 6px;
+    border-left-width: 2px;
+  }
+  .thread-children.is-flat-continuation {
+    margin-left: 4px;
+    padding-left: 6px;
+  }
+  .thread-children > .thread-node::before {
+    left: -6px;
+    width: 6px;
+  }
+  /* Cap mobile thread nesting at 2 indentation rails so deep threads stay readable */
+  .thread-children .thread-children .thread-children {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: none;
+  }
+  .thread-children .thread-children .thread-children > .thread-node::before {
+    display: none;
+  }
+}

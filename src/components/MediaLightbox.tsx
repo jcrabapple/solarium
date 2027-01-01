@@ -19,6 +19,7 @@ import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { safeExternalUrl } from '../utils/html';
 import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { LiveStatus } from './LiveStatus';
+import '../styles/features/lightbox.css';
 
 type LightboxLoadStatus = 'loading' | 'loaded' | 'error';
 type PanOffset = { readonly x: number; readonly y: number };

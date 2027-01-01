@@ -1,0 +1,169 @@
+/* Reusable Responsive Form Layout Utilities */
+.form-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.form-grid-2col > * {
+  min-width: 0;
+}
+
+.form-grid-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  gap: 6px;
+  align-items: center;
+}
+.form-grid-field-row > * {
+  min-width: 0;
+}
+
+.form-grid-tag-lang {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 190px);
+  gap: 10px;
+}
+.form-grid-tag-lang > * {
+  min-width: 0;
+}
+
+.inline-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inline-action-row > .input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.inline-action-row > .btn {
+  align-self: stretch;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.moderation-domain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.86rem;
+}
+.moderation-domain-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moderation-domain-row > .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+
+/* Shared FormField & FieldError primitives */
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.form-field.is-compact {
+  gap: 3px;
+}
+
+.form-field-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.form-field.is-compact .form-field-label {
+  font-size: 0.76rem;
+}
+
+.form-field-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--danger-color);
+  margin-top: 2px;
+}
+
+.field-error-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.field-error-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field-error.filter-modal-error {
+  align-items: center;
+  color: var(--text-primary);
+  margin-top: 0;
+}
+
+.field-error.filter-modal-error .field-error-icon {
+  color: var(--danger-color);
+  margin-top: 0;
+}
+
+.composer-overflow-error {
+  margin-top: 4px;
+}
+
+.form-grid-field-row .btn-icon {
+  align-self: end;
+}
+
+.scheduled-reschedule-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.scheduled-reschedule-row > .form-field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.scheduled-reschedule-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .form-grid-2col,
+  .form-grid-field-row,
+  .form-grid-tag-lang {
+    grid-template-columns: 1fr;
+  }
+  .form-grid-field-row > .btn-icon {
+    justify-self: end;
+  }
+}

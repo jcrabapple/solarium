@@ -20,6 +20,7 @@ import {
 import { ListeningPill } from './ListeningPill';
 import { SemanticGroup } from './SemanticGroup';
 import { SemanticIcon } from './SemanticIcon';
+import '../styles/features/notifications-profile.css';
 
 const JOIN_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   month: 'short',

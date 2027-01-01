@@ -37,6 +37,7 @@ import { Avatar } from './Avatar';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 import { WindowedChunk } from './WindowedChunk';
+import '../styles/features/notifications-profile.css';
 
 type NotifTab = 'all' | 'mentions' | 'quotes' | 'requests' | 'policy';
 

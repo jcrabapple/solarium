@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import { useAppActions, useAppNavigation, useAppSession, type RouteState } from '../state/AppContext';
 import { ThreadContent } from './ThreadContent';
+import '../styles/features/thread.css';
 
 export interface ThreadViewProps {
   statusId: string;

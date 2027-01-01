@@ -8,6 +8,8 @@ import { formatFullDate } from '../utils/html';
 import { AccountName } from './RichText';
 import { Avatar } from './Avatar';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/form-utilities.css';
+import '../styles/features/notifications-profile.css';
 
 export const SettingsModerationPanel: React.FC = () => {
   const { client } = useAppSession();

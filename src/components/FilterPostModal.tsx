@@ -13,6 +13,7 @@ import { useDialogFocusTrap } from '../utils/useDialogFocusTrap';
 import { FieldError, FormField } from './FormField';
 import { LiveStatus } from './LiveStatus';
 import { AccountName } from './RichText';
+import '../styles/features/modals.css';
 
 const ACTION_LABELS: Record<FilterAction, string> = {
   warn: 'Hide with warning',

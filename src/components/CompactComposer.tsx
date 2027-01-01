@@ -47,6 +47,7 @@ import { ComposerUploadItemRow } from './ComposerUploadItemRow';
 import { FileUploadButton } from './FileUploadButton';
 import { FieldError, mergeDescribedBy } from './FormField';
 import { MentionTextarea } from './MentionTextarea';
+import '../styles/features/composer.css';
 
 const QuickEmojiPickerPopover = lazy(() =>
   import('./QuickEmojiPickerPopover').then((m) => ({ default: m.QuickEmojiPickerPopover })),

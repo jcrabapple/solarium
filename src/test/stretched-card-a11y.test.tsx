@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readAllAppStyles } from './styleTestUtils';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
@@ -343,7 +342,7 @@ describe('Stretched primary action button across interactive cards (WCAG 2.2 SC 
   });
 
   it('enforces 24px minimum target size on .stretched-card-interactive and compact card buttons in app.css (WCAG 2.2 SC 2.5.8)', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf-8');
+    const css = readAllAppStyles();
 
     const selectors = [
       '.stretched-card-interactive',

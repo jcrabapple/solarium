@@ -1,7 +1,6 @@
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { readAllAppStyles, readTokensCss } from './styleTestUtils';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -31,8 +30,8 @@ vi.mock('../state/AppContext', async (importOriginal) => {
 import { App } from '../App';
 import { QuickEmojiPickerPopover } from '../components/QuickEmojiPickerPopover';
 
-const TOKENS_CSS = readFileSync(resolve(__dirname, '../styles/tokens.css'), 'utf8');
-const APP_CSS = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
+const TOKENS_CSS = readTokensCss();
+const APP_CSS = readAllAppStyles();
 
 async function openDemoComposer(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);

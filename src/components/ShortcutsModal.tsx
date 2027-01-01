@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppActions, useAppModals, useAppPrefs } from '../state/AppContext';
 import { ModalShell } from './ModalShell';
+import '../styles/features/modals.css';
 
 interface ShortcutItem {
   keys: string[];

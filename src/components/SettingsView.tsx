@@ -46,6 +46,8 @@ import { SettingsFiltersPanel } from './SettingsFiltersPanel';
 import { SettingsModerationPanel } from './SettingsModerationPanel';
 import { SettingsPushPanel } from './SettingsPushPanel';
 import { TabBar } from './TabBar';
+import '../styles/features/settings.css';
+import '../styles/features/form-utilities.css';
 
 type SettingsTab = 'preferences' | 'notifications' | 'account' | 'filters' | 'moderation' | 'about';
 

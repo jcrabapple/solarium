@@ -29,6 +29,8 @@ import { CardSkeleton, StatusSkeleton } from './Skeleton';
 import { StatusCard } from './StatusCard';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/search.css';
+import '../styles/features/notifications-profile.css';
 
 interface SearchViewProps {
   query?: string;

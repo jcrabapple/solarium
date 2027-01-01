@@ -1,5 +1,6 @@
 import React, { useId, useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
+import '../styles/features/composer.css';
 
 export interface FocalPoint {
   x: number;

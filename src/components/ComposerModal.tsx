@@ -66,6 +66,8 @@ import { FocalPointPicker, focusToCssPercent, pointerToMastodonFocus } from './F
 import { ComposerErrorBanner } from './ComposerErrorBanner';
 import { ComposerUploadItemRow } from './ComposerUploadItemRow';
 import { FieldError, FormField, mergeDescribedBy } from './FormField';
+import '../styles/features/composer.css';
+import '../styles/features/modals.css';
 
 export { pointerToMastodonFocus, MEDIA_UPLOAD_CONCURRENCY };
 

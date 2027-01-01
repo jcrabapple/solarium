@@ -12,6 +12,8 @@ import { ModalShell } from './ModalShell';
 import { FormField } from './FormField';
 import { CardSkeleton } from './Skeleton';
 import { ViewErrorState } from './ViewErrorState';
+import '../styles/features/modals.css';
+import '../styles/features/notifications-profile.css';
 
 function toLocalDateTimeValue(iso: string): string {
   const d = new Date(iso);

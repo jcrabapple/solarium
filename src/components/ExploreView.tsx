@@ -20,6 +20,8 @@ import { SuggestionCard } from './SuggestionCard';
 import { TabBar } from './TabBar';
 import { ViewErrorState } from './ViewErrorState';
 import { FieldError } from './FormField';
+import '../styles/features/explore.css';
+import '../styles/features/notifications-profile.css';
 
 type TrendingSection = 'posts' | 'tags' | 'links';
 

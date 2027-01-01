@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import '../styles/features/notifications-profile.css';
 
 export interface TabBarItem<T extends string = string> {
   id: T;
