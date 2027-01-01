@@ -44,6 +44,7 @@ import { ViewErrorState } from './ViewErrorState';
 import { ActiveFilterBar } from './ActiveFilterBar';
 import { LiveStatus } from './LiveStatus';
 import { OfflineBanner } from './OfflineBanner';
+import { HomeStarterSuggestions } from './HomeStarterSuggestions';
 import { WindowedChunk } from './WindowedChunk';
 
 export const MAX_QUEUED_NEW_STATUSES = 250;
@@ -1623,33 +1624,40 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({ kind, tit
           onRetry={() => void load(lastFailedMaxIdRef.current)}
         />
       ) : !hasEntries ? (
-        <div className="empty-state">
-          {hasActiveLensFilters ? (
-            <>
-              <p style={{ margin: 0, fontWeight: 600 }}>
-                No posts match your active timeline filters.
-              </p>
-              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                Clear your active filters to show all posts in this timeline.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ marginTop: 12 }}
-                onClick={handleClearLensFilters}
-              >
-                Clear filters
-              </button>
-            </>
-          ) : (
-            <>
-              <p style={{ margin: 0, fontWeight: 600 }}>{emptyStateCopy.heading}</p>
-              <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                {emptyStateCopy.detail}
-              </p>
-            </>
-          )}
-        </div>
+        kind === 'home' && client?.isAuthenticated && !hasActiveLensFilters ? (
+          <HomeStarterSuggestions
+            heading={emptyStateCopy.heading}
+            detail={emptyStateCopy.detail}
+          />
+        ) : (
+          <div className="empty-state">
+            {hasActiveLensFilters ? (
+              <>
+                <p style={{ margin: 0, fontWeight: 600 }}>
+                  No posts match your active timeline filters.
+                </p>
+                <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                  Clear your active filters to show all posts in this timeline.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ marginTop: 12 }}
+                  onClick={handleClearLensFilters}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: 0, fontWeight: 600 }}>{emptyStateCopy.heading}</p>
+                <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                  {emptyStateCopy.detail}
+                </p>
+              </>
+            )}
+          </div>
+        )
       ) : (
         <section aria-label={title}>
           {pageChunks.map((chunk) => {

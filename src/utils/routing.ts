@@ -1,5 +1,5 @@
 import type { List } from '../api/types';
-import type { RouteState, SearchTab } from '../state/AppContext';
+import type { ExploreTab, RouteState, SearchTab } from '../state/AppContext';
 
 export const APP_TITLE = 'Solarium';
 
@@ -12,6 +12,7 @@ export interface RouteTitleOptions {
 }
 
 const VALID_SEARCH_TABS: ReadonlySet<SearchTab> = new Set(['all', 'posts', 'accounts', 'hashtags']);
+const VALID_EXPLORE_TABS: ReadonlySet<ExploreTab> = new Set(['suggestions', 'posts', 'tags', 'links']);
 
 function truncateTitleSegment(value: string, maxLength = MAX_TITLE_SEGMENT_LENGTH): string {
   const normalized = value.trim().replace(/\s+/g, ' ');
@@ -97,6 +98,19 @@ function parseSearchTab(raw: string | null): SearchTab {
   return 'all';
 }
 
+function parseExploreTab(raw: string | null, authed: boolean): ExploreTab | undefined {
+  if (!raw || !VALID_EXPLORE_TABS.has(raw as ExploreTab)) {
+    return undefined;
+  }
+  if (raw === 'posts') {
+    return undefined;
+  }
+  if (raw === 'suggestions' && !authed) {
+    return undefined;
+  }
+  return raw as ExploreTab;
+}
+
 export function routeToKey(route: RouteState): string {
   return routeToPath(route);
 }
@@ -119,8 +133,12 @@ export function routeToPath(route: RouteState): string {
       return '/local';
     case 'federated':
       return '/federated';
-    case 'explore':
+    case 'explore': {
+      if (route.tab && route.tab !== 'posts') {
+        return `/explore?tab=${encodeURIComponent(route.tab)}`;
+      }
       return '/explore';
+    }
     case 'search': {
       const params = new URLSearchParams();
       const q = route.query?.trim();
@@ -185,8 +203,11 @@ export function pathToRoute(pathname: string, authed: boolean, search = ''): Rou
       return { view: 'local' };
     case 'federated':
       return { view: 'federated' };
-    case 'explore':
-      return { view: 'explore' };
+    case 'explore': {
+      const params = new URLSearchParams(queryStr);
+      const tab = parseExploreTab(params.get('tab'), authed);
+      return tab ? { view: 'explore', tab } : { view: 'explore' };
+    }
     case 'search': {
       const params = new URLSearchParams(queryStr);
       const query = params.get('q')?.trim() || undefined;

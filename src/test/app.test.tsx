@@ -98,13 +98,14 @@ describe('Solarium Mastodon 5.0 Client UI', () => {
     await user.click(within(filtersDialog).getByRole('button', { name: /^Done$/i }));
     expect(screen.getByText(/4 of 5 followed hashtags/i)).toBeInTheDocument();
 
-    // Navigate to Explore and confirm only the 3 discovery tabs render (no personal Collections tab)
+    // Navigate to Explore and confirm the 4 signed-in discovery tabs render (no personal Collections tab)
     const exploreNav = screen.getAllByRole('button', { name: /^Explore$/i })[0];
     await user.click(exploreNav);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Explore' })).toBeInTheDocument();
     });
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'For you',
       'Trending Posts',
       'Hashtags',
       'News',

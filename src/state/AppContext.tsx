@@ -104,6 +104,7 @@ export interface UserPreferences {
 }
 
 export type SearchTab = 'all' | 'posts' | 'accounts' | 'hashtags';
+export type ExploreTab = 'suggestions' | 'posts' | 'tags' | 'links';
 
 export type RouteState =
   | { view: 'home' }
@@ -112,7 +113,7 @@ export type RouteState =
   | { view: 'messages' }
   | { view: 'local' }
   | { view: 'federated' }
-  | { view: 'explore' }
+  | { view: 'explore'; tab?: ExploreTab }
   | {
       view: 'search';
       query?: string;

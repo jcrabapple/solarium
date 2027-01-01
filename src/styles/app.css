@@ -7760,6 +7760,231 @@ button {
   min-width: 0;
 }
 
+/* Explore "For you" suggestions & Home starter card */
+.explore-suggestions-intro {
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.explore-suggestions-intro strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.explore-suggestions-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.suggestion-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color 140ms ease;
+}
+
+.suggestion-card:hover {
+  background: var(--bg-surface-hover);
+}
+
+.suggestion-card-compact {
+  padding: 14px 16px;
+}
+
+.suggestion-card-compact:last-child {
+  border-bottom: none;
+}
+
+.suggestion-card-avatar-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.suggestion-card-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: block;
+}
+
+.suggestion-card-compact .suggestion-card-avatar {
+  width: 40px;
+  height: 40px;
+}
+
+.suggestion-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggestion-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.suggestion-card-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.suggestion-card-name-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.suggestion-card-name-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestion-card-name-btn:hover {
+  text-decoration: underline;
+}
+
+.suggestion-card-handle {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.suggestion-card-source {
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.suggestion-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.suggestion-dismiss-btn {
+  color: var(--text-muted);
+}
+
+.suggestion-dismiss-btn:hover {
+  color: var(--text-primary);
+}
+
+.suggestion-card-bio {
+  margin-top: 8px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.suggestion-card-bio p {
+  margin: 0;
+}
+
+.suggestion-card-bio p + p {
+  margin-top: 4px;
+}
+
+.explore-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.home-empty-starter {
+  padding: 28px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.home-empty-starter-intro {
+  text-align: center;
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.home-starter-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  overflow: hidden;
+  text-align: left;
+}
+
+.home-starter-card-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.home-starter-card-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.home-starter-card-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.home-starter-card-footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 520px) {
+  .suggestion-card {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .suggestion-card-header {
+    flex-wrap: wrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-block {
     animation: none;
