@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Account, Relationship } from '../api/types';
-import { useAppPrefs } from '../state/AppContext';
+import { useAppPrefs, type SocialGraphTab } from '../state/AppContext';
 import { AccountName, RichText } from './RichText';
 import {
   ProfilePrimaryActions,
@@ -141,6 +141,8 @@ export interface ProfileTrustHeaderProps {
   onRelChange: (next: Relationship) => void;
   onEditProfile?: () => void;
   onOpenAccount: (account: Account) => void;
+  onOpenSocialGraph?: (tab: SocialGraphTab) => void;
+  activeSocialGraphTab?: SocialGraphTab | null;
   topActions?: React.ReactNode;
   children?: React.ReactNode;
 }
@@ -159,6 +161,8 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
   onRelChange,
   onEditProfile,
   onOpenAccount,
+  onOpenSocialGraph,
+  activeSocialGraphTab = null,
   topActions,
   children,
 }) => {
@@ -360,12 +364,36 @@ export const ProfileTrustHeader: React.FC<ProfileTrustHeaderProps> = ({
         )}
 
         <div className={compact ? 'profile-stats-row is-compact' : 'profile-stats-row'}>
-          <span>
-            <strong className="profile-stat-value">{account.following_count}</strong> following
-          </span>
-          <span>
-            <strong className="profile-stat-value">{account.followers_count}</strong> followers
-          </span>
+          {onOpenSocialGraph ? (
+            <button
+              type="button"
+              className={`profile-stat-btn ${activeSocialGraphTab === 'following' ? 'is-active' : ''}`.trim()}
+              aria-label={`View ${account.following_count} accounts ${account.display_name || account.username} follows`}
+              aria-pressed={activeSocialGraphTab === 'following'}
+              onClick={() => onOpenSocialGraph('following')}
+            >
+              <strong className="profile-stat-value">{account.following_count}</strong> following
+            </button>
+          ) : (
+            <span>
+              <strong className="profile-stat-value">{account.following_count}</strong> following
+            </span>
+          )}
+          {onOpenSocialGraph ? (
+            <button
+              type="button"
+              className={`profile-stat-btn ${activeSocialGraphTab === 'followers' ? 'is-active' : ''}`.trim()}
+              aria-label={`View ${account.followers_count} followers of ${account.display_name || account.username}`}
+              aria-pressed={activeSocialGraphTab === 'followers'}
+              onClick={() => onOpenSocialGraph('followers')}
+            >
+              <strong className="profile-stat-value">{account.followers_count}</strong> followers
+            </button>
+          ) : (
+            <span>
+              <strong className="profile-stat-value">{account.followers_count}</strong> followers
+            </span>
+          )}
           {!compact && (
             <span>
               <strong className="profile-stat-value">{account.statuses_count}</strong> posts

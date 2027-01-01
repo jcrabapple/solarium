@@ -6,7 +6,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { Account, Collection, FeaturedTag, Relationship, Status } from '../api/types';
-import { useAppActions, useAppSession } from '../state/AppContext';
+import { useAppActions, useAppInspector, useAppSession } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { usePaginatedFeed } from '../state/usePaginatedFeed';
 import { useProfileRelationship } from '../state/useProfileRelationship';
@@ -27,6 +27,7 @@ type ProfileTab = 'posts' | 'replies' | 'media' | 'collections';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
   const { client, capabilities, currentAccount } = useAppSession();
+  const { inspector } = useAppInspector();
   const {
     openInspector,
     setEditProfileOpen,
@@ -372,6 +373,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ accountId }) => {
         onRelChange={setRel}
         onEditProfile={() => setEditProfileOpen(true)}
         onOpenAccount={(target) => navigate({ view: 'profile', accountId: target.id })}
+        onOpenSocialGraph={(graphTab) =>
+          openInspector({ kind: 'socialGraph', accountId: account.id, tab: graphTab })
+        }
+        activeSocialGraphTab={
+          inspector?.kind === 'socialGraph' && inspector.accountId === account.id
+            ? (inspector.tab ?? 'followers')
+            : null
+        }
         topActions={
           <button
             type="button"

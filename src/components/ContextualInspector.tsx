@@ -23,6 +23,7 @@ import {
   useAppNavigation,
   useAppSession,
   type ReactionsTab,
+  type SocialGraphTab,
 } from '../state/AppContext';
 import { useAsyncViewState } from '../state/useAsyncViewState';
 import { useProfileRelationship } from '../state/useProfileRelationship';
@@ -83,6 +84,13 @@ export const ContextualInspector: React.FC = () => {
   });
   const [reactionRels, setReactionRels] = useState<Record<string, Relationship>>({});
   const [reactionFollowBusy, setReactionFollowBusy] = useState<Record<string, boolean>>({});
+  const [socialGraphAcc, setSocialGraphAcc] = useState<Account | null>(null);
+  const [socialGraphTabs, setSocialGraphTabs] = useState<Record<SocialGraphTab, ReactionTabState>>({
+    following: { ...EMPTY_REACTION_TAB },
+    followers: { ...EMPTY_REACTION_TAB },
+  });
+  const [socialGraphRels, setSocialGraphRels] = useState<Record<string, Relationship>>({});
+  const [socialGraphFollowBusy, setSocialGraphFollowBusy] = useState<Record<string, boolean>>({});
   const [collectionDetail, setCollectionDetail] = useState<CollectionWithAccounts | null>(null);
   const [colSearch, setColSearch] = useState('');
   const [colSearchResults, setColSearchResults] = useState<Account[]>([]);
@@ -100,7 +108,7 @@ export const ContextualInspector: React.FC = () => {
   const inspectorTargetId =
     inspector?.kind === 'thread' || inspector?.kind === 'history' || inspector?.kind === 'reactions'
       ? inspector.statusId
-      : inspector?.kind === 'profile'
+      : inspector?.kind === 'profile' || inspector?.kind === 'socialGraph'
         ? inspector.accountId
         : inspector?.kind === 'collection'
           ? inspector.collectionId
@@ -109,6 +117,12 @@ export const ContextualInspector: React.FC = () => {
     inspector?.kind === 'reactions' ? (inspector.tab ?? 'reblogs') : 'reblogs';
   const activeReactionsTabRef = useRef<ReactionsTab>(activeReactionsTab);
   activeReactionsTabRef.current = activeReactionsTab;
+  const activeSocialGraphTab: SocialGraphTab =
+    inspector?.kind === 'socialGraph' ? (inspector.tab ?? 'followers') : 'followers';
+  const activeSocialGraphTabRef = useRef<SocialGraphTab>(activeSocialGraphTab);
+  activeSocialGraphTabRef.current = activeSocialGraphTab;
+  const inspectorKindRef = useRef(inspectorKind);
+  inspectorKindRef.current = inspectorKind;
   const inspectorTargetIdRef = useRef<string | null>(inspectorTargetId);
   inspectorTargetIdRef.current = inspectorTargetId;
 
@@ -207,6 +221,46 @@ export const ContextualInspector: React.FC = () => {
           });
           setReactionRels(relMap);
         }
+      } else if (inspectorKind === 'socialGraph') {
+        const initialTab = activeSocialGraphTabRef.current;
+        const accPromise = client.getAccount(inspectorTargetId);
+        const tabPromise = client.isAuthenticated
+          ? (initialTab === 'following'
+              ? client.getFollowingPage(inspectorTargetId)
+              : client.getFollowersPage(inspectorTargetId)
+            )
+              .then((page) => ({ ok: true as const, page }))
+              .catch((err) => ({
+                ok: false as const,
+                error: err instanceof Error ? err.message : `Unable to load ${initialTab}`,
+              }))
+          : Promise.resolve(null);
+        const [acc, tabRes] = await Promise.all([accPromise, tabPromise]);
+        const relMap = tabRes && tabRes.ok ? await fetchReactionRelationships(tabRes.page.items) : {};
+        if (!signal.cancelled) {
+          setSocialGraphAcc(acc);
+          const initialTabState: ReactionTabState =
+            tabRes === null
+              ? { ...EMPTY_REACTION_TAB, loaded: true }
+              : tabRes.ok
+                ? {
+                    items: tabRes.page.items,
+                    nextMaxId: tabRes.page.nextMaxId,
+                    loaded: true,
+                    loading: false,
+                    loadingMore: false,
+                    error: null,
+                  }
+                : {
+                    ...EMPTY_REACTION_TAB,
+                    error: tabRes.error,
+                  };
+          setSocialGraphTabs({
+            following: initialTab === 'following' ? initialTabState : { ...EMPTY_REACTION_TAB },
+            followers: initialTab === 'followers' ? initialTabState : { ...EMPTY_REACTION_TAB },
+          });
+          setSocialGraphRels(relMap);
+        }
       } else if (inspectorKind === 'collection') {
         const detail = await client.getCollection(inspectorTargetId);
         if (!signal.cancelled) setCollectionDetail(detail);
@@ -230,6 +284,13 @@ export const ContextualInspector: React.FC = () => {
         });
         setReactionRels({});
         setReactionFollowBusy({});
+        setSocialGraphAcc(null);
+        setSocialGraphTabs({
+          following: { ...EMPTY_REACTION_TAB },
+          followers: { ...EMPTY_REACTION_TAB },
+        });
+        setSocialGraphRels({});
+        setSocialGraphFollowBusy({});
         setCollectionDetail(null);
         scrollInspectorToTop();
       },
@@ -427,29 +488,282 @@ export const ContextualInspector: React.FC = () => {
     [client, reactionFollowBusy, reactionRels, announce],
   );
 
+  const loadSocialGraphTab = useCallback(
+    async (accountId: string, tab: SocialGraphTab) => {
+      if (!client || !client.isAuthenticated) return;
+      setSocialGraphTabs((prev) => ({
+        ...prev,
+        [tab]: { ...prev[tab], loading: true, error: null },
+      }));
+      try {
+        const page =
+          tab === 'following'
+            ? await client.getFollowingPage(accountId)
+            : await client.getFollowersPage(accountId);
+        const relMap = await fetchReactionRelationships(page.items);
+        if (inspectorKindRef.current !== 'socialGraph' || inspectorTargetIdRef.current !== accountId) {
+          return;
+        }
+        setSocialGraphTabs((prev) => ({
+          ...prev,
+          [tab]: {
+            items: page.items,
+            nextMaxId: page.nextMaxId,
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          },
+        }));
+        if (Object.keys(relMap).length > 0) {
+          setSocialGraphRels((prev) => ({ ...prev, ...relMap }));
+        }
+      } catch (err) {
+        if (inspectorKindRef.current !== 'socialGraph' || inspectorTargetIdRef.current !== accountId) {
+          return;
+        }
+        setSocialGraphTabs((prev) => ({
+          ...prev,
+          [tab]: {
+            ...prev[tab],
+            loading: false,
+            error: err instanceof Error ? err.message : `Unable to load ${tab}`,
+          },
+        }));
+      }
+    },
+    [client, fetchReactionRelationships],
+  );
+
+  useEffect(() => {
+    if (
+      inspectorKind !== 'socialGraph' ||
+      !inspectorTargetId ||
+      !client?.isAuthenticated ||
+      loading ||
+      inspectorState.error ||
+      socialGraphAcc?.id !== inspectorTargetId
+    ) {
+      return;
+    }
+    const tabState = socialGraphTabs[activeSocialGraphTab];
+    if (!tabState.loaded && !tabState.loading && !tabState.error) {
+      void loadSocialGraphTab(inspectorTargetId, activeSocialGraphTab);
+    }
+  }, [
+    client?.isAuthenticated,
+    inspectorKind,
+    inspectorTargetId,
+    activeSocialGraphTab,
+    loading,
+    inspectorState.error,
+    socialGraphAcc?.id,
+    socialGraphTabs,
+    loadSocialGraphTab,
+  ]);
+
+  const handleLoadMoreSocialGraph = useCallback(
+    async (tab: SocialGraphTab) => {
+      if (!client || !client.isAuthenticated || inspectorKind !== 'socialGraph' || !inspectorTargetId) {
+        return;
+      }
+      const current = socialGraphTabs[tab];
+      if (!current.nextMaxId || current.loadingMore) return;
+      const accountId = inspectorTargetId;
+      setSocialGraphTabs((prev) => ({
+        ...prev,
+        [tab]: { ...prev[tab], loadingMore: true },
+      }));
+      try {
+        const page =
+          tab === 'following'
+            ? await client.getFollowingPage(accountId, { max_id: current.nextMaxId })
+            : await client.getFollowersPage(accountId, { max_id: current.nextMaxId });
+        const relMap = await fetchReactionRelationships(page.items);
+        if (inspectorKindRef.current !== 'socialGraph' || inspectorTargetIdRef.current !== accountId) {
+          return;
+        }
+        setSocialGraphTabs((prev) => {
+          const existingIds = new Set(prev[tab].items.map((a) => a.id));
+          const merged = [...prev[tab].items, ...page.items.filter((a) => !existingIds.has(a.id))];
+          return {
+            ...prev,
+            [tab]: {
+              ...prev[tab],
+              items: merged,
+              nextMaxId: page.nextMaxId,
+              loadingMore: false,
+            },
+          };
+        });
+        if (Object.keys(relMap).length > 0) {
+          setSocialGraphRels((prev) => ({ ...prev, ...relMap }));
+        }
+      } catch (err) {
+        if (inspectorKindRef.current !== 'socialGraph' || inspectorTargetIdRef.current !== accountId) {
+          return;
+        }
+        setSocialGraphTabs((prev) => ({
+          ...prev,
+          [tab]: { ...prev[tab], loadingMore: false },
+        }));
+        announce(err instanceof Error ? err.message : 'Unable to load more accounts');
+      }
+    },
+    [client, inspectorKind, inspectorTargetId, socialGraphTabs, fetchReactionRelationships, announce],
+  );
+
+  const handleToggleSocialGraphFollow = useCallback(
+    async (account: Account) => {
+      if (!client?.isAuthenticated || socialGraphFollowBusy[account.id]) return;
+      const targetAccountId = inspectorTargetIdRef.current;
+      const currentRel = socialGraphRels[account.id];
+      const nextFollow = !(currentRel?.following || currentRel?.requested);
+      setSocialGraphFollowBusy((prev) => ({ ...prev, [account.id]: true }));
+      try {
+        const updated = await client.followAccount(account.id, nextFollow);
+        if (
+          inspectorKindRef.current === 'socialGraph' &&
+          inspectorTargetIdRef.current === targetAccountId
+        ) {
+          setSocialGraphRels((prev) => ({ ...prev, [account.id]: updated }));
+        }
+        announce(
+          updated.following
+            ? `Following @${account.acct}`
+            : updated.requested
+              ? `Requested to follow @${account.acct}`
+              : `Unfollowed @${account.acct}`,
+        );
+      } catch (err) {
+        announce(err instanceof Error ? err.message : 'Could not update follow status');
+      } finally {
+        if (
+          inspectorKindRef.current === 'socialGraph' &&
+          inspectorTargetIdRef.current === targetAccountId
+        ) {
+          setSocialGraphFollowBusy((prev) => ({ ...prev, [account.id]: false }));
+        }
+      }
+    },
+    [client, socialGraphFollowBusy, socialGraphRels, announce],
+  );
+
   if (!inspector) return null;
+
+  const renderAccountListRow = (
+    acc: Account,
+    rels: Record<string, Relationship>,
+    busyMap: Record<string, boolean>,
+    onToggleFollowAccount: (account: Account) => void | Promise<void>,
+  ) => {
+    const rel = rels[acc.id];
+    const isSelf = currentAccount?.id === acc.id;
+    const showFollow = Boolean(client?.isAuthenticated && !isSelf);
+    const isFollowing = Boolean(rel?.following);
+    const isRequested = Boolean(rel?.requested);
+    const isBusy = Boolean(busyMap[acc.id]);
+
+    return (
+      <div key={acc.id} className="reaction-account-row">
+        <button
+          type="button"
+          className="reaction-account-trigger"
+          onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
+        >
+          <Avatar
+            src={acc.avatar_static || acc.avatar || undefined}
+            alt=""
+            className="avatar avatar-sm"
+          />
+          <div className="reaction-account-meta">
+            <div className="reaction-account-name">
+              <AccountName
+                name={acc.display_name || acc.username}
+                emojis={acc.emojis}
+              />
+            </div>
+            <div className="reaction-account-acct">@{acc.acct}</div>
+          </div>
+        </button>
+        {showFollow && (
+          <button
+            type="button"
+            className={`btn btn-sm ${isFollowing || isRequested ? '' : 'btn-primary'}`}
+            disabled={isBusy}
+            aria-pressed={isFollowing || isRequested}
+            aria-label={
+              isFollowing
+                ? `Unfollow @${acc.acct}`
+                : isRequested
+                  ? `Cancel follow request for @${acc.acct}`
+                  : `Follow @${acc.acct}`
+            }
+            onClick={() => void onToggleFollowAccount(acc)}
+          >
+            {isFollowing ? (
+              <UserCheck size={13} aria-hidden="true" />
+            ) : (
+              <UserPlus size={13} aria-hidden="true" />
+            )}
+            <span>
+              {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
+            </span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const socialGraphTabLabel = activeSocialGraphTab === 'following' ? 'Following' : 'Followers';
+  const socialGraphAccName = socialGraphAcc
+    ? socialGraphAcc.display_name || socialGraphAcc.username
+    : null;
 
   const heading =
     inspector.kind === 'thread'
       ? 'Thread Inspector'
       : inspector.kind === 'profile'
         ? 'Profile Preview'
-        : inspector.kind === 'history'
-          ? 'Edit History'
-          : inspector.kind === 'reactions'
-            ? 'Reactions'
-            : 'Collection';
+        : inspector.kind === 'socialGraph'
+          ? socialGraphAccName
+            ? `${socialGraphTabLabel} · ${socialGraphAccName}`
+            : socialGraphTabLabel
+          : inspector.kind === 'history'
+            ? 'Edit History'
+            : inspector.kind === 'reactions'
+              ? 'Reactions'
+              : 'Collection';
 
   return (
     <section className="inspector-panel" aria-label={heading}>
       <header className="inspector-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           {inspectorHistory.length > 1 && (
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Back in inspector" onClick={backInspector}>
               <ArrowLeft size={16} aria-hidden="true" />
             </button>
           )}
-          <strong style={{ fontSize: '0.92rem' }}>{heading}</strong>
+          <strong
+            style={{
+              fontSize: '0.92rem',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {inspector.kind === 'socialGraph' && socialGraphAcc ? (
+              <>
+                {socialGraphTabLabel} ·{' '}
+                <AccountName
+                  name={socialGraphAcc.display_name || socialGraphAcc.username}
+                  emojis={socialGraphAcc.emojis}
+                />
+              </>
+            ) : (
+              heading
+            )}
+          </strong>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -509,6 +823,13 @@ export const ContextualInspector: React.FC = () => {
             <CardSkeleton count={3} variant="card" lines={2} label="Loading collection" />
           ) : inspector.kind === 'reactions' ? (
             <CardSkeleton count={4} variant="card" lines={1} label="Loading reactions" />
+          ) : inspector.kind === 'socialGraph' ? (
+            <CardSkeleton
+              count={4}
+              variant="card"
+              lines={1}
+              label={activeSocialGraphTab === 'following' ? 'Loading following' : 'Loading followers'}
+            />
           ) : (
             <StatusSkeleton count={3} compact label="Loading thread" />
           )
@@ -533,6 +854,9 @@ export const ContextualInspector: React.FC = () => {
               onRelChange={setProfileRel}
               onOpenAccount={(target) =>
                 openInspector({ kind: 'profile', accountId: target.id })
+              }
+              onOpenSocialGraph={(graphTab) =>
+                openInspector({ kind: 'socialGraph', accountId: profileAcc.id, tab: graphTab })
               }
               topActions={
                 <button
@@ -661,64 +985,14 @@ export const ContextualInspector: React.FC = () => {
                 ) : (
                   <>
                     <div className="reactions-list">
-                      {currentTabState.items.map((acc) => {
-                        const rel = reactionRels[acc.id];
-                        const isSelf = currentAccount?.id === acc.id;
-                        const showFollow = Boolean(client?.isAuthenticated && !isSelf);
-                        const isFollowing = Boolean(rel?.following);
-                        const isRequested = Boolean(rel?.requested);
-                        const isBusy = Boolean(reactionFollowBusy[acc.id]);
-
-                        return (
-                          <div key={acc.id} className="reaction-account-row">
-                            <button
-                              type="button"
-                              className="reaction-account-trigger"
-                              onClick={() => openInspector({ kind: 'profile', accountId: acc.id })}
-                            >
-                              <Avatar
-                                src={acc.avatar_static || acc.avatar || undefined}
-                                alt=""
-                                className="avatar avatar-sm"
-                              />
-                              <div className="reaction-account-meta">
-                                <div className="reaction-account-name">
-                                  <AccountName
-                                    name={acc.display_name || acc.username}
-                                    emojis={acc.emojis}
-                                  />
-                                </div>
-                                <div className="reaction-account-acct">@{acc.acct}</div>
-                              </div>
-                            </button>
-                            {showFollow && (
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${isFollowing || isRequested ? '' : 'btn-primary'}`}
-                                disabled={isBusy}
-                                aria-pressed={isFollowing || isRequested}
-                                aria-label={
-                                  isFollowing
-                                    ? `Unfollow @${acc.acct}`
-                                    : isRequested
-                                      ? `Cancel follow request for @${acc.acct}`
-                                      : `Follow @${acc.acct}`
-                                }
-                                onClick={() => void handleToggleReactionFollow(acc)}
-                              >
-                                {isFollowing ? (
-                                  <UserCheck size={13} aria-hidden="true" />
-                                ) : (
-                                  <UserPlus size={13} aria-hidden="true" />
-                                )}
-                                <span>
-                                  {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {currentTabState.items.map((acc) =>
+                        renderAccountListRow(
+                          acc,
+                          reactionRels,
+                          reactionFollowBusy,
+                          handleToggleReactionFollow,
+                        ),
+                      )}
                     </div>
                     {currentTabState.nextMaxId && (
                       <div className="reactions-load-more">
@@ -727,6 +1001,127 @@ export const ContextualInspector: React.FC = () => {
                           className="btn btn-sm"
                           disabled={currentTabState.loadingMore}
                           onClick={() => void handleLoadMoreReactions(activeReactionsTab)}
+                        >
+                          {currentTabState.loadingMore ? 'Loading…' : 'Load more'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })() : inspector.kind === 'socialGraph' ? (() => {
+          const currentTabState = socialGraphTabs[activeSocialGraphTab];
+          const followingCount = socialGraphAcc?.following_count ?? null;
+          const followersCount = socialGraphAcc?.followers_count ?? null;
+          const activeExpectedCount =
+            activeSocialGraphTab === 'following' ? followingCount : followersCount;
+
+          return (
+            <div className="reactions-inspector">
+              <TabBar<SocialGraphTab>
+                items={[
+                  {
+                    id: 'following',
+                    label: (
+                      <>
+                        <span>Following</span>
+                        {followingCount !== null && (
+                          <span className="reactions-tab-count">{followingCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'followers',
+                    label: (
+                      <>
+                        <span>Followers</span>
+                        {followersCount !== null && (
+                          <span className="reactions-tab-count">{followersCount}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]}
+                activeId={activeSocialGraphTab}
+                onSelect={(nextTab) =>
+                  openInspector({
+                    kind: 'socialGraph',
+                    accountId: inspector.accountId,
+                    tab: nextTab,
+                  })
+                }
+                ariaLabel="Profile social graph"
+                idPrefix="social-graph"
+              />
+
+              <div
+                role="tabpanel"
+                id={
+                  activeSocialGraphTab === 'following'
+                    ? 'social-graph-panel-following'
+                    : 'social-graph-panel-followers'
+                }
+                aria-labelledby={
+                  activeSocialGraphTab === 'following'
+                    ? 'social-graph-tab-following'
+                    : 'social-graph-tab-followers'
+                }
+                className="reactions-panel"
+              >
+                {!client?.isAuthenticated ? (
+                  <div className="reactions-empty">
+                    {activeSocialGraphTab === 'following'
+                      ? 'Sign in to view who this account follows.'
+                      : 'Sign in to view who follows this account.'}
+                  </div>
+                ) : currentTabState.loading ? (
+                  <CardSkeleton
+                    count={3}
+                    variant="card"
+                    lines={1}
+                    label={
+                      activeSocialGraphTab === 'following'
+                        ? 'Loading following'
+                        : 'Loading followers'
+                    }
+                  />
+                ) : currentTabState.error ? (
+                  <ViewErrorState
+                    message={currentTabState.error}
+                    onRetry={() => void loadSocialGraphTab(inspector.accountId, activeSocialGraphTab)}
+                  />
+                ) : currentTabState.items.length === 0 ? (
+                  <div className="reactions-empty">
+                    {activeExpectedCount && activeExpectedCount > 0
+                      ? activeSocialGraphTab === 'following'
+                        ? 'No visible accounts found. Remote servers may hide or limit following lists.'
+                        : 'No visible followers found. Remote servers may hide or limit follower lists.'
+                      : activeSocialGraphTab === 'following'
+                        ? 'Not following any accounts yet.'
+                        : 'No followers yet.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="reactions-list">
+                      {currentTabState.items.map((acc) =>
+                        renderAccountListRow(
+                          acc,
+                          socialGraphRels,
+                          socialGraphFollowBusy,
+                          handleToggleSocialGraphFollow,
+                        ),
+                      )}
+                    </div>
+                    {currentTabState.nextMaxId && (
+                      <div className="reactions-load-more">
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={currentTabState.loadingMore}
+                          onClick={() => void handleLoadMoreSocialGraph(activeSocialGraphTab)}
                         >
                           {currentTabState.loadingMore ? 'Loading…' : 'Load more'}
                         </button>

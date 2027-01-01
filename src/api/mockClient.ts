@@ -1950,16 +1950,91 @@ export class DemoMastodonClient implements IMastodonClient {
     return structuredClone(acc);
   }
 
-  async getFollowing(): Promise<Account[]> {
-    return Object.values(ACCOUNTS)
-      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.following)
-      .map((a) => structuredClone(a));
+  private getSocialGraphAccounts(id: string, kind: 'following' | 'followers'): Account[] {
+    const targetId = ACCOUNTS[id]?.id ?? id;
+    if (targetId === 'me') {
+      return Object.values(ACCOUNTS).filter((a) =>
+        a.id !== 'me' &&
+        (kind === 'following'
+          ? Boolean(this.relationships.get(a.id)?.following)
+          : Boolean(this.relationships.get(a.id)?.followed_by)),
+      );
+    }
+
+    const demoGraph: Record<string, { following: string[]; followers: string[] }> = {
+      elena: {
+        following: ['kai', 'mira', 'sam', 'elena-new'],
+        followers: ['kai', 'mira', 'sam', 'devon'],
+      },
+      'elena-new': {
+        following: ['kai', 'mira', 'sam'],
+        followers: ['elena', 'kai', 'mira', 'sam'],
+      },
+      kai: {
+        following: ['elena', 'sam', 'devon'],
+        followers: ['elena', 'mira', 'sam', 'devon'],
+      },
+      mira: {
+        following: ['elena', 'kai', 'devon'],
+        followers: ['elena', 'kai', 'sam'],
+      },
+      sam: {
+        following: ['elena', 'kai', 'mira'],
+        followers: ['elena', 'kai', 'mira', 'devon'],
+      },
+      devon: {
+        following: ['elena', 'kai', 'sam', 'mira'],
+        followers: ['kai', 'mira', 'elena'],
+      },
+    };
+
+    const entry = demoGraph[targetId];
+    if (!entry) return [];
+
+    const ids = [...entry[kind]];
+    const rel = this.relationships.get(targetId);
+    if (kind === 'followers' && rel?.following) {
+      ids.push('me');
+    } else if (kind === 'following' && rel?.followed_by) {
+      ids.push('me');
+    }
+
+    const seen = new Set<string>();
+    const result: Account[] = [];
+    for (const accId of ids) {
+      if (accId === targetId || seen.has(accId)) continue;
+      const acc = accId === 'me' ? this.me : ACCOUNTS[accId];
+      if (!acc) continue;
+      seen.add(accId);
+      result.push(acc);
+    }
+    return result;
   }
 
-  async getFollowers(): Promise<Account[]> {
-    return Object.values(ACCOUNTS)
-      .filter((a) => a.id !== 'me' && this.relationships.get(a.id)?.followed_by)
-      .map((a) => structuredClone(a));
+  async getFollowingPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const list = this.getSocialGraphAccounts(id, 'following');
+    return this.paginateAccounts(list, opts);
+  }
+
+  async getFollowersPage(
+    id: string,
+    opts?: { max_id?: string; limit?: number },
+  ): Promise<PaginatedResult<Account>> {
+    const list = this.getSocialGraphAccounts(id, 'followers');
+    return this.paginateAccounts(list, opts);
+  }
+
+  async getFollowing(id = 'me', limit = 80): Promise<Account[]> {
+    const page = await this.getFollowingPage(id, { limit });
+    return page.items;
+  }
+
+  async getFollowers(id = 'me', limit = 80): Promise<Account[]> {
+    const page = await this.getFollowersPage(id, { limit });
+    return page.items;
   }
 
   async searchAccounts(
